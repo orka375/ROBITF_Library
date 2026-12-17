@@ -27,6 +27,18 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\COMMON\COMMON.plcproj">
+      <Project>{9d18e09c-16ed-4f96-bce9-23443457967c}</Project>
+      <Name>COMMON</Name>
+      <Namespace>COMMON</Namespace>
+    </ProjectReference>
+    <ProjectReference Include="..\CORE\CORE.plcproj">
+      <Project>{4b5ad463-5570-44eb-9c1e-78a17286be21}</Project>
+      <Name>CORE</Name>
+      <Namespace>CORE</Namespace>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
     <PlaceholderReference Include="CORE">
       <DefaultResolution>[CORE], * (Robitf)</DefaultResolution>
       <Namespace>CORE</Namespace>
@@ -41,109 +53,231 @@
     </PlaceholderReference>
   </ItemGroup>
   <ItemGroup>
-    <Folder Include="Base" />
-    <Folder Include="Operations" />
-    <Folder Include="Operations\Camera" />
-    <Folder Include="Operations\IO" />
-    <Folder Include="Operations\Motion" />
-    <Folder Include="Operations\Tool" />
-    <Folder Include="Skills" />
+    <Folder Include="DUTs" />
+    <Folder Include="GVLs" />
+    <Folder Include="POUs" />
+    <Folder Include="POUs\Base" />
+    <Folder Include="POUs\Compatibility" />
+    <Folder Include="POUs\Compatibility\Base" />
+    <Folder Include="POUs\Compatibility\Operations" />
+    <Folder Include="POUs\Compatibility\Operations\Camera" />
+    <Folder Include="POUs\Compatibility\Operations\IO" />
+    <Folder Include="POUs\Compatibility\Operations\Motion" />
+    <Folder Include="POUs\Compatibility\Operations\Tool" />
+    <Folder Include="POUs\Compatibility\Skills" />
+    <Folder Include="POUs\Operations" />
+    <Folder Include="POUs\Operations\Base" />
+    <Folder Include="POUs\Operations\Camera" />
+    <Folder Include="POUs\Operations\IO" />
+    <Folder Include="POUs\Operations\Motion" />
+    <Folder Include="POUs\Operations\Tool" />
+    <Folder Include="POUs\Procedures" />
+    <Folder Include="POUs\Processes" />
+    <Folder Include="POUs\Skills" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="Base\FB_DeviceOperation.TcPOU">
+    <Compile Include="GVLs\GVL_ExecutionDiagnostics.TcGVL">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_Executable.TcPOU">
+    <Compile Include="POUs\Base\FB_E1_Executable.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_Operation.TcPOU">
+    <Compile Include="POUs\Base\FB_E1_LegacyExecutable.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_Procedure.TcPOU">
+    <Compile Include="POUs\Base\FB_E2_Sequence.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_Process.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_DeviceOperation.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_Skill.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_Executable.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_StandardOperation.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_Operation.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Base\FB_StandardSkill.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_Procedure.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="GVL_ExecutionDiagnostics.TcGVL">
+    <Compile Include="POUs\Compatibility\Base\FB_Process.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Camera\FB_Measure.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_Skill.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Camera\FB_SelectScene.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_StandardOperation.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\IO\FB_ReadDigitalInput.TcPOU">
+    <Compile Include="POUs\Compatibility\Base\FB_StandardSkill.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\IO\FB_SetDigitalOutput.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Camera\FB_Measure.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_GoTo.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Camera\FB_SelectScene.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveHome.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\IO\FB_ReadDigitalInput.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveJoint.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\IO\FB_SetDigitalOutput.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveJointRelative.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_GoTo.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveJoints.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveHome.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveLinear.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveJoint.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveLinearRelative.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveJointRelative.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveSafe.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveJoints.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Motion\FB_MoveTo.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveLinear.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Tool\FB_Grip.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveLinearRelative.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Operations\Tool\FB_Release.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveSafe.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_DetectColor.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Motion\FB_MoveTo.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_DropAt.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Tool\FB_Grip.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_FindObjectZ.TcPOU">
+    <Compile Include="POUs\Compatibility\Operations\Tool\FB_Release.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_PickAt.TcPOU">
+    <Compile Include="POUs\Compatibility\Skills\FB_DetectColor.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_PickPlace.TcPOU">
+    <Compile Include="POUs\Compatibility\Skills\FB_DropAt.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_PlaceAt.TcPOU">
+    <Compile Include="POUs\Compatibility\Skills\FB_FindObjectZ.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_PressButton.TcPOU">
+    <Compile Include="POUs\Compatibility\Skills\FB_PickAt.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Skills\FB_Unstack.TcPOU">
+    <Compile Include="POUs\Compatibility\Skills\FB_PickPlace.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Compatibility\Skills\FB_PlaceAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Compatibility\Skills\FB_PressButton.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Compatibility\Skills\FB_Unstack.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Base\FB_E2_Operation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Base\FB_E3_DeviceOperation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Base\FB_E3_StandardOperation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Camera\FB_E4_Measure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Camera\FB_E4_SelectScene.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\IO\FB_E4_ReadDigitalInput.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\IO\FB_E4_SetDigitalOutput.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_GoTo.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJoint.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJointRelative.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJoints.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveLinear.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveLinearRelative.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E4_MoveTo.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E5_MoveHome.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Motion\FB_E5_MoveSafe.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Tool\FB_E4_Grip.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Operations\Tool\FB_E4_Release.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Procedures\FB_E2_Procedure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Procedures\FB_E3_Procedure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Processes\FB_E2_Process.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Processes\FB_E3_Process.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E2_Skill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E3_Skill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E3_StandardSkill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_DetectColor.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_DropAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_FindObjectZ.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_PickAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_PickPlace.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_PlaceAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_PressButton.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_Unstack.TcPOU">
       <SubType>Code</SubType>
     </Compile>
   </ItemGroup>
