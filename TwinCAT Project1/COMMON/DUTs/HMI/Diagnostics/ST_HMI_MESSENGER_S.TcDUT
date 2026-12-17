@@ -6,7 +6,21 @@ TYPE ST_HMI_MESSENGER_S :
 STRUCT
     bErrorActive : BOOL;
     bWarningActive : BOOL;
-    nMessageCount : UINT;
+    nMessageCount : UINT; // Legacy retained-entry count.
+    bOverflow : BOOL;
+    bLogPublicationFailed : BOOL;
+    bEventSourceInvalid : BOOL;
+    nLastLogFailure : DINT;
+    nDiagnosticCount : UINT;
+    nActiveErrors : UINT;
+    nActiveWarnings : UINT;
+    nUnacknowledged : UINT;
+    nRevision : UDINT;
+    nSessionHi : UDINT;
+    nSessionLo : UDINT;
+    nLastAckRequestId : UDINT;
+    bLastAckAccepted : BOOL;
+    aDiagnostics : ARRAY[1..16] OF ST_DiagnosticEntry;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

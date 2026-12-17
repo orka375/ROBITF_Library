@@ -142,6 +142,9 @@
     <Compile Include="DUTs\HMI\Devices\Tool\ST_HMI_TOOL_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="DUTs\HMI\Diagnostics\ST_HMI_MESSENGER_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\HMI\Diagnostics\ST_HMI_MESSENGER_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>

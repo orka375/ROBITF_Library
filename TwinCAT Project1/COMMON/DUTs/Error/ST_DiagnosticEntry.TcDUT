@@ -8,6 +8,10 @@ STRUCT
     bActive            : BOOL;
     bAcknowledged      : BOOL;
     nOccurrences       : UDINT;
+    nDiagnosticInstanceId : UDINT;
+    nRaisedUtcMs       : ULINT;
+    nResolvedUtcMs     : ULINT;
+    nAcknowledgedUtcMs : ULINT;
     nNativeErrorCode   : UDINT;
     stNativeError      : ST_NativeError;
     nCauseSourceId     : UDINT;

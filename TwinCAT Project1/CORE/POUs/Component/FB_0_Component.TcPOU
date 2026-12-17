@@ -37,11 +37,16 @@ VAR_INPUT
 END_VAR
 VAR
     _hmiLastRequestId : UDINT;
+    _hmiMessengerLastRequestId : UDINT;
+    _hmiMessengerLastAckAccepted : BOOL;
 END_VAR
 VAR_OUTPUT
     {attribute 'OPC.UA.DA' := '1'}
     {attribute 'OPC.UA.DA.Access' := '1'}
     HMI_MESSENGER_S : ST_HMI_MESSENGER_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_MESSENGER_C : ST_HMI_MESSENGER_C;
 END_VAR
 VAR_OUTPUT
     {attribute 'OPC.UA.DA' := '1'}
@@ -750,10 +755,6 @@ END_VAR
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{84df6936-d2c9-444b-8541-21450d4370ee}" FolderPath="HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
-VAR
-    i : UINT;
-    diag : ST_DiagnosticEntry;
-END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[HMI_COMPONENT_S.stStatus := GetStatus();
 HMI_COMPONENT_S.bControlEnabled := HMI_ControlPermitted();
@@ -762,33 +763,46 @@ HMI_COMPONENT_S.bCanStart := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E
 HMI_COMPONENT_S.bCanStop := HMI_COMPONENT_S.bControlEnabled AND (GetState() <> E_ComponentState.UNAVAILABLE) AND (GetState() <> E_ComponentState.STOPPED);
 HMI_COMPONENT_S.bCanReset := HMI_COMPONENT_S.bControlEnabled AND ((GetState() = E_ComponentState.FAULTED) OR (GetState() = E_ComponentState.STOPPED));
 HMI_COMPONENT_S.bCanRecover := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.RECOVERY_REQUIRED);
-HMI_COMPONENT_S.bError := MESSENGER.HasActiveErrors() OR (GetState() = E_ComponentState.FAULTED);
-HMI_COMPONENT_S.bWarning := FALSE;
-FOR i := 1 TO MESSENGER.Count() DO
-    diag := MESSENGER.Get(i);
-    IF diag.bActive AND (diag.eSeverity = E_Severity.Warning) THEN HMI_COMPONENT_S.bWarning := TRUE; END_IF
-END_FOR
+HMI_MESSENGER_S := MESSENGER.GetHmiStatus();
+HMI_COMPONENT_S.bError := HMI_MESSENGER_S.bErrorActive OR (GetState() = E_ComponentState.FAULTED);
+HMI_COMPONENT_S.bWarning := HMI_MESSENGER_S.bWarningActive;
 HMI_MESSENGER_S.bErrorActive := HMI_COMPONENT_S.bError;
-HMI_MESSENGER_S.bWarningActive := HMI_COMPONENT_S.bWarning;
-HMI_MESSENGER_S.nMessageCount := MESSENGER.Count();
+HMI_MESSENGER_S.nLastAckRequestId := _hmiMessengerLastRequestId;
+HMI_MESSENGER_S.bLastAckAccepted := _hmiMessengerLastAckAccepted;
+HMI_COMPONENT_S.bLastAcknowledgeAccepted := _hmiMessengerLastAckAccepted;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{ae3252d8-eda4-4459-9bd0-79bc07106d32}" FolderPath="HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
 VAR
     c : ST_HMI_COMPONENT_C;
+    diag : ST_HMI_MESSENGER_C;
     req : ST_Request;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_COMPONENT_C;
+diag := HMI_MESSENGER_C;
+HMI_MESSENGER_C.bAcknowledge := FALSE;
 HMI_COMPONENT_C.bStart := FALSE;
 HMI_COMPONENT_C.bStop := FALSE;
 HMI_COMPONENT_C.bReset := FALSE;
 HMI_COMPONENT_C.bRecover := FALSE;
 HMI_COMPONENT_C.bAcknowledge := FALSE;
 HMI_ReadControl := FALSE;
+// Diagnostic acknowledgement has a separate replay-protected mailbox.
+IF diag.bAcknowledge AND (diag.nRequestId > _hmiMessengerLastRequestId) THEN
+    _hmiMessengerLastRequestId := diag.nRequestId;
+    _hmiMessengerLastAckAccepted := FALSE;
+    IF HMI_ControlPermitted() AND (diag.nComponentId = _setup.stIdentity.nComponentId) THEN
+        _hmiMessengerLastAckAccepted := MESSENGER.AcknowledgeInstance(
+            nInstanceId := diag.nDiagnosticInstanceId,
+            nRevision := diag.nDiagnosticRevision,
+            nSessionHi := diag.nSessionHi,
+            nSessionLo := diag.nSessionLo);
+    END_IF
+END_IF
 IF NOT HMI_ControlPermitted() THEN RETURN; END_IF
-IF c.bAcknowledge THEN HMI_COMPONENT_S.bLastAcknowledgeAccepted := AcknowledgeDiagnostic(c.nDiagnosticIndex); END_IF
+// Legacy index-based HMI acknowledgement is deliberately not executed.
 IF NOT (c.bStart OR c.bStop OR c.bReset OR c.bRecover) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF

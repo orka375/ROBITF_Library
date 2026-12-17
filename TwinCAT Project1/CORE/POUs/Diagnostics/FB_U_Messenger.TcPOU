@@ -18,6 +18,10 @@ VAR
     _entries  : ARRAY[1..16] OF ST_DiagnosticEntry;
     _count    : UINT;
     _overflow : BOOL;
+    _revision : UDINT := 1;
+    _nextInstanceId : UDINT;
+    _sessionHi : UDINT;
+    _sessionLo : UDINT;
 END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[
@@ -44,9 +48,13 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Called only by verified lifecycle recovery. Preserve history.
-FOR i := 1 TO _count DO _entries[i].bActive := FALSE;
+FOR i := 1 TO _count DO
+    ResolveEntry(i);
 END_FOR
-_overflow := FALSE;
+IF _overflow THEN
+    _overflow := FALSE;
+    BumpRevision();
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Count" Id="{4e6478dd-bde0-4a16-9f8b-000000000017}" FolderPath="03_Status\">
@@ -105,7 +113,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[FOR i := 1 TO _count DO
     IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId
-        = nDiagnosticId) THEN _entries[i].bActive := FALSE;
+        = nDiagnosticId) THEN ResolveEntry(i);
     END_IF
 END_FOR
 ]]></ST>
@@ -118,7 +126,13 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) THEN _entries[nIndex].bAcknowledged := TRUE;
+        <ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) AND _entries[nIndex].bValid THEN
+    IF NOT _entries[nIndex].bAcknowledged THEN
+        _entries[nIndex].bAcknowledged := TRUE;
+        _entries[nIndex].nAcknowledgedUtcMs := UtcMs();
+        BumpRevision();
+        PublishTransition(nIndex, 'acknowledged');
+    END_IF
     Acknowledge := TRUE;
 END_IF
 ]]></ST>
@@ -159,7 +173,8 @@ VAR
     empty  : ST_DiagnosticEntry;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[idx   := 0;
+      <Implementation><ST><![CDATA[EnsureSession();
+idx := 0;
 FOR i := 1 TO _count DO
     IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId = nDiagnosticId)
         AND (_entries[i].stNativeError.eSource = stNativeError.eSource)
@@ -174,6 +189,11 @@ FOR i := 1 TO _count DO
         EXIT;
     END_IF
 END_FOR
+// Never reuse an activation identity within this runtime session.
+IF _nextInstanceId = 16#FFFFFFFF THEN
+    SetOverflow();
+    RETURN;
+END_IF
 IF idx = 0 THEN
     IF _count < 16 THEN _count := _count + 1;
         idx := _count;
@@ -182,11 +202,17 @@ IF idx = 0 THEN
                 EXIT;
             END_IF END_FOR
     END_IF
-    IF idx = 0 THEN _overflow := TRUE;
+    IF idx = 0 THEN SetOverflow();
         RETURN;
     END_IF
     _entries[idx] := empty;
 END_IF
+_nextInstanceId := _nextInstanceId + 1;
+_entries[idx].nDiagnosticInstanceId := _nextInstanceId;
+_entries[idx].nRaisedUtcMs := UtcMs();
+_entries[idx].nResolvedUtcMs := 0;
+_entries[idx].nAcknowledgedUtcMs := 0;
+BumpRevision();
 _entries[idx].bValid                                                        := TRUE;
 _entries[idx].bActive                                                       := TRUE;
 _entries[idx].bAcknowledged                                                 := FALSE;
@@ -203,7 +229,7 @@ IF _entries[idx].nOccurrences < 16#FFFFFFFF THEN _entries[idx].nOccurrences := _
 END_IF
 // Only publish a new or reactivated diagnostic, never repeat an active entry each cycle.
 PublishDiagnostic(nSourceId := nSourceId, nDiagnosticId := nDiagnosticId,
-    eSeverity := eSeverity, eCategory := eCategory, sMessage := sMessage);
+    eSeverity := eSeverity, eCategory := eCategory, sMessage := sMessage, nInstanceId := _entries[idx].nDiagnosticInstanceId);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ResolveDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000011}" FolderPath="02_Resolution\">
@@ -223,7 +249,7 @@ END_VAR
         AND (_entries[i].stNativeError.eSource = stNativeError.eSource)
         AND (_entries[i].stNativeError.nCode = stNativeError.nCode)
         AND (_entries[i].stNativeError.nSubCode = stNativeError.nSubCode)
-        AND (_entries[i].stNativeError.nChannel = stNativeError.nChannel) THEN _entries[i].bActive := FALSE;
+        AND (_entries[i].stNativeError.nChannel = stNativeError.nChannel) THEN ResolveEntry(i);
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -412,6 +438,7 @@ VAR_INPUT
     eSeverity     : E_Severity;
     eCategory     : E_MessageCategories;
     sMessage      : STRING(255);
+    nInstanceId   : UDINT;
 END_VAR
 VAR
     source : STRING(255);
@@ -429,8 +456,141 @@ CASE eSeverity OF
 ELSE
     RETURN;
 END_CASE
-body := CONCAT(CONCAT('Diagnostic ', UDINT_TO_STRING(nDiagnosticId)), CONCAT(': ', sMessage));
+body := CONCAT(CONCAT('Diagnostic ', UDINT_TO_STRING(nDiagnosticId)), CONCAT(' #', UDINT_TO_STRING(nInstanceId)));
+body := CONCAT(body, CONCAT(': ', sMessage));
 WriteLog(sSource := source, Category := TO_STRING(eCategory), sMessage := body, Severity := level);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EnsureSession" Id="{e4dde156-99c3-4aee-a210-95e5d9872f01}" FolderPath="03_Status">
+      <Declaration><![CDATA[METHOD PRIVATE EnsureSession
+VAR
+    stamp : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_sessionHi = 0) AND (_sessionLo = 0) THEN
+    stamp := Tc2_System.F_GetSystemTime();
+    _sessionHi := ULINT_TO_UDINT(stamp / ULINT#4294967296);
+    _sessionLo := ULINT_TO_UDINT(stamp MOD ULINT#4294967296);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="UtcMs" Id="{e4dde156-99c3-4aee-a210-95e5d9872f02}" FolderPath="03_Status">
+      <Declaration><![CDATA[METHOD PRIVATE UtcMs : ULINT
+VAR
+    stamp : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[stamp := Tc2_System.F_GetSystemTime() / ULINT#10000;
+IF stamp >= ULINT#11644473600000 THEN UtcMs := stamp - ULINT#11644473600000; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BumpRevision" Id="{e4dde156-99c3-4aee-a210-95e5d9872f03}" FolderPath="03_Status">
+      <Declaration><![CDATA[METHOD PRIVATE BumpRevision
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _revision = 16#FFFFFFFF THEN _revision := 1; ELSE _revision := _revision + 1; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetOverflow" Id="{e4dde156-99c3-4aee-a210-95e5d9872f04}" FolderPath="03_Status">
+      <Declaration><![CDATA[METHOD PRIVATE SetOverflow
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _overflow THEN
+    _overflow := TRUE;
+    BumpRevision();
+    IF sDefaultSource <> '' THEN
+        WriteLog(sSource := sDefaultSource, Category := 'Diagnostics', sMessage := 'Diagnostic capacity or identity range exhausted', Severity := TcEventSeverity.Error);
+    END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResolveEntry" Id="{e4dde156-99c3-4aee-a210-95e5d9872f05}" FolderPath="02_Resolution">
+      <Declaration><![CDATA[METHOD PRIVATE ResolveEntry
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) AND _entries[nIndex].bActive THEN
+    _entries[nIndex].bActive := FALSE;
+    _entries[nIndex].nResolvedUtcMs := UtcMs();
+    BumpRevision();
+    PublishTransition(nIndex, 'resolved');
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PublishTransition" Id="{e4dde156-99c3-4aee-a210-95e5d9872f06}" FolderPath="04_EventLogger">
+      <Declaration><![CDATA[METHOD PRIVATE PublishTransition
+VAR_INPUT
+    nIndex : UINT;
+    sAction : STRING(32);
+END_VAR
+VAR
+    source : STRING(255);
+    body : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[source := sDefaultSource;
+IF source = '' THEN source := CONCAT('Component#', UDINT_TO_STRING(_entries[nIndex].nSourceId)); END_IF
+body := CONCAT(CONCAT('Diagnostic ', UDINT_TO_STRING(_entries[nIndex].nDiagnosticId)), CONCAT(' #', UDINT_TO_STRING(_entries[nIndex].nDiagnosticInstanceId)));
+body := CONCAT(body, CONCAT(' ', sAction));
+body := CONCAT(body, CONCAT(': ', _entries[nIndex].sMessage));
+WriteLog(sSource := source, Category := TO_STRING(_entries[nIndex].eCategory), sMessage := body, Severity := TcEventSeverity.Info);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AcknowledgeInstance" Id="{e4dde156-99c3-4aee-a210-95e5d9872f07}" FolderPath="02_Resolution">
+      <Declaration><![CDATA[METHOD PUBLIC AcknowledgeInstance : BOOL
+VAR_INPUT
+    nInstanceId : UDINT;
+    nRevision : UDINT;
+    nSessionHi : UDINT;
+    nSessionLo : UDINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[EnsureSession();
+IF (nInstanceId = 0) OR (nRevision <> _revision) OR (nSessionHi <> _sessionHi) OR (nSessionLo <> _sessionLo) OR ((_sessionHi = 0) AND (_sessionLo = 0)) THEN RETURN; END_IF
+FOR i := 1 TO _count DO
+    IF _entries[i].bValid AND (_entries[i].nDiagnosticInstanceId = nInstanceId) THEN
+        AcknowledgeInstance := Acknowledge(i);
+        RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiStatus" Id="{e4dde156-99c3-4aee-a210-95e5d9872f08}" FolderPath="03_Status">
+      <Declaration><![CDATA[METHOD PUBLIC GetHmiStatus : ST_HMI_MESSENGER_S
+VAR
+    i : UINT;
+    snapshot : ST_HMI_MESSENGER_S;
+    empty : ST_HMI_MESSENGER_S;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[EnsureSession();
+snapshot := empty;
+snapshot.nSessionHi := _sessionHi;
+snapshot.nSessionLo := _sessionLo;
+snapshot.nRevision := _revision;
+snapshot.nDiagnosticCount := _count;
+snapshot.nMessageCount := _count;
+snapshot.bOverflow := _overflow;
+snapshot.bLogPublicationFailed := bLogPublicationFailed;
+snapshot.bEventSourceInvalid := bEventSourceInvalid;
+snapshot.nLastLogFailure := hrLastLogPublicationFailure;
+snapshot.bErrorActive := HasActiveErrors();
+FOR i := 1 TO _count DO
+    snapshot.aDiagnostics[i] := _entries[i];
+    IF _entries[i].bValid THEN
+        IF NOT _entries[i].bAcknowledged THEN snapshot.nUnacknowledged := snapshot.nUnacknowledged + 1; END_IF
+        IF _entries[i].bActive THEN
+            CASE _entries[i].eSeverity OF
+                E_Severity.Error, E_Severity.Critical: snapshot.nActiveErrors := snapshot.nActiveErrors + 1;
+                E_Severity.Warning: snapshot.nActiveWarnings := snapshot.nActiveWarnings + 1;
+            END_CASE
+        END_IF
+    END_IF
+END_FOR
+snapshot.bWarningActive := snapshot.nActiveWarnings > 0;
+GetHmiStatus := snapshot;
 ]]></ST></Implementation>
     </Method>
   </POU>

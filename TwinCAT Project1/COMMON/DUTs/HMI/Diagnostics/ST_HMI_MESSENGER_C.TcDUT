@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_MESSENGER_C" Id="{286c7932-74e5-4d37-998b-c497935dbb16}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_MESSENGER_C :
+STRUCT
+    nRequestId : UDINT;
+    nComponentId : UDINT;
+    nDiagnosticInstanceId : UDINT;
+    nDiagnosticRevision : UDINT;
+    nSessionHi : UDINT;
+    nSessionLo : UDINT;
+    bAcknowledge : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
