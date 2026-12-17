@@ -44,5 +44,22 @@ END_VAR
       <Declaration><![CDATA[METHOD GetIdentity : ST_ComponentIdentity
 ]]></Declaration>
     </Method>
+    <Method Name="RearmAfterExpectedAbort" Id="{88e84b08-fc4f-d0bf-b3dd-5ba477434336}">
+      <Declaration><![CDATA[METHOD RearmAfterExpectedAbort : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SaveExecutionPoint" Id="{58e692da-06ea-f407-3e06-c5ebcd94bc4d}">
+      <Declaration><![CDATA[METHOD SaveExecutionPoint : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    sName : STRING(80);
+    stTarget : ST_Target;
+END_VAR
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

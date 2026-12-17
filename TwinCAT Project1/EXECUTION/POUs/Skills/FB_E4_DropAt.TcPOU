@@ -1,28 +1,299 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_DropAt" Id="{c8bc3c7b-095e-4b72-ae38-000000000033}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_DropAt EXTENDS FB_E3_StandardSkill
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_DropAt EXTENDS FB_E3_Skill
+VAR_INPUT
+    ROBOT : I_MotionCommands;
+    ROBOT_RESOURCE : I_Resource;
+    ROBOT_FEEDBACK : I_OperationMotion;
+    Param : ST_ManipulationParameters;
+    bApplicationPermit : BOOL;
+    ROBOT_TOOL : I_Manipulator;
+    GRIPPER : I_GripperCommands;
+    GRIPPER_RESOURCE : I_Resource;
+    GRIPPER_FEEDBACK : I_SkillGripper;
+    bPartFeedbackValid, bPartHeld : BOOL;
+END_VAR
+VAR
+    _robot : I_MotionCommands;
+    _robotResource : I_Resource;
+    _robotFeedback : I_OperationMotion;
+    _runParam : ST_ManipulationParameters;
+    _target, _approach, _second, _secondApproach, _middle, _home : ST_Target;
+    _motionId : ULINT;
+    _robotTool : I_Manipulator;
+    _gripper : I_GripperCommands;
+    _gripperResource : I_Resource;
+    _gripperFeedback : I_SkillGripper;
+    _gripId : ULINT;
+    _expectedGrip : BOOL;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Sequence only. Resources, command correlation and continuation are inherited.
+    <Implementation><ST><![CDATA[// Application sequence; V2 base owns lifecycle, resources and child execution.
 ]]></ST></Implementation>
     <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000032}" />
     <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000033}" />
-    <Method Name="InitialGrip" Id="{c8bc3c7b-095e-4b72-ae38-000000000031}" FolderPath="01_Parameters\">
-      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+    <Method Name="ValidPose" Id="{081301a4-ee28-e73e-3000-e0e9b757c427}" FolderPath="01_Parameters\">
+      <Declaration><![CDATA[METHOD PRIVATE ValidPose : BOOL
+VAR_INPUT
+    pose : ST_Pose;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[InitialGrip := E_SkillGripExpectation.Gripped;
+      <Implementation><ST><![CDATA[ValidPose := F_IsFinitePose(pose) AND (ABS(pose.x) <= 1.0E6) AND (ABS(pose.y) <= 1.0E6)
+    AND (ABS(pose.z) <= 1.0E6) AND (ABS(pose.roll) <= 1.0E4)
+    AND (ABS(pose.pitch) <= 1.0E4) AND (ABS(pose.yaw) <= 1.0E4);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000032}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+    <Method Name="BuildTarget" Id="{f6bd4ade-359e-836e-9aab-7ef1b30e573c}" FolderPath="01_Parameters\">
+      <Declaration><![CDATA[METHOD PRIVATE BuildTarget : BOOL
+VAR_INPUT
+    p : ST_ManipulationParameters;
+END_VAR
+VAR_OUTPUT
+    target, approach : ST_Target;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
-    0  : MoveJ(Approach(), 10);
-    10 : MoveL(Target(), 20);
-    20 : Release(30);
-    30 : MoveL(Approach(), 40);
-    40 : CompleteSkill();
+      <Implementation><ST><![CDATA[IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6
+    AND p.fSlowVelocity > 0.0 AND p.fSlowVelocity <= p.fFastVelocity
+    AND p.fAcceleration > 0.0 AND p.fAcceleration <= 1.0E6
+    AND p.fApproachDistance >= 0.0 AND p.fApproachDistance <= 1.0E6
+    AND p.tStepTimeout > T#0S
+    AND p.fApproachJointVelocity >= 0.0 AND p.fApproachJointVelocity <= 1.0E6
+    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN RETURN; END_IF
+
+IF p.bUseExplicitTarget THEN
+    target := p.stTarget;
+ELSE
+    IF p.sTargetPoint = '' THEN RETURN; END_IF
+    IF _robotFeedback.LoadSkillPoint(p.sTargetPoint, stTarget => target) <> E_Result.SUCCESS THEN RETURN; END_IF
+END_IF
+// Retain the existing PickAt convention: BRF target plus application offset.
+IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose) OR NOT ValidPose(p.stOffset) THEN RETURN; END_IF
+target.pose.x := target.pose.x + p.stOffset.x;
+target.pose.y := target.pose.y + p.stOffset.y;
+target.pose.z := target.pose.z + p.stOffset.z;
+target.pose.roll := target.pose.roll + p.stOffset.roll;
+target.pose.pitch := target.pose.pitch + p.stOffset.pitch;
+target.pose.yaw := target.pose.yaw + p.stOffset.yaw;
+IF NOT ValidPose(target.pose) THEN RETURN; END_IF
+// Approach direction defines movement FROM approach TO target, in tool axes.
+IF NOT F_OffsetTargetTool(target, p.eApproachDirection, -p.fApproachDistance, stTarget => approach) THEN RETURN; END_IF
+IF NOT ValidPose(approach.pose) THEN RETURN; END_IF
+BuildTarget := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnValidateExecution" Id="{3bf1b430-22ca-dce9-7127-733219b70d25}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+VAR
+    robotId, gripId, feedbackId, toolId : ST_ComponentIdentity;
+    reservation, gripReservation : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN RETURN; END_IF
+IF (ROBOT = 0) OR (ROBOT_RESOURCE = 0) OR (ROBOT_FEEDBACK = 0) THEN RETURN; END_IF
+robotId := ROBOT.GetIdentity();
+feedbackId := ROBOT_FEEDBACK.GetIdentity();
+reservation := ROBOT_RESOURCE.GetReservation();
+IF (robotId.nComponentId = 0) OR (robotId.nComponentId <> feedbackId.nComponentId)
+    OR (robotId.nComponentId <> reservation.nResourceId) THEN RETURN; END_IF
+IF ROBOT_TOOL = 0 THEN RETURN; END_IF
+toolId := ROBOT_TOOL.GetIdentity();
+IF robotId.nComponentId <> toolId.nComponentId THEN RETURN; END_IF
+IF (GRIPPER = 0) OR (GRIPPER_RESOURCE = 0) OR (GRIPPER_FEEDBACK = 0) THEN RETURN; END_IF
+gripId := GRIPPER.GetIdentity();
+feedbackId := GRIPPER_FEEDBACK.GetIdentity();
+gripReservation := GRIPPER_RESOURCE.GetReservation();
+IF (gripId.nComponentId = 0) OR (gripId.nComponentId = robotId.nComponentId)
+    OR (gripId.nComponentId <> feedbackId.nComponentId)
+    OR (gripId.nComponentId <> gripReservation.nResourceId)
+    OR (ROBOT_TOOL.GetActiveToolId() <> gripId.nComponentId) THEN RETURN; END_IF
+OnValidateExecution := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAcceptParameters" Id="{17b29b21-c847-7996-b0aa-f7d30156fce2}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+VAR
+    q : ST_ManipulationParameters;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_robot := ROBOT;
+_robotResource := ROBOT_RESOURCE;
+_robotFeedback := ROBOT_FEEDBACK;
+_runParam := Param;
+_robotTool := ROBOT_TOOL;
+_gripper := GRIPPER;
+_gripperResource := GRIPPER_RESOURCE;
+_gripperFeedback := GRIPPER_FEEDBACK;
+IF NOT BuildTarget(_runParam, target => _target, approach => _approach) THEN RETURN; END_IF
+OnAcceptParameters := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnDefineResources" Id="{3cce6953-c165-df48-dee8-ddb7c6625343}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequireResource(_robotResource);
+RequireResource(_gripperResource);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnStart" Id="{86503aa5-6f8f-ea30-6130-e5bdea834773}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[_motionId := 0;
+IF NOT bApplicationPermit THEN RETURN; END_IF
+_gripId := 0;
+_expectedGrip := TRUE;
+IF NOT GripMatches(_expectedGrip) THEN RETURN; END_IF
+OnStart := SetStep(0, 'Start');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetParameters" Id="{f77c998c-57ee-b04e-72cf-f0a8a21f8b58}" FolderPath="01_Parameters\">
+      <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetParameters := Param;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="MoveStep" Id="{5a427510-81b3-557e-b5c1-ef35c7acff31}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE MoveStep
+VAR_INPUT
+    target : ST_Target;
+    bJoint : BOOL;
+    velocity : LREAL;
+    nNext : DINT;
+    sStepLabel : STRING(80);
+END_VAR
+VAR
+    request : ST_ExecutionRequest;
+    receipt : ST_ExecutionReceipt;
+    commandParam : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF IsFirstScan() THEN
+    IF NOT CanSubmitChild() THEN Fail('Motion submission unavailable'); RETURN; END_IF
+    request := NewRequest();
+    IF request.nRequestId = 0 THEN Fail('Motion request unavailable'); RETURN; END_IF
+    commandParam.stTarget := target;
+    commandParam.fAcceleration := _runParam.fAcceleration;
+    IF bJoint THEN
+        commandParam.fVelocity := _runParam.fApproachJointVelocity;
+        commandParam.fAcceleration := _runParam.fApproachJointAcceleration;
+        receipt := _robot.MoveJ(request, commandParam, 0);
+    ELSE
+        commandParam.fVelocity := velocity;
+        receipt := _robot.MoveL(request, commandParam, 0);
+    END_IF
+    _motionId := receipt.nExecutionId;
+    RegisterExecution(_robot, receipt);
+    RETURN;
+END_IF
+IF WaitForExecution(_robot, _motionId) THEN SetStep(nNext, sStepLabel); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripMatches" Id="{c40fde37-098d-f951-10bc-8dfb4f5d89e5}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE GripMatches : BOOL
+VAR_INPUT
+    expected : BOOL;
+END_VAR
+VAR
+    feedback : ST_SkillGripperStatus;
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[identity := _gripper.GetIdentity();
+IF (_robotTool.GetActiveToolId() <> identity.nComponentId) OR NOT bPartFeedbackValid THEN RETURN; END_IF
+feedback := _gripperFeedback.GetSkillGripperStatus();
+GripMatches := feedback.bValid AND feedback.bReady AND feedback.bStopped
+    AND ((expected AND feedback.bGrip AND NOT feedback.bRelease AND bPartHeld)
+    OR (NOT expected AND feedback.bRelease AND NOT feedback.bGrip AND NOT bPartHeld));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripStep" Id="{e68cd093-adff-3ce3-8fc2-e1c8d79ba4ff}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE GripStep
+VAR_INPUT
+    bGrip : BOOL;
+    nNext : DINT;
+    sStepLabel : STRING(80);
+END_VAR
+VAR
+    request : ST_ExecutionRequest;
+    receipt : ST_ExecutionReceipt;
+    feedback : ST_SkillGripperStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF IsFirstScan() THEN
+    IF NOT GripMatches(_expectedGrip) THEN Fail('Initial grip/part state not confirmed'); RETURN; END_IF
+    IF NOT CanSubmitChild() THEN Fail('Gripper submission unavailable'); RETURN; END_IF
+    request := NewRequest();
+    IF request.nRequestId = 0 THEN Fail('Gripper request unavailable'); RETURN; END_IF
+    IF bGrip THEN receipt := _gripper.GripCommand(request);
+    ELSE receipt := _gripper.ReleaseCommand(request); END_IF
+    _gripId := receipt.nExecutionId;
+    RegisterExecution(_gripper, receipt);
+    RETURN;
+END_IF
+feedback := _gripperFeedback.GetSkillGripperStatus();
+IF NOT feedback.bValid OR NOT feedback.bReady THEN Fail('Gripper feedback or permission lost'); RETURN; END_IF
+IF WaitForExecution(_gripper, _gripId) THEN
+    IF NOT GripMatches(bGrip) THEN RETURN; END_IF
+    _expectedGrip := bGrip;
+    SetStep(nNext, sStepLabel);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecute" Id="{70363110-9428-ed95-2a9f-5706d6ce91b1}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecute
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('Application permission lost'); RETURN; END_IF
+IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('Skill step timeout'); RETURN; END_IF
+IF (GetStep() <> 20) AND NOT GripMatches(_expectedGrip) THEN Fail('Grip or part feedback lost'); RETURN; END_IF
+CASE GetStep() OF
+    0: MoveStep(_approach, TRUE, 0.0, 10, 'Target');
+    10: MoveStep(_target, FALSE, _runParam.fSlowVelocity, 20, 'Release');
+    20: GripStep(FALSE, 30, 'Retract');
+    30: MoveStep(_approach, FALSE, _runParam.fSlowVelocity, 40, 'Complete');
+    40: Complete();
+    ELSE Fail('Unknown skill step');
 END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnCheckContinuation" Id="{98a0ba34-0057-9d05-a58e-39cb208c581b}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
+VAR
+    child : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE;
+IF NOT bApplicationPermit THEN RETURN; END_IF
+IF (GetStep() = 20) THEN
+    IF IsFirstScan() THEN
+        IF NOT GripMatches(_expectedGrip) THEN RETURN; END_IF
+    ELSE
+        child := GetRegisteredExecutionStatus(_gripper, _gripId);
+        IF NOT child.bValid OR (child.eState <> E_ExecutionState.COMPLETED) OR NOT GripMatches(FALSE) THEN RETURN; END_IF
+    END_IF
+ELSIF NOT GripMatches(_expectedGrip) THEN RETURN; END_IF
+OnCheckContinuation := SUPER^.OnCheckContinuation();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ApprovePausedMotion" Id="{5e946d22-bf21-6818-cab7-c372f1bc59e6}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC ApprovePausedMotion : BOOL
+VAR_INPUT
+    bApplicationContinuationValidated : BOOL;
+END_VAR
+VAR
+    parent, child : ST_ExecutionControlStatus;
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Explicit application approval after actual path, part and process validation.
+// Approval is not a safety reset and does not itself resume the execution.
+IF NOT bApplicationContinuationValidated THEN RETURN; END_IF
+parent := GetExecutionContext();
+IF (parent.eState <> E_ExecutionState.PAUSED) OR (_motionId = 0) THEN RETURN; END_IF
+IF OnCheckContinuation() <> E_ContinuationMode.CONTINUE_EXECUTION THEN RETURN; END_IF
+child := GetRegisteredExecutionStatus(_robot, _motionId);
+IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN RETURN; END_IF
+identity := GetIdentity();
+ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId);
 ]]></ST></Implementation>
     </Method>
   </POU>

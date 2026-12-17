@@ -33,5 +33,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     </Method>
+    <Method Name="GetIdentity" Id="{8fd774cb-ebb9-08b8-8a46-c43c1a27f625}">
+      <Declaration><![CDATA[METHOD GetIdentity : ST_ComponentIdentity
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

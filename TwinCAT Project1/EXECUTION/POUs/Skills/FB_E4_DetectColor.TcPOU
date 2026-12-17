@@ -1,27 +1,161 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_DetectColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000040}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_DetectColor EXTENDS FB_E3_StandardSkill
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_DetectColor EXTENDS FB_E3_Skill
+VAR_INPUT
+    CAMERA : I_CameraCommands;
+    CAMERA_RESOURCE : I_Resource;
+    Param : ST_ManipulationParameters;
+    bApplicationPermit : BOOL;
+    // Classifier must return the same camera execution ID as the published measurement.
+    nClassificationExecutionId : ULINT;
+    bClassificationValid : BOOL;
+    eClassifiedColor : E_DiscColor;
+END_VAR
+VAR_OUTPUT
+    nMeasurementExecutionId : ULINT;
+    Measurement : ST_CameraResponse;
+    Color : ST_ColorResult;
+END_VAR
+VAR
+    _camera : I_CameraCommands;
+    _cameraResource : I_Resource;
+    _runParam : ST_ManipulationParameters;
+    _cameraId : ULINT;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Sequence only. Resources, command correlation and continuation are inherited.
+    <Implementation><ST><![CDATA[// V2 child commands and application classification.
 ]]></ST></Implementation>
     <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000002c}" />
     <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000002d}" />
-    <Method Name="NeedsTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000038}" FolderPath="01_Parameters\">
-      <Declaration><![CDATA[METHOD PROTECTED NeedsTarget : BOOL
+    <Method Name="OnValidateExecution" Id="{e76c6119-48c5-6756-3124-a23c8e026841}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+VAR
+    identity : ST_ComponentIdentity;
+    reservation : ST_ResourceReservation;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[NeedsTarget := FALSE;
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
+identity := CAMERA.GetIdentity();
+reservation := CAMERA_RESOURCE.GetReservation();
+OnValidateExecution := (identity.nComponentId <> 0) AND (identity.nComponentId = reservation.nResourceId)
+    AND (Param.nScene >= 0) AND (Param.tStepTimeout > T#0S);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000039}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+    <Method Name="OnAcceptParameters" Id="{f6d0a949-23c8-2b44-c713-74ef8bab0f16}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
-    0  : SelectScene(10);
-    10 : Measure(20);
-    20 : ClassifyColor(30);
-    30 : CompleteSkill();
+      <Implementation><ST><![CDATA[_camera := CAMERA;
+_cameraResource := CAMERA_RESOURCE;
+_runParam := Param;
+OnAcceptParameters := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnDefineResources" Id="{03d1f3ba-e12c-7a38-44f5-e914fe9d95e7}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequireResource(_cameraResource);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnStart" Id="{25dd4b20-95ac-a008-897e-940230bce143}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+VAR
+    emptyResponse : ST_CameraResponse;
+    emptyColor : ST_ColorResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_cameraId := 0;
+nMeasurementExecutionId := 0;
+Measurement := emptyResponse;
+Color := emptyColor;
+IF NOT bApplicationPermit THEN RETURN; END_IF
+OnStart := SetStep(0, 'Select scene');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetParameters" Id="{23a88187-2ee5-079f-7055-4da44251e138}" FolderPath="01_Parameters\">
+      <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetParameters := Param;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetMeasurement" Id="{9d983a00-9407-6508-8d77-eb37acab300a}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetMeasurement : ST_CameraResponse
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetMeasurement := Measurement;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetColor" Id="{3ecf6353-1017-1034-663f-7d34d1007227}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetColor : ST_ColorResult
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetColor := Color;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CameraStep" Id="{9e1f2ce9-c8b3-b479-c136-b5ee671bf72f}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE CameraStep
+VAR_INPUT
+    bMeasure : BOOL;
+    nNext : DINT;
+END_VAR
+VAR
+    request : ST_ExecutionRequest;
+    receipt : ST_ExecutionReceipt;
+    commandParam : ST_CommandParam;
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF IsFirstScan() THEN
+    IF NOT CanSubmitChild() THEN Fail('Camera submission unavailable'); RETURN; END_IF
+    request := NewRequest();
+    IF request.nRequestId = 0 THEN Fail('Camera request unavailable'); RETURN; END_IF
+    commandParam.nValue := _runParam.nScene;
+    IF bMeasure THEN receipt := _camera.MeasureCommand(request, commandParam);
+    ELSE receipt := _camera.SwitchSceneCommand(request, commandParam); END_IF
+    _cameraId := receipt.nExecutionId;
+    RegisterExecution(_camera, receipt);
+    RETURN;
+END_IF
+IF WaitForExecution(_camera, _cameraId) THEN
+    IF bMeasure THEN
+        status := GetRegisteredExecutionStatus(_camera, _cameraId);
+        Measurement := _camera.GetCameraExecutionResponse(_cameraId);
+        IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN Fail('Measurement response unavailable'); RETURN; END_IF
+        nMeasurementExecutionId := _cameraId;
+        Color.bTelegramValid := TRUE;
+        Color.nCommandId := Measurement.CommandID;
+    END_IF
+    SetStep(nNext, 'Camera result');
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecute" Id="{bc26d5cc-3c57-7c4a-665e-874e5caa5fb9}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecute
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('Camera application permission lost'); RETURN; END_IF
+IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('Camera step timeout'); RETURN; END_IF
+CASE GetStep() OF
+    0: CameraStep(FALSE, 10);
+    10: CameraStep(TRUE, 20);
+    20:
+        // No device-specific color telegram is assumed. Application classifies the correlated response.
+        IF bClassificationValid AND (nClassificationExecutionId = nMeasurementExecutionId)
+            AND (nMeasurementExecutionId <> 0) THEN
+            IF (eClassifiedColor <> E_DiscColor.Light) AND (eClassifiedColor <> E_DiscColor.Dark) THEN
+                Fail('Unsupported color classification'); RETURN;
+            END_IF
+            Color.eColor := eClassifiedColor;
+            Color.bClassificationValid := TRUE;
+            SetStep(30, 'Complete');
+        END_IF
+    30: Complete();
+    ELSE Fail('Unknown color skill step');
 END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnCheckContinuation" Id="{8cb03eac-2e2a-6787-ebbe-ea451f7541d2}" FolderPath="02_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE;
+IF bApplicationPermit THEN OnCheckContinuation := SUPER^.OnCheckContinuation(); END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

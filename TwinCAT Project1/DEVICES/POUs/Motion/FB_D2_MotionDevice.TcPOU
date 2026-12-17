@@ -2219,5 +2219,40 @@ FOR i := 1 TO 16 DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
+    <Method Name="RearmAfterExpectedAbort" Id="{5074ecf4-3709-5bc1-b3a2-e0f6df19aae8}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC RearmAfterExpectedAbort : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Only the same managed grant may clear its last confirmed, non-faulted abort.
+// This clears a functional hold, never a component/safety fault.
+IF CommandExecutionActive() OR NOT _exec.bValid OR (_exec.nExecutionId <> nExecutionId)
+    OR (_exec.eState <> E_ExecutionState.ABORTED) OR (_exec.stError.eCode <> E_ExecutionError.NONE)
+    OR (_exec.nCallerId <> stGrant.nCallerId) OR (_exec.nContextId <> stGrant.nContextId)
+    OR (_execCallerExecutionId <> stGrant.nExecutionId)
+    OR (_execManagedGrant.nReservationId <> stGrant.nReservationId)
+    OR (_execToken <> _resourceNativeToken) OR NOT _stopRequested
+    OR NOT CanUseResource(stGrant) OR NOT CheckSkillContinuation(_resourceNativeToken) THEN RETURN; END_IF
+_resourceBridge := TRUE;
+RearmAfterExpectedAbort := ResumeSkillMotion(_resourceNativeToken);
+_resourceBridge := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SaveExecutionPoint" Id="{3ae94582-4228-707e-0c4e-7f7734ef8750}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC SaveExecutionPoint : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    sName : STRING(80);
+    stTarget : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Point storage uses the existing managed lease without exposing its native token.
+IF CommandExecutionActive() OR NOT CanUseResource(stGrant) OR (sName = '')
+    OR (stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN RETURN; END_IF
+SaveExecutionPoint := SaveSkillPoint(sName, stTarget, _resourceNativeToken);
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

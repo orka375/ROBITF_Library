@@ -57,12 +57,6 @@
     <Folder Include="GVLs" />
     <Folder Include="POUs" />
     <Folder Include="POUs\Base" />
-    <Folder Include="POUs\Operations" />
-    <Folder Include="POUs\Operations\Base" />
-    <Folder Include="POUs\Operations\Camera" />
-    <Folder Include="POUs\Operations\IO" />
-    <Folder Include="POUs\Operations\Motion" />
-    <Folder Include="POUs\Operations\Tool" />
     <Folder Include="POUs\Procedures" />
     <Folder Include="POUs\Processes" />
     <Folder Include="POUs\Skills" />
@@ -78,60 +72,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Base\FB_E2_Sequence.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Base\FB_E2_Operation.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Base\FB_E3_DeviceOperation.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Base\FB_E3_StandardOperation.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Camera\FB_E4_Measure.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Camera\FB_E4_SelectScene.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\IO\FB_E4_ReadDigitalInput.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\IO\FB_E4_SetDigitalOutput.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_GoTo.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJoint.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJointRelative.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveJoints.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveLinear.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveLinearRelative.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E4_MoveTo.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E5_MoveHome.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Motion\FB_E5_MoveSafe.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Tool\FB_E4_Grip.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Operations\Tool\FB_E4_Release.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Procedures\FB_E2_Procedure.TcPOU">
@@ -150,9 +90,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Skills\FB_E3_Skill.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Skills\FB_E3_StandardSkill.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Skills\FB_E4_DetectColor.TcPOU">

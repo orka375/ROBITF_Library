@@ -2,7 +2,7 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <DUT Name="ST_SearchResult" Id="{6e8ab725-c17f-4c61-a572-000000000001}"><Declaration><![CDATA[TYPE ST_SearchResult:
 STRUCT
-    nExecutionId   : UDINT;
+    nExecutionId   : ULINT;
     nCommandId     : UINT;
     bObjectFound   : BOOL;
     bPositionValid : BOOL;
