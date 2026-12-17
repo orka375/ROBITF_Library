@@ -40,5 +40,23 @@ END_VAR
 METHOD GetActiveToolId : UDINT
 ]]></Declaration>
     </Method>
+    <Method Name="SubmitGripperOutput" Id="{9e861728-f10f-4d90-8296-1f1e70ddedad}">
+      <Declaration><![CDATA[METHOD SubmitGripperOutput : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    nToolId : UDINT;
+    eCommand : E_Commands;
+    nPin : UINT;
+    bValue : BOOL;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetExecutionControlStatus" Id="{8be64a6a-6985-48e0-9479-cb6a2eea5f46}">
+      <Declaration><![CDATA[METHOD GetExecutionControlStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

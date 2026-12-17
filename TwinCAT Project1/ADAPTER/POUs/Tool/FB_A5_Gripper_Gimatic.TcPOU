@@ -15,7 +15,7 @@ END_VAR
       <Method Name="NativeConfigured" Id="{afbf9130-a858-4e9a-a1d0-000000000009}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED NativeConfigured : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[NativeConfigured := SUPER^.NativeConfigured() AND (nOutputPin <= 1) AND bToolOutputConfigurationConfirmed;
+      <Implementation><ST><![CDATA[NativeConfigured := SUPER^.NativeConfigured() AND (ReadOutputPin() <= 1) AND bToolOutputConfigurationConfirmed;
 ]]></ST></Implementation>
     </Method>
     <Method Name="NativeGripCommand" Id="{afbf9130-a858-4e9a-a1d0-00000000000a}" FolderPath="02_Actuation\">

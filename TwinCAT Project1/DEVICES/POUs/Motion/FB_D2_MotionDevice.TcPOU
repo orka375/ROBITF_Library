@@ -1457,7 +1457,8 @@ IF bAccepted THEN
     _execTerminalPending := E_ExecutionState.IDLE;
     IF bReserved THEN _exec.nContextId := grant.nContextId; END_IF
     _execSnapshot := _lastResolved;
-    _execIsIO := (eCommand = E_Commands.SetDO) OR (eCommand = E_Commands.ReadDI);
+    _execIsIO := (eCommand = E_Commands.SetDO) OR (eCommand = E_Commands.SetToolDO)
+        OR (eCommand = E_Commands.ReadDI);
     _execAbsolute := ((eCommand = E_Commands.MoveL) OR (eCommand = E_Commands.MoveJ))
         AND (_execSnapshot.stSettings.Target.ref_frame = E_RefFrame.BRF);
     _execApproval := 0;
@@ -2047,7 +2048,7 @@ CASE eCommand OF
     E_Commands.MoveJJoints:
         cmd.stSettings.Joints := Param.stJoints;
         cmd.stSettings.bValue := Param.bValue;
-    E_Commands.SetDO:
+    E_Commands.SetDO, E_Commands.SetToolDO:
         cmd.stSettings.Pin := Param.nPin;
         cmd.stSettings.bValue := Param.bValue;
     E_Commands.ReadDI:

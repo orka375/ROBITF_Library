@@ -14,6 +14,7 @@ VAR
     _resourceBridge : BOOL;
     _commandExecution : FB_U_AtomicCommand;
     _commandGrant : ST_ResourceRequest;
+    _commandRequest : ST_ExecutionRequest; // Original authorized caller, for one native child dispatch.
     _commandOwnGrant, _commandReleasing, _commandRollback : BOOL;
     _commandFinal : E_ExecutionState;
     _commandKind : USINT;
@@ -533,6 +534,7 @@ IF receipt.stError.eCode = E_ExecutionError.NONE THEN
         _commandFinal := E_ExecutionState.IDLE;
         receipt.nExecutionId := _commandExecution.Start(request, _commandGrant.nContextId, nativeId);
         receipt.bAccepted := receipt.nExecutionId <> 0;
+        IF receipt.bAccepted THEN _commandRequest := request; END_IF
     ELSE
         receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
         receipt.stError.sMessage := 'Native command rejected';
@@ -672,6 +674,34 @@ ELSIF (_gripRequest.eState = E_RequestState.Completed) AND (_gripRequest.eResult
     OR (NOT bGripTarget AND bReleaseFeedback AND NOT bGripFeedback)) THEN
     FinishDeviceExecution(E_ExecutionState.COMPLETED);
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsGripExecutionActive" Id="{fd9d0b26-17c7-4e92-85af-ee2c5b8fad8d}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED IsGripExecutionActive : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsGripExecutionActive := _commandExecution.Active();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetGripExecutionRequest" Id="{ba8ed64f-0dd5-4f00-8815-914f1f67bed1}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED GetGripExecutionRequest : BOOL
+VAR_OUTPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+    empty : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[stRequest := empty;
+IF NOT _commandExecution.Active() OR NOT bBusy OR (_commandFinal <> E_ExecutionState.IDLE)
+    OR (_gripRequest.nRequestId <> _commandNativeGrip) OR (_commandRequest.nRequestId = 0)
+    OR NOT CanUseResource(_commandGrant) THEN RETURN; END_IF
+status := _commandExecution.Current();
+IF NOT status.bValid OR ((status.eState <> E_ExecutionState.ACCEPTED)
+    AND (status.eState <> E_ExecutionState.EXECUTING)) THEN RETURN; END_IF
+// Forward the accepted request unchanged; the receiving robot validates its own grant.
+stRequest := _commandRequest;
+GetGripExecutionRequest := TRUE;
 ]]></ST></Implementation>
     </Method>
   </POU>

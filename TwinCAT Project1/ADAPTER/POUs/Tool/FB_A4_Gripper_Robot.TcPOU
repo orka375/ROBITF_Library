@@ -20,12 +20,14 @@ VAR_OUTPUT
     bRobotCommandPending : BOOL;
     bRobotStopRequired   : BOOL; // Owner must request correlated StopMotion if permission is lost in flight.
     nSubmittedCommandId  : UINT;
+    nSubmittedExecutionId : ULINT; // V2 robot output correlation; zero for legacy dispatch.
 END_VAR
 
 VAR
     _identity               : ST_ComponentIdentity;
     _lastAdapterCycle       : UDINT;
     _issued, _commandOK     : BOOL;
+    _v2Output, _statusLost  : BOOL;
     _boundRobot             : I_Manipulator;
     _result                 : ST_CommandResult;
     _command, _emptyCommand : ST_CommandRequest;
@@ -42,6 +44,11 @@ END_VAR
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
+VAR
+    gripRequest : ST_ExecutionRequest;
+    outputReceipt : ST_ExecutionReceipt;
+    robotStatus : ST_ExecutionControlStatus;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[_identity := GetIdentity();
 IF (_identity.nComponentId = 0) OR (stContext.nHostId <> _identity.nComponentId) OR (stContext.nCycleId = 0)
@@ -49,18 +56,40 @@ IF (_identity.nComponentId = 0) OR (stContext.nHostId <> _identity.nComponentId)
 END_IF
 _lastAdapterCycle := stContext.nCycleId;
 IF bRobotCommandPending AND (_boundRobot <> 0) THEN
-    _result      := _boundRobot.GetCommandResult(nSubmittedCommandId);
-    _robotMotion := _boundRobot.GetMotionStatus();
-    IF _result.bValid AND (_result.nCommandId = nSubmittedCommandId) THEN
-        IF (_result.eProgress = E_Progress.FINALIZED) AND (_result.eResult = E_Result.SUCCESS) THEN
-            _commandOK           := TRUE;
-            bRobotCommandPending := FALSE;
-        ELSIF (_result.eProgress = E_Progress.ABORTED) OR (_result.eResult = E_Result.FAILURE)
-            OR (_result.eResult = E_Result.ERROR) THEN
-            _commandOK                                                                               := FALSE;
-            IF _robotMotion.bFeedbackValid AND _robotMotion.bMotionStopped THEN bRobotCommandPending := FALSE;
+    IF _v2Output THEN
+        robotStatus := _boundRobot.GetExecutionControlStatus(nSubmittedExecutionId);
+        IF robotStatus.bValid AND (robotStatus.nExecutionId = nSubmittedExecutionId)
+            AND (nSubmittedExecutionId <> 0) THEN
+            nSubmittedCommandId := robotStatus.nNativeCommandId;
+            CASE robotStatus.eState OF
+                E_ExecutionState.COMPLETED:
+                    _commandOK := TRUE;
+                    bRobotCommandPending := FALSE;
+                E_ExecutionState.FAILED, E_ExecutionState.ABORTED:
+                    _commandOK := FALSE;
+                    bRobotCommandPending := FALSE;
+                    ReportFault(413, 'Robot gripper output execution failed');
+            END_CASE
+        ELSIF NOT _statusLost THEN
+            // Unknown result does not prove that the native operation stopped.
+            _statusLost := TRUE;
+            ReportFault(413, 'Robot gripper output status unresolved');
+        END_IF
+        IF ROBOT <> _boundRobot THEN ReportFault(413, 'Robot binding changed during gripper execution'); END_IF
+    ELSE
+        _result      := _boundRobot.GetCommandResult(nSubmittedCommandId);
+        _robotMotion := _boundRobot.GetMotionStatus();
+        IF _result.bValid AND (_result.nCommandId = nSubmittedCommandId) THEN
+            IF (_result.eProgress = E_Progress.FINALIZED) AND (_result.eResult = E_Result.SUCCESS) THEN
+                _commandOK           := TRUE;
+                bRobotCommandPending := FALSE;
+            ELSIF (_result.eProgress = E_Progress.ABORTED) OR (_result.eResult = E_Result.FAILURE)
+                OR (_result.eResult = E_Result.ERROR) THEN
+                _commandOK                                                                               := FALSE;
+                IF _robotMotion.bFeedbackValid AND _robotMotion.bMotionStopped THEN bRobotCommandPending := FALSE;
+                END_IF
+                ReportFault(413, 'Robot gripper output command failed');
             END_IF
-            ReportFault(413, 'Robot gripper output command failed');
         END_IF
     END_IF
 END_IF
@@ -72,22 +101,46 @@ IF bBusy AND NOT _issued THEN
         AND NOT bGripFeedback)) AND bActuatorStopped AND bToolFeedbackValid THEN
         _issued    := TRUE;
         _commandOK := TRUE;
-    ELSIF NativeConfigured() AND bActuationPermitted AND bToolFeedbackValid AND TCPReady() AND (GetState()
-        = E_ComponentState.EXECUTING)
-        AND NOT bRobotCommandPending AND (nCommandId > nSubmittedCommandId) AND (nMotionToken <> 0) THEN
-        IF ROBOT.HasMotionLease(nMotionToken) AND (ROBOT.GetActiveToolId() = _identity.nComponentId) THEN
-            _command                   := _emptyCommand;
-            _command.eCommand          := NativeGripCommand();
-            _command.stSettings.ID     := nCommandId;
-            _command.stSettings.Pin    := ReadOutputPin();
-            _command.stSettings.bValue := bGripTarget = GetAppliedGripLevel();
-            _command.nMotionToken      := nMotionToken;
-            _issued                    := TRUE;
-            _commandOK                 := FALSE;
-            nSubmittedCommandId        := nCommandId;
-            _boundRobot                := ROBOT;
-            bRobotCommandPending       := _boundRobot.SubmitCommand(_command);
-            IF NOT bRobotCommandPending THEN ReportFault(412, 'Robot gripper command rejected');
+    ELSIF NativeConfigured() AND bActuationPermitted AND bToolFeedbackValid AND TCPReady()
+        AND (GetState() = E_ComponentState.EXECUTING) AND NOT bRobotCommandPending THEN
+        IF IsGripExecutionActive() THEN
+            // V2 never falls back to a raw command or application-owned token.
+            _issued := TRUE;
+            _commandOK := FALSE;
+            _v2Output := TRUE;
+            _statusLost := FALSE;
+            _boundRobot := ROBOT;
+            nSubmittedExecutionId := 0;
+            IF GetGripExecutionRequest(stRequest => gripRequest) THEN
+                outputReceipt := _boundRobot.SubmitGripperOutput(gripRequest, _identity.nComponentId,
+                    NativeGripCommand(), ReadOutputPin(), bGripTarget = GetAppliedGripLevel());
+                IF outputReceipt.bAccepted THEN
+                    nSubmittedExecutionId := outputReceipt.nExecutionId;
+                    // Even an invalid accepted receipt remains unresolved, never silently released.
+                    bRobotCommandPending := TRUE;
+                ELSE
+                    ReportFault(412, 'Robot gripper output execution rejected');
+                END_IF
+            ELSE
+                ReportFault(412, 'Gripper execution authorization unavailable');
+            END_IF
+        ELSIF (nCommandId > nSubmittedCommandId) AND (nMotionToken <> 0) THEN
+            // Existing legacy interface still requires its explicit motion lease and command ID.
+            IF ROBOT.HasMotionLease(nMotionToken) AND (ROBOT.GetActiveToolId() = _identity.nComponentId) THEN
+                _command                   := _emptyCommand;
+                _command.eCommand          := NativeGripCommand();
+                _command.stSettings.ID     := nCommandId;
+                _command.stSettings.Pin    := ReadOutputPin();
+                _command.stSettings.bValue := bGripTarget = GetAppliedGripLevel();
+                _command.nMotionToken      := nMotionToken;
+                _issued                    := TRUE;
+                _commandOK                 := FALSE;
+                _v2Output                  := FALSE;
+                nSubmittedExecutionId      := 0;
+                nSubmittedCommandId        := nCommandId;
+                _boundRobot                := ROBOT;
+                bRobotCommandPending       := _boundRobot.SubmitCommand(_command);
+                IF NOT bRobotCommandPending THEN ReportFault(412, 'Robot gripper command rejected'); END_IF
             END_IF
         END_IF
     END_IF
@@ -167,7 +220,7 @@ SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReadOutputPin" Id="{a9f682c0-74b5-4ba6-b31f-000000000063}">
-      <Declaration><![CDATA[METHOD PRIVATE ReadOutputPin : UINT
+      <Declaration><![CDATA[METHOD PROTECTED ReadOutputPin : UINT
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF SET_GR <> 0 THEN ReadOutputPin := SET_GR^.nOutputPin;
 ELSE ReadOutputPin := nOutputPin; END_IF

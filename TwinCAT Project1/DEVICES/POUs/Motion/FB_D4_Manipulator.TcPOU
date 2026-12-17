@@ -388,5 +388,38 @@ ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
 ]]></ST></Implementation>
     </Method>
+    <Method Name="SubmitGripperOutput" Id="{957fb5c3-7555-4138-95a3-c0487c8955d9}" FolderPath="02_IO\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitGripperOutput : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    nToolId : UDINT;
+    eCommand : E_Commands;
+    nPin : UINT;
+    bValue : BOOL;
+END_VAR
+VAR
+    param : ST_CommandParam;
+    receipt : ST_ExecutionReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Only the mounted, confirmed tool may request this output path.
+receipt.nRequestId := stRequest.nRequestId;
+IF (nToolId = 0) OR (GetActiveToolId() <> nToolId) OR NOT bPhysicalToolConfirmed
+    OR NOT TCPIsSynchronized() THEN
+    receipt.stError.eCode := E_ExecutionError.INTERLOCK_ACTIVE;
+    receipt.stError.sMessage := 'Gripper is not the confirmed active tool';
+ELSIF (eCommand <> E_Commands.SetDO) AND (eCommand <> E_Commands.SetToolDO) THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+    receipt.stError.sMessage := 'Only digital gripper outputs are supported';
+ELSE
+    param.nPin := nPin;
+    param.bValue := bValue;
+    // Keep the original caller identity. Normal motion admission must authorize its grant.
+    // A zero token means the resource manager selects the native lease.
+    receipt := SubmitExecutionCommand(eCommand, stRequest, param, 0);
+END_IF
+SubmitGripperOutput := receipt;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>
