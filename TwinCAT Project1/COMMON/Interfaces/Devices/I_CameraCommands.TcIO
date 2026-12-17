@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_CameraCommands" Id="{d03131f3-fc07-4a0e-9b94-8ace814aaf41}">
+    <Declaration><![CDATA[INTERFACE I_CameraCommands EXTENDS I_ExecutionControl
+]]></Declaration>
+    <Method Name="MeasureCommand" Id="{3bac9961-9bd2-4e8d-b4ce-cfcdee794441}">
+      <Declaration><![CDATA[METHOD MeasureCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SwitchSceneCommand" Id="{c718955c-334e-474a-a5a3-ba374bcf0e08}">
+      <Declaration><![CDATA[METHOD SwitchSceneCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="TakePictureCommand" Id="{cb2fd4eb-7d03-449e-85b0-35c15c2d9ced}">
+      <Declaration><![CDATA[METHOD TakePictureCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCameraExecutionResponse" Id="{510ea2c0-8352-4abe-ace3-2706981a7d7a}">
+      <Declaration><![CDATA[METHOD GetCameraExecutionResponse : ST_CameraResponse
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>
