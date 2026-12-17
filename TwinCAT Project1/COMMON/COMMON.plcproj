@@ -73,12 +73,6 @@
     <Compile Include="DUTs\Settings\ST_Settings_PalletManager.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\Settings\ST_Settings_DeviceOperation.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\Settings\ST_Settings_StandardSkill.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_GripperRobot.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -169,24 +163,6 @@
     <Compile Include="DUTs\HMI\Diagnostics\ST_HMI_MESSENGER_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_DEVICEOPERATION_C.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_DEVICEOPERATION_S.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_STANDARDOPERATION_C.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_STANDARDOPERATION_S.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_C.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_S.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_V2_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -197,12 +173,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\HMI\Execution\ST_HMI_SEQUENCE_S.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\Skill\ST_HMI_STANDARDSKILL_C.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\HMI\Execution\Skill\ST_HMI_STANDARDSKILL_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\HMI\Features\Communication\ST_HMI_COMMUNICATION_C.TcDUT">
@@ -262,9 +232,6 @@
     <Compile Include="DUTs\Execution\ST_ColorResult.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\Execution\ST_OperationParameters.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="DUTs\Execution\E_PalletFillOrder.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -272,9 +239,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Interfaces\Execution\I_OperationMotion.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_OperationCamera.TcIO">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Math\F_IsFinite.TcPOU">
@@ -349,25 +313,10 @@
     <Compile Include="POUs\Results\F_CombineResults.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\Execution\E_SkillStepKind.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\Execution\E_SkillGripExpectation.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\Execution\ST_SkillStep.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="DUTs\Execution\ST_ManipulationParameters.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Execution\ST_SkillGripperStatus.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_SkillRuntime.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_ManipulationDevice.TcIO">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Interfaces\Execution\I_SkillGripper.TcIO">
@@ -502,9 +451,6 @@
     <Compile Include="DUTs\Error\ST_DiagnosticEntry.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="DUTs\Execution\E_ExecutionOutcome.TcDUT">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="DUTs\Execution\E_ExecutionState.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -572,9 +518,6 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="Interfaces\Devices\I_MotionCommands.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="DUTs\Execution\ST_ExecutionStatus.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Geometry\E_Directions.TcDUT">
@@ -712,21 +655,6 @@
     <Compile Include="Interfaces\Devices\I_Tool.TcIO">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="Interfaces\Execution\I_Executable.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_Operation.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_Procedure.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_Process.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="Interfaces\Execution\I_Skill.TcIO">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="Interfaces\Feature\I_Feature.TcIO">
       <SubType>Code</SubType>
     </Compile>
@@ -751,8 +679,6 @@
     <Folder Include="DUTs\HMI\Devices\Tool" />
     <Folder Include="DUTs\HMI\Diagnostics" />
     <Folder Include="DUTs\HMI\Execution" />
-    <Folder Include="DUTs\HMI\Execution\Operation" />
-    <Folder Include="DUTs\HMI\Execution\Skill" />
     <Folder Include="DUTs\HMI\Features" />
     <Folder Include="DUTs\HMI\Features\Communication" />
     <Folder Include="DUTs\HMI\Features\Jog" />

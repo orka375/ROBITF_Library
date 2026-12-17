@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
-  <Itf Name="I_Skill" Id="{d2d34f01-2c80-4bea-ae42-00000000003c}">
-    <Declaration><![CDATA[// Reusable application functionality.
-INTERFACE I_Skill EXTENDS I_Executable
-]]></Declaration>
-  </Itf>
-</TcPlcObject>

@@ -24,12 +24,6 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="POUs\Execution\FB_E0_CameraRuntime.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Execution\FB_E0_ManipulationRuntime.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="POUs\Device\FB_D1_Device.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -59,7 +53,6 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <Folder Include="POUs\Execution" />
     <Folder Include="POUs" />
     <Folder Include="POUs\Device" />
     <Folder Include="POUs\Motion" />

@@ -62,31 +62,16 @@
     <Folder Include="POUs\Skills" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="GVLs\GVL_ExecutionDiagnostics.TcGVL">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="POUs\Base\FB_E1_Executable.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Base\FB_E1_LegacyExecutable.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Base\FB_E2_Sequence.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Procedures\FB_E2_Procedure.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="POUs\Procedures\FB_E3_Procedure.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Processes\FB_E2_Process.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
     <Compile Include="POUs\Processes\FB_E3_Process.TcPOU">
-      <SubType>Code</SubType>
-    </Compile>
-    <Compile Include="POUs\Skills\FB_E2_Skill.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Skills\FB_E3_Skill.TcPOU">

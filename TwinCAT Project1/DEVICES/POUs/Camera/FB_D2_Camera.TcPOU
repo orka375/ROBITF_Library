@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Camera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a9}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_OperationCamera, I_ReservedCamera, I_CameraCommands
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_Camera, I_ReservedCamera, I_CameraCommands
 VAR_INPUT
     SET_CAM : POINTER TO ST_Settings_Camera;
 END_VAR
