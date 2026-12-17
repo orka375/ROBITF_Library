@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_Comm_Mecademic" Id="{a9f682c0-74b5-4ba6-b31f-000000000015}">
+    <Declaration><![CDATA[TYPE ST_Settings_Comm_Mecademic EXTENDS ST_Settings_UnitComm:
+STRUCT
+    fStopVelocityTolerance     : LREAL := 0.0001;
+    nFifoCapacity              : UINT; // Commission against exact ESI/firmware. Zero disables dispatch.
+    fJointVelocityLimitPct     : REAL  := 4.0;
+    fJointAccelerationPct      : REAL  := 10.0;
+    bUseExplicitVelocityMode   : BOOL  := TRUE;
+    fCartesianLinearLimit      : REAL  := 25.0; // mm/skillstep
+    fCartesianAngularLimitDegS : REAL  := 10.0;
+    fCartesianAccelerationPct  : REAL  := 10.0;
+    fCartesianCoordinateLimit  : LREAL := 1000.0; // mm, not a safety envelope.
+    tPDOWatchdog               : TIME  := T#500MS;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_Jog" Id="{a9f682c0-74b5-4ba6-b31f-000000000004}">
+    <Declaration><![CDATA[TYPE ST_Settings_Jog EXTENDS ST_Settings_Base:
+STRUCT
+    fJointStep : LREAL := 0.17453292519943295;
+    fJointVelocity : LREAL := 0.1;
+    fLinearStep : LREAL := 10.0;
+    fAngularStep : LREAL := 0.17453292519943295;
+    fLinearVelocity : LREAL := 10.0;
+    fAngularVelocity : LREAL := 0.1;
+    fLinearAcceleration : LREAL := 100.0;
+    fAngularAcceleration : LREAL := 0.2;
+    eFrame : E_RefFrame := E_RefFrame.BRF;
+    tJogCommandTimeout : TIME := T#30S;
+    tJogStopTimeout : TIME := T#10S;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

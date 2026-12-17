@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Comm_Baumer" Id="{af64b3c9-82d1-4e95-a731-00000000002f}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Comm_Baumer EXTENDS FB_A3_NativeCameraAdapter
+VAR_INPUT
+    SET_BAUMER : POINTER TO ST_Settings_Comm_Baumer;
+END_VAR
 
 VAR_INPUT
     sTxTerminator : STRING(8) := '$R$L';
@@ -41,7 +44,7 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[CASE eCommand OF
-    E_Commands.Measure : stEncoded.sTelegram := CONCAT('TR', sTxTerminator);
+    E_Commands.Measure : stEncoded.sTelegram := CONCAT('TR', ReadTxTerminator());
     E_Commands.SwitchScene:
         // Scene number independent of command correlation ID.
         IF (stSettings.nValue < 1) OR (stSettings.nValue > 255) THEN RETURN;
@@ -52,7 +55,7 @@ END_VAR
             hex   := CONCAT(MID('0123456789ABCDEF', 1, digit + 1), hex);
             job   := job / 16;
         END_FOR
-        stEncoded.sTelegram := CONCAT(CONCAT('SJ', hex), sTxTerminator);
+        stEncoded.sTelegram := CONCAT(CONCAT('SJ', hex), ReadTxTerminator());
 
     ELSE RETURN;
 END_CASE
@@ -73,6 +76,20 @@ IF stError.eSource = E_ErrorSource.Communication THEN
     CategorizeError.aRecovery[3]   := E_ErrorRecovery.ResetError;
     CategorizeError.nRecoverySteps := 3;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000091}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN SET_C := ADR(SET_BAUMER^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadTxTerminator" Id="{a9f682c0-74b5-4ba6-b31f-000000000092}">
+      <Declaration><![CDATA[METHOD PRIVATE ReadTxTerminator : STRING(8)
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN ReadTxTerminator := SET_BAUMER^.sTxTerminator;
+ELSE ReadTxTerminator := sTxTerminator; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

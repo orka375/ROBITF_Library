@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_Communication" Id="{b77b901e-415b-43ea-b5c0-000000000001}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_Communication EXTENDS FB_F1_Feature IMPLEMENTS I_Communication
+VAR_INPUT
+    SET_C : POINTER TO ST_Settings_Comm;
+END_VAR
 
 VAR
     _commConfig            : ST_Settings_Comm;
@@ -118,20 +121,23 @@ END_VAR
 VAR
     check : ST_CheckReport;
     base  : ST_Settings_Base;
+    effective : ST_Settings_Comm;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfigConnection.nRequestId := stRequest.nRequestId;
-check                       := CheckConnectionConfig(stConfig);
+effective := stConfig;
+IF SET_C <> 0 THEN effective := SET_C^; END_IF
+check := CheckConnectionConfig(effective);
 IF NOT check.bPassed OR _commandActive OR _unresolved OR (_connection <> E_CommState.eDisconnected)
     OR (_configRequestId <> 0) OR _wantConnected THEN
     ConfigConnection.sReason := 'Communication must be disconnected and reconciled';
     RETURN;
 END_IF
-base.bAutoConfigure                               := stConfig.bAutoConfigure;
-base.nMaxAutoRecoveryAttempts                     := stConfig.nMaxAutoRecoveryAttempts;
-base.tAutoRecoveryRetryDelay                      := stConfig.tAutoRecoveryRetryDelay;
+base.bAutoConfigure                               := effective.bAutoConfigure;
+base.nMaxAutoRecoveryAttempts                     := effective.nMaxAutoRecoveryAttempts;
+base.tAutoRecoveryRetryDelay                      := effective.tAutoRecoveryRetryDelay;
 ConfigConnection                                  := SUPER^.Config(stRequest, base);
-IF ConfigConnection.bAccepted THEN _candidateComm := stConfig;
+IF ConfigConnection.bAccepted THEN _candidateComm := effective;
     _configRequestId := stRequest.nRequestId;
 END_IF
 ]]></ST></Implementation>
@@ -323,6 +329,7 @@ VAR
     previousConnection : E_CommState;
     identity : ST_ComponentIdentity;
     reqres   : ST_RequestResult;
+    boundCheck : ST_CheckReport;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[identity := GetIdentity();
@@ -337,6 +344,13 @@ IF _configRequestId <> 0 THEN
         _commConfigured  := TRUE;
         _configRequestId := 0;
     ELSIF reqres.bValid AND (reqres.eState <> E_RequestState.Pending) THEN _configRequestId := 0;
+    END_IF
+END_IF
+IF SET_C <> 0 THEN
+    boundCheck := CheckConnectionConfig(SET_C^);
+    IF boundCheck.bPassed AND IsExecutionConfigured() THEN _commConfigured := TRUE;
+    ELSIF NOT boundCheck.bPassed THEN _commConfigured := FALSE;
+        IF _commandActive THEN ReportFault(240, 'Invalid live communication settings'); END_IF
     END_IF
 END_IF
 HW_Update();
@@ -397,8 +411,13 @@ VAR
     reqres : ST_RequestResult;
     e      : E_Result;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[reqres := _linkRequests.Active();
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+reqres := _linkRequests.Active();
 IF _connection = E_CommState.eConnected AND NOT _controller.bConnected THEN
     _interrupted.bAuthorized := FALSE;
     _connection              := E_CommState.eDisconnected;
@@ -414,9 +433,9 @@ END_IF
 IF NOT reqres.bValid THEN
     // Bounded reconnect only while explicitly requested and device permits it.
     IF _wantConnected AND (_connection = E_CommState.eDisconnected) AND LinkChangeAllowed() AND (_retryCount
-        < _commConfig.nMaxAutoReconnectAttempts) THEN
+        < cfgLive.nMaxAutoReconnectAttempts) THEN
         _retryDelay := _retryDelay + dtt;
-        IF _retryDelay >= _commConfig.tReconnectDelay THEN
+        IF _retryDelay >= cfgLive.tReconnectDelay THEN
             _retryDelay                                         := T#0S;
             _retryCount                                         := _retryCount + 1;
             IF HW_Connect() = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
@@ -427,7 +446,7 @@ IF NOT reqres.bValid THEN
         _linkElapsed                                                            := _linkElapsed + dtt;
         IF _controller.bConnected AND _controller.bOperational THEN _connection := E_CommState.eConnected;
             _retryCount := 0;
-        ELSIF _linkElapsed >= _commConfig.tConnectTimeout THEN _connection := E_CommState.eDisconnected;
+        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN _connection := E_CommState.eDisconnected;
         END_IF
     END_IF
     RETURN;
@@ -481,7 +500,7 @@ CASE _linkPhase OF
             _retryCount := 0;
             _linkPhase  := 0;
             _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
-        ELSIF _linkElapsed >= _commConfig.tConnectTimeout THEN FailLink();
+        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN FailLink();
         END_IF
     2:
         IF NOT _controller.bConnected THEN
@@ -496,7 +515,7 @@ CASE _linkPhase OF
             ELSE _linkPhase := 0;
                 _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
             END_IF
-        ELSIF _linkElapsed >= _commConfig.tDisconnectTimeout THEN FailLink();
+        ELSIF _linkElapsed >= cfgLive.tDisconnectTimeout THEN FailLink();
         END_IF
 END_CASE
 ]]></ST></Implementation>
@@ -521,8 +540,13 @@ END_VAR
 VAR
     timeout : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT _controller.bConnected OR NOT _controller.bOperational OR NOT DispatchPermitted()
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+IF NOT _controller.bConnected OR NOT _controller.bOperational OR NOT DispatchPermitted()
     OR NOT CommandDispatchAllowed() THEN
     FailCommand(213, 'Command authorization or connection lost');
     RETURN;
@@ -568,10 +592,10 @@ IF _native.bValid AND (_native.nCommandID = _command.stSettings.ID) THEN
     END_CASE
 END_IF
 CASE _result.eProgress OF
-    E_Progress.INIT         : timeout := _commConfig.tCommandAckTimeout;
-    E_Progress.ACKNOWLEDGED : timeout := _commConfig.tCommandStartTimeout;
+    E_Progress.INIT         : timeout := cfgLive.tCommandAckTimeout;
+    E_Progress.ACKNOWLEDGED : timeout := cfgLive.tCommandStartTimeout;
 
-ELSE timeout := _commConfig.tCommandExecutionTimeout;
+ELSE timeout := cfgLive.tCommandExecutionTimeout;
 END_CASE
 IF (timeout > T#0S) AND (_commandElapsed >= timeout) THEN FailCommand(216, 'Native command timeout');
 END_IF
@@ -751,8 +775,13 @@ LinkRequestPending := reqres.bValid;
 VAR_INPUT
     dtt : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal stop never implies a fault merely because it interrupts a command.
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+// Normal stop never implies a fault merely because it interrupts a command.
 IF NOT _commandActive THEN RETURN;
 END_IF
 CaptureInterrupted();
@@ -781,7 +810,7 @@ IF _controller.bConnected AND _native.bValid AND (_native.nCommandID = _command.
         RETURN;
     END_IF
 END_IF
-IF _commandElapsed >= _commConfig.tRecoveryTimeout THEN FailCommand(218, 'Native abort not confirmed');
+IF _commandElapsed >= cfgLive.tRecoveryTimeout THEN FailCommand(218, 'Native abort not confirmed');
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -847,8 +876,13 @@ END_VAR
 VAR_INPUT
     dtt : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT _controller.bConnected THEN
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+IF NOT _controller.bConnected THEN
     _feedbackFresh    := FALSE;
     _feedbackSequence := 0;
     _feedbackAge      := T#0S;
@@ -857,11 +891,11 @@ END_IF
 IF _feedback.bValid AND (_feedback.nSequence <> 0) AND (_feedback.nSequence <> _feedbackSequence) THEN
     _feedbackSequence := _feedback.nSequence;
     _feedbackAge      := T#0S;
-ELSIF _feedbackAge < _commConfig.tFeedbackTimeout THEN
+ELSIF _feedbackAge < cfgLive.tFeedbackTimeout THEN
     _feedbackAge := _feedbackAge + dtt;
 END_IF
 _feedbackFresh := _commConfigured AND _feedback.bValid AND (_feedback.nSequence <> 0) AND (_feedbackSequence
-    <> 0) AND (_feedbackAge < _commConfig.tFeedbackTimeout);
+    <> 0) AND (_feedbackAge < cfgLive.tFeedbackTimeout);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ProcessErrors" Id="{c129fce7-2d84-4a09-8b63-00000000006b}" FolderPath="07_Diagnostics\">
@@ -924,8 +958,13 @@ END_IF
 VAR_INPUT
     dtt : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (_connection <> E_CommState.eConnected) OR NOT _controller.bConnected THEN
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+IF (_connection <> E_CommState.eConnected) OR NOT _controller.bConnected THEN
     _sync        := E_SynchronizationState.Unknown;
     _syncElapsed := T#0S;
     RETURN;
@@ -944,9 +983,9 @@ IF _controller.bOperational AND _feedback.bNativeQueueEmpty AND NOT _commandActi
     _syncFaultLatched := FALSE;
     ResolveDiagnostic(233);
 ELSE
-    IF _syncElapsed < _commConfig.tSynchronizationTimeout THEN _syncElapsed := _syncElapsed + dtt;
+    IF _syncElapsed < cfgLive.tSynchronizationTimeout THEN _syncElapsed := _syncElapsed + dtt;
     END_IF
-    IF (_syncElapsed >= _commConfig.tSynchronizationTimeout) AND NOT _syncFaultLatched THEN
+    IF (_syncElapsed >= cfgLive.tSynchronizationTimeout) AND NOT _syncFaultLatched THEN
         _syncFaultLatched := TRUE;
         _sync             := E_SynchronizationState.Inconsistent;
         ReportDiagnostic(233,
@@ -961,7 +1000,7 @@ END_IF
     <Method Name="DispatchPermitted" Id="{c129fce7-2d84-4a09-8b63-00000000006d}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED DispatchPermitted : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[DispatchPermitted := NOT _errorPending AND NOT _planOverflow AND _feedbackFresh AND (_sync
+      <Implementation><ST><![CDATA[DispatchPermitted := SettingsAvailable() AND _commConfigured AND NOT _errorPending AND NOT _planOverflow AND _feedbackFresh AND (_sync
     = E_SynchronizationState.Synchronized)
                      AND (_feedback.eAuthority = E_ControlAuthority.Remote) AND NOT _feedback.bFaultActive
                      AND (_feedback.nNativeErrors = 0) AND NOT _feedback.bNativeErrorOverflow AND NOT _unresolved
@@ -980,11 +1019,16 @@ END_IF
 VAR_INPUT
     dtt : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _recoveryElapsed < _commConfig.tRecoveryTimeout THEN _recoveryElapsed := _recoveryElapsed + dtt;
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+IF _recoveryElapsed < cfgLive.tRecoveryTimeout THEN _recoveryElapsed := _recoveryElapsed + dtt;
 END_IF
 IF _planOverflow OR (_recoveryElapsed
-    >= _commConfig.tRecoveryTimeout) THEN _recovery := E_CommRecoveryState.eFailed;
+    >= cfgLive.tRecoveryTimeout) THEN _recovery := E_CommRecoveryState.eFailed;
     _errorState                                     := E_ErrorProcessingState.Failed;
     FailLink();
     RETURN;
@@ -1187,8 +1231,13 @@ ReportDetailedDiagnostic(nDiagnosticId,
 VAR_INPUT
     dtt : TIME;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_reactionCycleTime := dtt;
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+_reactionCycleTime := dtt;
 IF NOT _errorPending THEN RETURN;
 END_IF
 CASE _errorState OF
@@ -1205,10 +1254,10 @@ CASE _errorState OF
     E_ErrorProcessingState.ConfirmReaction:
         IF ConfirmReaction(_errorPolicy.eReaction) THEN _errorState := E_ErrorProcessingState.WaitAuthorization;
         ELSE
-            IF _reactionElapsed < _commConfig.tRecoveryTimeout THEN _reactionElapsed := _reactionElapsed
+            IF _reactionElapsed < cfgLive.tRecoveryTimeout THEN _reactionElapsed := _reactionElapsed
                     + dtt;
             END_IF
-            IF _reactionElapsed >= _commConfig.tRecoveryTimeout THEN
+            IF _reactionElapsed >= cfgLive.tRecoveryTimeout THEN
                 IF _errorPolicy.eReaction = E_ErrorReaction.Pause THEN
                     _errorPolicy.eReaction     := E_ErrorReaction.Stop;
                     _errorPolicy.eContinuation := E_ContinuationPolicy.AbortExecution;
@@ -1266,14 +1315,19 @@ VAR
     req     : ST_Request;
     receipt : ST_RequestReceipt;
 END_VAR
+
+VAR
+    cfgLive : ST_Settings_Comm;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bEnableAutomaticErrorRecovery OR NOT _errorPending OR (_errorPolicy.eRecoveryMode
+      <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+IF NOT cfgLive.bEnableAutomaticErrorRecovery OR NOT _errorPending OR (_errorPolicy.eRecoveryMode
     <> E_RecoveryMode.Automatic) OR (_errorState <> E_ErrorProcessingState.WaitAuthorization) OR (GetState()
     <> E_ComponentState.FAULTED) OR LinkRequestPending() THEN RETURN;
 END_IF
-IF (_autoAttempts >= _commConfig.nMaxAutoRecoveryAttempts) OR (_autoRequestId = 16#FFFFFFFF) THEN RETURN;
+IF (_autoAttempts >= cfgLive.nMaxAutoRecoveryAttempts) OR (_autoRequestId = 16#FFFFFFFF) THEN RETURN;
 END_IF
-IF _autoDelay < _commConfig.tAutoRecoveryRetryDelay THEN _autoDelay := _autoDelay + dtt;
+IF _autoDelay < cfgLive.tAutoRecoveryRetryDelay THEN _autoDelay := _autoDelay + dtt;
     RETURN;
 END_IF
 _autoDelay     := T#0S;
@@ -1648,6 +1702,20 @@ IF c.bDisconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Disconnect(req);
 ELSIF c.bResetCommunication THEN HMI_COMMUNICATION_S.stLastReceipt := ResetCommunication(req);
 ELSIF c.bReconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Reconnect(req);
 ELSIF c.bConnect THEN HMI_COMMUNICATION_S.stLastReceipt := Connect(req); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000050}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_C <> 0 THEN SET_B := ADR(SET_C^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetCommunicationSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000051}">
+      <Declaration><![CDATA[METHOD PUBLIC GetCommunicationSettings : ST_Settings_Comm
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_C <> 0 THEN GetCommunicationSettings := SET_C^;
+ELSE GetCommunicationSettings := _commConfig; GetCommunicationSettings.bEnableAutomaticErrorRecovery := bEnableAutomaticErrorRecovery; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

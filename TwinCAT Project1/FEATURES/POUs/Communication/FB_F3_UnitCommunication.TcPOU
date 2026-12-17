@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F3_UnitCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000027}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_F3_UnitCommunication EXTENDS FB_F2_Communication IMPLEMENTS I_UnitCommunication
+VAR_INPUT
+    SET_UC : POINTER TO ST_Settings_UnitComm;
+END_VAR
 
 VAR
     _unit              : ST_UnitStatus;
@@ -170,12 +173,12 @@ END_IF
 stationary := _evidence.bFeedbackValid AND (_evidence.eState = E_MotionEvidence.eStationary)
               AND _evidence.bWithinStopTolerance AND NOT _evidence.bNativeMotionActive;
 IF stationary THEN
-    IF _standstillElapsed < tStandstillConfirm THEN _standstillElapsed := _standstillElapsed + dtt;
+    IF _standstillElapsed < Read_tStandstillConfirm() THEN _standstillElapsed := _standstillElapsed + dtt;
     END_IF
 ELSE _standstillElapsed := T#0S;
 END_IF
 _motion.bFeedbackValid := _motion.bFeedbackValid AND _evidence.bFeedbackValid;
-_motion.bMotionStopped := stationary AND (_standstillElapsed >= tStandstillConfirm) AND (tStandstillConfirm
+_motion.bMotionStopped := stationary AND (_standstillElapsed >= Read_tStandstillConfirm()) AND (Read_tStandstillConfirm()
     > T#0S);
 _motion.eMotionEvidence                                   := _evidence.eState;
 IF NOT _evidence.bFeedbackValid THEN _stop.bFeedbackValid := FALSE;
@@ -238,7 +241,7 @@ IF _feedbackFresh AND _controller.bConnected AND native.bFeedbackValid AND (nati
         RETURN;
     END_IF
 END_IF
-IF (tStopTimeout <= T#0S) OR (_stopElapsed >= tStopTimeout) THEN StopFailed();
+IF (Read_tStopTimeout() <= T#0S) OR (_stopElapsed >= Read_tStopTimeout()) THEN StopFailed();
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -507,6 +510,27 @@ HMI_ReadControl := SUPER^.HMI_ReadControl();
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bStopMotion THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN HMI_UNITCOMMUNICATION_S.stLastReceipt := StopMotion(req); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000052}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UC <> 0 THEN SET_C := ADR(SET_UC^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tStopTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000053}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tStopTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UC <> 0 THEN Read_tStopTimeout := SET_UC^.tStopTimeout;
+ELSE Read_tStopTimeout := tStopTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tStandstillConfirm" Id="{a9f682c0-74b5-4ba6-b31f-000000000054}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tStandstillConfirm : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UC <> 0 THEN Read_tStandstillConfirm := SET_UC^.tStandstillConfirm;
+ELSE Read_tStandstillConfirm := tStandstillConfirm; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -2,6 +2,21 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A0_Transport_Baumer" Id="{ab1ac73e-6f83-43c0-b95e-00000000000a}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Baumer
+VAR
+    _settingsEndpointLatched : BOOL;
+END_VAR
+VAR
+    _bound_nPort : UDINT;
+END_VAR
+VAR
+    _bound_sCameraIP : STRING(15);
+END_VAR
+VAR
+    _bound_sServerNetId : STRING(23);
+END_VAR
+VAR_INPUT
+    SET_BAUMER : POINTER TO ST_Settings_Comm_Baumer;
+END_VAR
 
 VAR_INPUT
     stRequest                : ST_NativeRequest;
@@ -57,7 +72,19 @@ VAR PERSISTENT
     _socketMayBeOpen : BOOL;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// A single owner invokes this FB. No automatic measurement retry.
+    <Implementation><ST><![CDATA[IF NOT _settingsEndpointLatched OR (NOT _hasSocket AND NOT _socketMayBeOpen AND NOT _connectPending AND NOT _closePending AND NOT _tcpConnectionRequested) THEN
+    IF SET_BAUMER <> 0 THEN
+        _bound_sServerNetId := SET_BAUMER^.sServerNetId;
+        _bound_sCameraIP := SET_BAUMER^.sCameraIP;
+        _bound_nPort := SET_BAUMER^.nPort;
+    ELSE
+        _bound_sServerNetId := sServerNetId;
+        _bound_sCameraIP := sCameraIP;
+        _bound_nPort := nPort;
+    END_IF
+    _settingsEndpointLatched := TRUE;
+END_IF
+// A single owner invokes this FB. No automatic measurement retry.
 IF NOT _coldStartCheckDone THEN
     _coldStartCheckDone                 := TRUE;
     IF _socketMayBeOpen THEN _hasSocket := TRUE;
@@ -65,9 +92,9 @@ IF NOT _coldStartCheckDone THEN
         _netState         := 90;
     END_IF
 END_IF
-_configured := bHardwareEnabled AND (LEN(sCameraIP) > 0) AND (nPort > 0) AND (nPort <= 65535)
-               AND (LEN(sTxTerminator) > 0) AND (LEN(sRxTerminator) > 0)
-               AND (tSocketTimeout > T#0S) AND (tCommandTimeout > T#0S) AND (tReconnectDelay > T#0S);
+_configured := bHardwareEnabled AND (LEN(Read_sCameraIP()) > 0) AND (Read_nPort() > 0) AND (Read_nPort() <= 65535)
+               AND (LEN(Read_sTxTerminator()) > 0) AND (LEN(Read_sRxTerminator()) > 0)
+               AND (Read_tSocketTimeout() > T#0S) AND (Read_tCommandTimeout() > T#0S) AND (Read_tReconnectDelay() > T#0S);
 bDone        := FALSE;
 _rxCompleted := FALSE;
 IF NOT _configured THEN
@@ -121,10 +148,10 @@ IF _configured AND (stRequest.nSequence > _lastRequest) THEN
                     _requestedJobHex                        := '';
                     IF _isLoadProgram THEN _requestedJobHex := MID(_tx, 4, 3);
                     END_IF
-                    IF ((NOT _isLoadProgram AND (_tx = CONCAT('TR', sTxTerminator))) OR
-                        (_isLoadProgram AND (LEN(_tx) = 6 + LEN(sTxTerminator)) AND (RIGHT(_tx,
-                                                                                           LEN(sTxTerminator))
-                        = sTxTerminator)
+                    IF ((NOT _isLoadProgram AND (_tx = CONCAT('TR', Read_sTxTerminator()))) OR
+                        (_isLoadProgram AND (LEN(_tx) = 6 + LEN(Read_sTxTerminator())) AND (RIGHT(_tx,
+                                                                                           LEN(Read_sTxTerminator()))
+                        = Read_sTxTerminator())
                         AND (F_Baumer_Hex4(_requestedJobHex) > 0) AND (F_Baumer_Hex4(_requestedJobHex)
                         <= 255))) THEN
                         _transactionActive  := TRUE;
@@ -165,7 +192,7 @@ END_IF
 IF _resetPending AND _resetReopen AND bConnected AND _idleDrained AND NOT bError AND NOT _healthProbe
     AND NOT _transactionActive AND bResetPermitted AND bRemoteAuthority THEN
     _healthProbe       := TRUE;
-    _tx                := CONCAT('GS', sTxTerminator);
+    _tx                := CONCAT('GS', Read_sTxTerminator());
     _transactionActive := TRUE;
     _requestPending    := TRUE;
     _followUpPending   := FALSE;
@@ -287,8 +314,8 @@ _netState               := 90;
       <Implementation>
         <ST><![CDATA[// All socket FBs are called once per scan, including the falling edge of bExecute.
 _commandTimer(IN := _transactionActive OR ((_rxCount > 0) AND ((_netState = 20) OR (_netState = 40))),
-              PT := tCommandTimeout);
-_reconnectTimer(IN := (_netState = 95) OR (_netState = 100), PT := tReconnectDelay);
+              PT := Read_tCommandTimeout());
+_reconnectTimer(IN := (_netState = 95) OR (_netState = 100), PT := Read_tReconnectDelay());
 IF _commandTimer.Q THEN FailTransaction();
 END_IF;
 IF NOT _tcpConnectionRequested THEN
@@ -354,27 +381,27 @@ CASE _netState OF
         END_IF;
 END_CASE;
 
-_fbConnect(sSrvNetId   := sServerNetId,
-           sRemoteHost := sCameraIP,
-           nRemotePort := nPort,
+_fbConnect(sSrvNetId   := Read_sServerNetId(),
+           sRemoteHost := Read_sCameraIP(),
+           nRemotePort := Read_nPort(),
            bExecute    := _connectPulse,
-           tTimeout    := tSocketTimeout);
-_fbSend(sSrvNetId := sServerNetId,
+           tTimeout    := Read_tSocketTimeout());
+_fbSend(sSrvNetId := Read_sServerNetId(),
         hSocket   := _socket,
         cbLen     := TO_UDINT(LEN(_tx)),
         pSrc      := ADR(_tx),
         bExecute  := _sendPulse,
-        tTimeout  := tSocketTimeout);
-_fbReceive(sSrvNetId := sServerNetId,
+        tTimeout  := Read_tSocketTimeout());
+_fbReceive(sSrvNetId := Read_sServerNetId(),
            hSocket   := _socket,
            cbLen     := SIZEOF(_chunk),
            pDest     := ADR(_chunk),
            bExecute  := _receivePulse,
-           tTimeout  := tSocketTimeout);
-_fbClose(sSrvNetId := sServerNetId,
+           tTimeout  := Read_tSocketTimeout());
+_fbClose(sSrvNetId := Read_sServerNetId(),
          hSocket   := _socket,
          bExecute  := _closePulse,
-         tTimeout  := tSocketTimeout);
+         tTimeout  := Read_tSocketTimeout());
 IF _connectPending AND NOT _fbConnect.bBusy AND NOT _connectPulse THEN
     _connectPending := FALSE;
     IF _fbConnect.bError THEN
@@ -458,7 +485,7 @@ VAR
     pFrame : POINTER TO BYTE;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[nWire := F_Baumer_FrameLength(nRxCount := _rxCount, sTerminator := sRxTerminator, aRx := _rx);
+      <Implementation><ST><![CDATA[nWire := F_Baumer_FrameLength(nRxCount := _rxCount, sTerminator := Read_sRxTerminator(), aRx := _rx);
 IF nWire = 16#FFFFFFFF THEN _frameError := TRUE;
     RETURN;
 END_IF
@@ -543,7 +570,7 @@ END_FOR;
       <Implementation>
         <ST><![CDATA[ProcessTelegram := E_Result.NONE;
 IF _healthProbe THEN
-    IF (LEFT(_frame, 2) = 'RS') AND (LEN(_frame) = 10 + LEN(sRxTerminator))
+    IF (LEFT(_frame, 2) = 'RS') AND (LEN(_frame) = 10 + LEN(Read_sRxTerminator()))
         AND (F_Baumer_Hex4(MID(_frame, 4, 3)) <> 16#FFFFFFFF)
         AND (F_Baumer_Hex4(MID(_frame, 4, 7)) <> 16#FFFFFFFF) THEN ProcessTelegram := E_Result.SUCCESS;
     ELSE ProcessTelegram := E_Result.FAILURE;
@@ -554,7 +581,7 @@ IF _isLoadProgram THEN
     // RS + status(4 hex) + active job(4 hex) + CRLF.
     // A matching nonzero active job confirms activation of the selected job.
     // The camera reports job 0000 outside Activated mode.
-    IF (LEFT(_frame, 2) <> 'RS') OR (LEN(_frame) <> 10 + LEN(sRxTerminator)) THEN
+    IF (LEFT(_frame, 2) <> 'RS') OR (LEN(_frame) <> 10 + LEN(Read_sRxTerminator())) THEN
         ProcessTelegram := E_Result.FAILURE;
         RETURN;
     END_IF;
@@ -571,7 +598,7 @@ IF _isLoadProgram THEN
     ELSE
         // Wait for the requested job to become active within the original deadline.
         IF NOT QueueFollowUp(Telegram := CONCAT('GS',
-                                                sTxTerminator)) THEN ProcessTelegram := E_Result.FAILURE;
+                                                Read_sTxTerminator())) THEN ProcessTelegram := E_Result.FAILURE;
         END_IF;
     END_IF;
 ELSE
@@ -599,6 +626,54 @@ _followUpPending := TRUE;
 QueueFollowUp    := TRUE;
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="Read_sServerNetId" Id="{a9f682c0-74b5-4ba6-b31f-000000000093}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_sServerNetId : STRING(23)
+]]></Declaration>
+      <Implementation><ST><![CDATA[Read_sServerNetId := _bound_sServerNetId;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_sCameraIP" Id="{a9f682c0-74b5-4ba6-b31f-000000000094}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_sCameraIP : STRING(15)
+]]></Declaration>
+      <Implementation><ST><![CDATA[Read_sCameraIP := _bound_sCameraIP;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_nPort" Id="{a9f682c0-74b5-4ba6-b31f-000000000095}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_nPort : UDINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[Read_nPort := _bound_nPort;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_sTxTerminator" Id="{a9f682c0-74b5-4ba6-b31f-000000000096}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_sTxTerminator : STRING(8)
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_sTxTerminator := SET_BAUMER^.sTxTerminator; ELSE Read_sTxTerminator := sTxTerminator; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_sRxTerminator" Id="{a9f682c0-74b5-4ba6-b31f-000000000097}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_sRxTerminator : STRING(8)
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_sRxTerminator := SET_BAUMER^.sRxTerminator; ELSE Read_sRxTerminator := sRxTerminator; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tSocketTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000098}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tSocketTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tSocketTimeout := SET_BAUMER^.tSocketTimeout; ELSE Read_tSocketTimeout := tSocketTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tCommandTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000099}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tCommandTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tCommandTimeout := SET_BAUMER^.tCommandTimeout; ELSE Read_tCommandTimeout := tCommandTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tReconnectDelay" Id="{a9f682c0-74b5-4ba6-b31f-000000000100}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tReconnectDelay : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tReconnectDelay := SET_BAUMER^.tReconnectDelay; ELSE Read_tReconnectDelay := tReconnectDelay; END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

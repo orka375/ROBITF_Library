@@ -2,6 +2,13 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D3_Robot" Id="{f39b82d1-70a4-4a9e-8d63-00000000001d}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Robot EXTENDS FB_D2_MotionDevice IMPLEMENTS I_Robot
+VAR
+    _appliedInstallationPose : ST_Pose;
+    _installationConfigured : BOOL;
+END_VAR
+VAR_INPUT
+    SET_R : POINTER TO ST_Settings_Robot;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
@@ -67,5 +74,36 @@ CASE resolved.eCommand OF
 END_CASE
 ResolveCommand := TRUE;
 ]]></ST></Implementation></Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000030}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_R <> 0 THEN SET_MD := ADR(SET_R^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{a9f682c0-74b5-4ba6-b31f-000000000031}">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+VAR
+    pose : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.ServiceCycle(stContext);
+IF SET_R = 0 THEN RETURN; END_IF
+IF NOT SET_R^.bUseInstallationPose OR (GetState() <> E_ComponentState.READY) THEN RETURN; END_IF
+pose := SET_R^.InstallationPose;
+IF NOT _installationConfigured OR (pose.x <> _appliedInstallationPose.x)
+    OR (pose.y <> _appliedInstallationPose.y) OR (pose.z <> _appliedInstallationPose.z)
+    OR (pose.roll <> _appliedInstallationPose.roll) OR (pose.pitch <> _appliedInstallationPose.pitch)
+    OR (pose.yaw <> _appliedInstallationPose.yaw) THEN
+    IF ConfigureFrames(F_PoseToTransform(pose), F_TransformIdentity(), TRUE, FALSE) THEN
+        _appliedInstallationPose := pose;
+        _installationConfigured := TRUE;
+    END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

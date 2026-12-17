@@ -2,6 +2,12 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_A0_Transport_UR" Id="{c87b349a-5123-44a0-aac0-000000001388}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_UR
+VAR
+    _bound_sRobotIP : STRING(15);
+END_VAR
+VAR_INPUT
+    SET_UR : POINTER TO ST_Settings_Comm_UR;
+END_VAR
 
 VAR_INPUT
     stRequest : ST_NativeRequest;
@@ -59,11 +65,14 @@ VAR
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Functional control only. A separate safety-rated system owns emergency stopping.
+      <ST><![CDATA[IF NOT _connected THEN
+    IF SET_UR <> 0 THEN _bound_sRobotIP := SET_UR^.sRobotIP; ELSE _bound_sRobotIP := sRobotIP; END_IF
+END_IF
+// Functional control only. A separate safety-rated system owns emergency stopping.
 _powerOnEdge(CLK := bPowerOnRequest);
 _brakeEdge(CLK := bBrakeReleaseRequest);
 _powerOffEdge(CLK := bPowerOffRequest);
-_enabled := bHardwareEnabled AND (LEN(sRobotIP) > 0);
+_enabled := bHardwareEnabled AND (LEN(Read_sRobotIP()) > 0);
 IF NOT _enabled THEN
     _connected       := FALSE;
     _activeCommand   := FALSE;
@@ -99,8 +108,8 @@ IF _enabled AND (stRequest.nSequence > _lastRequest) THEN
             END_IF
     END_CASE
 END_IF
-_dashboard(sRobotIP := sRobotIP, bConnect := _connected AND _enabled);
-_rtde(sRobotIP := sRobotIP, bEnable := _connected AND _enabled, fFrequency := 10.0, bEnableInputs := FALSE);
+_dashboard(sRobotIP := Read_sRobotIP(), bConnect := _connected AND _enabled);
+_rtde(sRobotIP := Read_sRobotIP(), bEnable := _connected AND _enabled, fFrequency := 10.0, bEnableInputs := FALSE);
 
 _finite  := (_rtde.fTimestamp >= 0.0) AND (_rtde.fTimestamp <= 1.0E12);
 FOR _idx := 0 TO 5 DO
@@ -124,8 +133,8 @@ ELSIF _rtde.bNewData THEN
         _fresh         := TRUE;
     END_IF
 END_IF
-_feedbackWatch(IN := _sampleSeen AND NOT _fresh, PT := tFeedbackTimeout);
-_valid := _connected AND _enabled AND _sampleSeen AND NOT _feedbackWatch.Q AND (tFeedbackTimeout > T#0S)
+_feedbackWatch(IN := _sampleSeen AND NOT _fresh, PT := Read_tFeedbackTimeout());
+_valid := _connected AND _enabled AND _sampleSeen AND NOT _feedbackWatch.Q AND (Read_tFeedbackTimeout() > T#0S)
           AND _rtde.bConnected AND _rtde.bOperational AND _rtde.bStreaming AND NOT _rtde.bError AND _finite;
 _remoteReply := _dashboard.bResponseValid AND (_dashboard.sLastCommand = 'is in remote control');
 IF _remoteReply THEN bRemoteConfirmed := _dashboard.sLastResponse = 'true';
@@ -139,13 +148,13 @@ _protective := (_rtde.nSafetyStatusBits AND 16#00000414) <> 0;
 _safetyFault := (_rtde.nSafetyStatusBits AND 16#00000300) <> 0;
 _fault := _emergency OR _protective OR _safetyFault OR _faultLatched OR _script.bError OR _dashboard.bError
           OR _rtde.bError;
-_stationary := _valid AND (fStopVelocityTolerance > 0.0);
+_stationary := _valid AND (Read_fStopVelocityTolerance() > 0.0);
 FOR _idx    := 0 TO 5 DO
-    IF NOT (ABS(_rtde.aActualQd[_idx]) <= fStopVelocityTolerance) THEN _stationary := FALSE;
+    IF NOT (ABS(_rtde.aActualQd[_idx]) <= Read_fStopVelocityTolerance()) THEN _stationary := FALSE;
     END_IF
 END_FOR
 // Runtime 1 = stopped. Paused is deliberately NOT proof of queue cancellation.
-_script(sRobotIP := sRobotIP,
+_script(sRobotIP := Read_sRobotIP(),
         bEnable  := _valid AND _dashboard.bConnected AND bMotionPermitted AND bExclusiveProgramControl
         AND bRemoteConfirmed AND _powered AND NOT _stopPending AND NOT _recoveryPending AND NOT _fault
         AND (NOT _activeCommand OR (_active.nOpcode <> 19) OR bToolOutputConfigurationPermitted));
@@ -326,8 +335,8 @@ ELSIF _recoveryPending THEN
         END_IF
     END_IF
 END_IF
-_operationWatch(IN := _stopPending OR _recoveryPending, PT := tOperationTimeout);
-IF _operationWatch.Q OR (tOperationTimeout <= T#0S) THEN
+_operationWatch(IN := _stopPending OR _recoveryPending, PT := Read_tOperationTimeout());
+IF _operationWatch.Q OR (Read_tOperationTimeout() <= T#0S) THEN
     IF _stopPending THEN stFeedback.stStop.eProgress := E_Progress.ABORTED;
     END_IF
     _stopPending     := FALSE;
@@ -466,23 +475,23 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF req.nOpcode = 1 THEN
-    IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxJointVelocity AND req.fAcceleration > 0.0
-        AND req.fAcceleration <= fMaxJointAcceleration) THEN RETURN;
+    IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity() AND req.fAcceleration > 0.0
+        AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN RETURN;
     END_IF
     FOR idx := 1 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 6.283185307179586) THEN RETURN;
         END_IF END_FOR
 ELSIF (req.nOpcode = 0) OR (req.nOpcode = 2) OR (req.nOpcode = 15) THEN
-    FOR idx := 1 TO 3 DO IF NOT (ABS(req.aArguments[idx]) <= fMaxCartesianDistance) THEN RETURN;
+    FOR idx := 1 TO 3 DO IF NOT (ABS(req.aArguments[idx]) <= Read_fMaxCartesianDistance()) THEN RETURN;
         END_IF END_FOR
     FOR idx := 4 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 3.141592653589793) THEN RETURN;
         END_IF END_FOR
     IF req.nOpcode = 0 THEN
-        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxLinearVelocity AND req.fAcceleration > 0.0
-            AND req.fAcceleration <= fMaxLinearAcceleration) THEN RETURN;
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxLinearVelocity() AND req.fAcceleration > 0.0
+            AND req.fAcceleration <= Read_fMaxLinearAcceleration()) THEN RETURN;
         END_IF
     ELSIF req.nOpcode = 2 THEN
-        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxJointVelocity AND req.fAcceleration > 0.0
-            AND req.fAcceleration <= fMaxJointAcceleration) THEN RETURN;
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity() AND req.fAcceleration > 0.0
+            AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN RETURN;
         END_IF
     END_IF
 ELSIF (req.nOpcode = 18) OR (req.nOpcode = 19) THEN
@@ -623,6 +632,60 @@ stMatrix.r33  := cc + kz * kz * omc;
 RotationToRpy := F_TransformToPose(stMatrix);
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="Read_sRobotIP" Id="{a9f682c0-74b5-4ba6-b31f-000000000065}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_sRobotIP : STRING(15)
+]]></Declaration>
+      <Implementation><ST><![CDATA[Read_sRobotIP := _bound_sRobotIP;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fMaxJointVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000066}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fMaxJointVelocity : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxJointVelocity := SET_UR^.fMaxJointVelocity; ELSE Read_fMaxJointVelocity := fMaxJointVelocity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fMaxJointAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000067}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fMaxJointAcceleration : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxJointAcceleration := SET_UR^.fMaxJointAcceleration; ELSE Read_fMaxJointAcceleration := fMaxJointAcceleration; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fMaxLinearVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000068}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fMaxLinearVelocity : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxLinearVelocity := SET_UR^.fMaxLinearVelocity; ELSE Read_fMaxLinearVelocity := fMaxLinearVelocity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fMaxLinearAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000069}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fMaxLinearAcceleration : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxLinearAcceleration := SET_UR^.fMaxLinearAcceleration; ELSE Read_fMaxLinearAcceleration := fMaxLinearAcceleration; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fMaxCartesianDistance" Id="{a9f682c0-74b5-4ba6-b31f-000000000070}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fMaxCartesianDistance : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxCartesianDistance := SET_UR^.fMaxCartesianDistance; ELSE Read_fMaxCartesianDistance := fMaxCartesianDistance; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000071}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fStopVelocityTolerance := SET_UR^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tFeedbackTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000072}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tFeedbackTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_tFeedbackTimeout := SET_UR^.tFeedbackTimeout; ELSE Read_tFeedbackTimeout := tFeedbackTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tOperationTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000073}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tOperationTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_tOperationTimeout := SET_UR^.tOperationTimeout; ELSE Read_tOperationTimeout := tOperationTimeout; END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

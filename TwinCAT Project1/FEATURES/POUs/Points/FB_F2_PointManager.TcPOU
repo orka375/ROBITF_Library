@@ -2,6 +2,12 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_F2_PointManager" Id="{b77b901e-415b-43ea-b5c0-00000000007b}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_PointManager EXTENDS FB_F1_Feature
+VAR
+    _settingsName : STRING(80);
+END_VAR
+VAR_INPUT
+    SET : POINTER TO ST_Settings_PointManager;
+END_VAR
 
 VAR
     _points                       : ARRAY[1..10] OF ST_StoredPoint;
@@ -377,9 +383,16 @@ END_VAR
         <ST><![CDATA[Initialise := E_Result.FAILURE;
 IF bFileBusy OR (_handle <> 0) OR _editing OR _dirty OR NOT IsValidDatabaseName(sName) THEN RETURN;
 END_IF
-_path            := CONCAT(CONCAT('C:\Users\Public\Documents\', sName), '_saved_points.txt');
+_settingsName := sName;
+IF SET <> 0 THEN
+    _path := ResolveSettingsPath();
+    IF _path = '' THEN RETURN; END_IF
+ELSE
+    _path := CONCAT(CONCAT('C:\Users\Public\Documents\', sName), '_saved_points.txt');
+END_IF
 _databaseLoaded  := FALSE;
 _autoLoadPending := TRUE;
+IF SET <> 0 THEN _autoLoadPending := SET^.bAutoLoad; END_IF
 _autoSaveBlocked := FALSE;
 RefreshSelection();
 Initialise := E_Result.SUCCESS;
@@ -959,6 +972,7 @@ VAR
     identity : ST_ComponentIdentity;
     mode     : DWORD;
     idx      : UINT;
+    proposedPath : STRING(255);
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -968,11 +982,25 @@ IF (identity.nComponentId = 0) OR (stContext.nHostId <> identity.nComponentId) O
 END_IF
 _lastFileCycle := stContext.nCycleId;
 RefreshSelection();
+IF (SET <> 0) AND NOT bFileBusy AND (_handle = 0) AND NOT _editing AND NOT _dirty THEN
+    proposedPath := ResolveSettingsPath();
+    IF proposedPath = '' THEN
+        bFileError := TRUE;
+        sLastOperation := 'Invalid point file settings';
+        RETURN;
+    END_IF
+    IF proposedPath <> _path THEN
+        _path := proposedPath;
+        _databaseLoaded := FALSE;
+        _autoLoadPending := SET^.bAutoLoad;
+        _autoSaveBlocked := FALSE;
+    END_IF
+END_IF
 IF NOT bFileBusy THEN
     IF _autoLoadPending THEN
         IF NOT LoadAllFromFile() THEN RETURN;
         END_IF
-    ELSIF bAutoPersist AND _dirty AND _databaseLoaded AND NOT _autoSaveBlocked AND NOT _editing THEN
+    ELSIF ReadAutoPersist() AND _dirty AND _databaseLoaded AND NOT _autoSaveBlocked AND NOT _editing THEN
         IF NOT SaveAllToFile() THEN _autoSaveBlocked := TRUE;
             bFileError     := TRUE;
             sLastOperation := 'Automatic save could not start';
@@ -1259,6 +1287,37 @@ ELSIF c.bLoadFile THEN HMI_POINTMANAGER_S.bLastAccepted := LoadAllFromFile();
 ELSIF c.bSaveFile THEN HMI_POINTMANAGER_S.bLastAccepted := SaveAllToFile();
 ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000034}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN SET_B := ADR(SET^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadAutoPersist" Id="{a9f682c0-74b5-4ba6-b31f-000000000035}">
+      <Declaration><![CDATA[METHOD PRIVATE ReadAutoPersist : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN ReadAutoPersist := SET^.bAutoPersist;
+ELSE ReadAutoPersist := bAutoPersist; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResolveSettingsPath" Id="{a9f682c0-74b5-4ba6-b31f-000000000036}">
+      <Declaration><![CDATA[METHOD PRIVATE ResolveSettingsPath : STRING(255)
+VAR
+    dir : STRING(255);
+    fileName : STRING(80);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET = 0 THEN RETURN; END_IF
+dir := SET^.sDirectory;
+fileName := SET^.sFileName;
+IF fileName = '' THEN fileName := CONCAT(_settingsName, '_saved_points.txt'); END_IF
+IF NOT IsValidDatabaseName(fileName) OR (dir = '') THEN RETURN; END_IF
+IF (RIGHT(dir, 1) <> '\') AND (RIGHT(dir, 1) <> '/') THEN dir := CONCAT(dir, '\'); END_IF
+IF LEN(dir) + LEN(fileName) > 255 THEN RETURN; END_IF
+ResolveSettingsPath := CONCAT(dir, fileName);
 ]]></ST></Implementation>
     </Method>
   </POU>

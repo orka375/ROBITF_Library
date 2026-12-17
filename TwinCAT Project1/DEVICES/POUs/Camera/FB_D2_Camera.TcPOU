@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Camera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a9}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_OperationCamera
+VAR_INPUT
+    SET_CAM : POINTER TO ST_Settings_Camera;
+END_VAR
 
 VAR_INPUT
     COMM             : I_Communication;
@@ -71,7 +74,7 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT bEnabled THEN RETURN;
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT DeviceEnabled() THEN RETURN;
 END_IF
 status       := _boundComm.GetControllerStatus();
 commStatus   := _boundComm.GetCommunicationStatus();
@@ -229,7 +232,7 @@ IF _bound AND (COMM = _boundComm) THEN
                 ELSIF stNativeResponse.bValid AND (stNativeResponse.CommandID
                     = _lastId) THEN _response := stNativeResponse;
                     _pending                  := FALSE;
-                ELSIF (_responseElapsed >= tResponseTimeout) OR (tResponseTimeout <= T#0S) THEN
+                ELSIF (_responseElapsed >= ResponseTimeout()) OR (ResponseTimeout() <= T#0S) THEN
                     _pending := FALSE;
                     ReportFault(333, 'Camera response timeout');
                 END_IF
@@ -241,7 +244,7 @@ IF _bound AND (COMM = _boundComm) THEN
     IF _capturePending THEN
         _captureElapsed                              := _captureElapsed + stContext.tCycleTime;
         IF HW_CaptureComplete() THEN _capturePending := FALSE;
-        ELSIF (_captureElapsed >= tResponseTimeout) OR (tResponseTimeout <= T#0S) THEN ReportFault(334,
+        ELSIF (_captureElapsed >= ResponseTimeout()) OR (ResponseTimeout() <= T#0S) THEN ReportFault(334,
                                                                                                    'Camera acquisition unconfirmed');
         END_IF
     END_IF
@@ -408,6 +411,20 @@ cmd.stSettings := c.stSettings;
 cmd.stSettings.ID := last + 1;
 IF c.bMeasure THEN HMI_CAMERA_S.bLastAccepted := Measure(cmd);
 ELSE HMI_CAMERA_S.bLastAccepted := SwitchScene(cmd); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000032}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_CAM <> 0 THEN SET_D := ADR(SET_CAM^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResponseTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000033}">
+      <Declaration><![CDATA[METHOD PRIVATE ResponseTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_CAM <> 0 THEN ResponseTimeout := SET_CAM^.tResponseTimeout;
+ELSE ResponseTimeout := tResponseTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Gripper_Robot" Id="{af64b3c9-82d1-4e95-a731-000000000034}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Gripper_Robot EXTENDS FB_D3_Gripper
+VAR_INPUT
+    SET_GR : POINTER TO ST_Settings_GripperRobot;
+END_VAR
 
 VAR_INPUT
     bNativeConfigured : BOOL;
@@ -76,7 +79,7 @@ IF bBusy AND NOT _issued THEN
             _command                   := _emptyCommand;
             _command.eCommand          := GripCommand();
             _command.stSettings.ID     := nCommandId;
-            _command.stSettings.Pin    := nOutputPin;
+            _command.stSettings.Pin    := ReadOutputPin();
             _command.stSettings.bValue := bGripTarget = GetAppliedGripLevel();
             _command.nMotionToken      := nMotionToken;
             _issued                    := TRUE;
@@ -103,7 +106,7 @@ END_IF
       <Method Name="NativeConfigured" Id="{afbf9130-a858-4e9a-a1d0-000000000004}" FolderPath="02_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED NativeConfigured : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[NativeConfigured := bNativeConfigured AND (ROBOT <> 0) AND (nOutputPin <= 7);
+      <Implementation><ST><![CDATA[NativeConfigured := bNativeConfigured AND (ROBOT <> 0) AND (ReadOutputPin() <= 7);
 ]]></ST></Implementation>
     </Method>
     <Method Name="GripCommand" Id="{afbf9130-a858-4e9a-a1d0-000000000005}" FolderPath="03_Actuation\">
@@ -154,6 +157,20 @@ END_VAR
     RETURN;
 END_IF
 Release := SUPER^.Release(stRequest);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000062}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_GR <> 0 THEN SET_T := ADR(SET_GR^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadOutputPin" Id="{a9f682c0-74b5-4ba6-b31f-000000000063}">
+      <Declaration><![CDATA[METHOD PRIVATE ReadOutputPin : UINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_GR <> 0 THEN ReadOutputPin := SET_GR^.nOutputPin;
+ELSE ReadOutputPin := nOutputPin; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

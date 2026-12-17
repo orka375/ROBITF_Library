@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A6_Comm_Xenax" Id="{af64b3c9-82d1-4e95-a731-000000000027}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A6_Comm_Xenax EXTENDS FB_A5_Comm_Beckhoff
+VAR_INPUT
+    SET_XENAX : POINTER TO ST_Settings_Comm_Xenax;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
 ]]></ST></Implementation>
@@ -36,6 +39,13 @@ CASE stError.nCode OF
         CategorizeError.eCategory    := E_MessageCategories.Safety;
         CategorizeError.sDescription := 'Xenax functional safety fault; external safety diagnosis';
 END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000088}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_XENAX <> 0 THEN SET_UC := ADR(SET_XENAX^); END_IF
+SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
   </POU>

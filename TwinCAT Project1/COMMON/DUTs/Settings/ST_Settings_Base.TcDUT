@@ -7,6 +7,10 @@ STRUCT
     bAutoConfigure           : BOOL := FALSE;
     nMaxAutoRecoveryAttempts : UINT := 3;
     tAutoRecoveryRetryDelay  : TIME := T#2S;
+    sLogSource : STRING(255);
+    sLogGroup : STRING(80);
+    bHmiControlEnabled : BOOL := FALSE;
+    nHmiCallerId : UDINT;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

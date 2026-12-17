@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Comm_Mecademic" Id="{af64b3c9-82d1-4e95-a731-000000000029}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Comm_Mecademic EXTENDS FB_A4_NativeUnitAdapter
+VAR_INPUT
+    SET_MECADEMIC : POINTER TO ST_Settings_Comm_Mecademic;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
 ]]></ST></Implementation>
@@ -114,6 +117,13 @@ CASE stError.nCode OF
         CategorizeError.eCategory    := E_MessageCategories.Safety;
         CategorizeError.sDescription := 'Mecademic safety event; external safety diagnosis';
 END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000074}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN SET_UC := ADR(SET_MECADEMIC^); END_IF
+SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
   </POU>

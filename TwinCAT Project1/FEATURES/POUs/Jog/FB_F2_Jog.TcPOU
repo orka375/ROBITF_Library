@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_F2_Jog" Id="{b77b901e-415b-43ea-b5c0-00000000008a}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_Jog EXTENDS FB_F1_Feature
+VAR_INPUT
+    SET : POINTER TO ST_Settings_Jog;
+END_VAR
 
 VAR
     _device             : I_Motion;
@@ -349,7 +352,7 @@ CASE _state OF
         END_IF
     1:
         _elapsed2 := _elapsed2 + stContext.tCycleTime;
-        IF (tJogCommandTimeout <= T#0S) OR (_elapsed2 >= tJogCommandTimeout) THEN
+        IF (Read_tJogCommandTimeout() <= T#0S) OR (_elapsed2 >= Read_tJogCommandTimeout()) THEN
             _state    := 2;
             _elapsed2 := T#0S;
             _rearm    := TRUE;
@@ -389,8 +392,8 @@ CASE _state OF
             IF (stop.nStopSequence <> 0) AND (stop.nStopSequence <> _stopSequenceBefore)
                 AND stop.bFeedbackValid AND stop.bStandstillVerified AND (stop.eProgress
                 = E_Progress.FINALIZED) THEN _state := 3;
-            ELSIF (stop.eProgress = E_Progress.ABORTED) OR (tJogStopTimeout <= T#0S) OR (_elapsed2
-                >= tJogStopTimeout) THEN
+            ELSIF (stop.eProgress = E_Progress.ABORTED) OR (Read_tJogStopTimeout() <= T#0S) OR (_elapsed2
+                >= Read_tJogStopTimeout()) THEN
                 IF NOT bFaulted THEN ReportFault(242, 'Jog stop unconfirmed');
                 END_IF
                 bFaulted := TRUE;
@@ -464,7 +467,7 @@ VAR
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (nAxis < 1) OR (nAxis > 6) THEN RETURN;
 END_IF
-IF NOT ((fLinearStep > 0.0) AND (fLinearStep <= 1000.0) AND (fAngularStep > 0.0) AND (fAngularStep
+IF NOT ((Read_fLinearStep() > 0.0) AND (Read_fLinearStep() <= 1000.0) AND (Read_fAngularStep() > 0.0) AND (Read_fAngularStep()
     <= 3.141592653589793)) THEN RETURN;
 END_IF
 fSign                       := 1.0;
@@ -472,16 +475,16 @@ IF NOT bPositive THEN fSign := -1.0;
 END_IF
 cmd.eCommand                    := E_Commands.MoveLRelativ;
 cmd.stSettings.ID               := nCommandId;
-cmd.stSettings.Target.ref_frame := eFrame;
-cmd.stSettings.Velocity         := fLinearVelocity;
-cmd.stSettings.Acceleration     := fLinearAcceleration;
+cmd.stSettings.Target.ref_frame := Read_eFrame();
+cmd.stSettings.Velocity         := Read_fLinearVelocity();
+cmd.stSettings.Acceleration     := Read_fLinearAcceleration();
 CASE nAxis OF
-    1 : cmd.stSettings.Pose.x     := fSign * fLinearStep;
-    2 : cmd.stSettings.Pose.y     := fSign * fLinearStep;
-    3 : cmd.stSettings.Pose.z     := fSign * fLinearStep;
-    4 : cmd.stSettings.Pose.roll  := fSign * fAngularStep;
-    5 : cmd.stSettings.Pose.pitch := fSign * fAngularStep;
-    6 : cmd.stSettings.Pose.yaw   := fSign * fAngularStep;
+    1 : cmd.stSettings.Pose.x     := fSign * Read_fLinearStep();
+    2 : cmd.stSettings.Pose.y     := fSign * Read_fLinearStep();
+    3 : cmd.stSettings.Pose.z     := fSign * Read_fLinearStep();
+    4 : cmd.stSettings.Pose.roll  := fSign * Read_fAngularStep();
+    5 : cmd.stSettings.Pose.pitch := fSign * Read_fAngularStep();
+    6 : cmd.stSettings.Pose.yaw   := fSign * Read_fAngularStep();
 END_CASE
 // Pure rotations still use native linear Cartesian velocity plus the transport angular limit.
 IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= 1.0E6) THEN RETURN;
@@ -499,16 +502,16 @@ VAR
     cmd    : ST_CommandRequest;
     fDelta : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (nJoint < 1) OR (nJoint > 6) OR NOT (fJointStep > 0.0 AND fJointStep <= 3.141592653589793) THEN RETURN;
+]]></Declaration><Implementation><ST><![CDATA[IF (nJoint < 1) OR (nJoint > 6) OR NOT (Read_fJointStep() > 0.0 AND Read_fJointStep() <= 3.141592653589793) THEN RETURN;
 END_IF
-fDelta                       := fJointStep;
+fDelta                       := Read_fJointStep();
 IF NOT bPositive THEN fDelta := -fDelta;
 END_IF
 cmd.eCommand                := E_Commands.MoveJJoints;
 cmd.stSettings.bValue       := TRUE;
 cmd.stSettings.ID           := nCommandId;
-cmd.stSettings.Velocity     := fJointVelocity;
-cmd.stSettings.Acceleration := fAngularAcceleration;
+cmd.stSettings.Velocity     := Read_fJointVelocity();
+cmd.stSettings.Acceleration := Read_fAngularAcceleration();
 CASE nJoint OF
     1 : cmd.stSettings.Joints.joint1 := fDelta;
     2 : cmd.stSettings.Joints.joint2 := fDelta;
@@ -517,7 +520,7 @@ CASE nJoint OF
     5 : cmd.stSettings.Joints.joint5 := fDelta;
     6 : cmd.stSettings.Joints.joint6 := fDelta;
 END_CASE
-IF NOT (fAngularAcceleration > 0.0 AND fAngularAcceleration <= 1.0E6) THEN RETURN;
+IF NOT (Read_fAngularAcceleration() > 0.0 AND Read_fAngularAcceleration() <= 1.0E6) THEN RETURN;
 END_IF
 PrepareJointStep := SetStep(cmd);
 ]]></ST></Implementation></Method>
@@ -530,19 +533,19 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT (fLinearStep > 0.0 AND fLinearStep <= 1000.0 AND fLinearAcceleration > 0.0 AND fLinearAcceleration
+]]></Declaration><Implementation><ST><![CDATA[IF NOT (Read_fLinearStep() > 0.0 AND Read_fLinearStep() <= 1000.0 AND Read_fLinearAcceleration() > 0.0 AND Read_fLinearAcceleration()
     <= 1.0E6) THEN RETURN;
 END_IF
 cmd.eCommand                                := E_Commands.MoveLRelativ;
 cmd.stSettings.ID                           := nCommandId;
 cmd.stSettings.Target.ref_frame             := E_RefFrame.BRF;
-cmd.stSettings.Pose.x                       := fLinearStep;
-IF NOT bPositive THEN cmd.stSettings.Pose.x := -fLinearStep;
+cmd.stSettings.Pose.x                       := Read_fLinearStep();
+IF NOT bPositive THEN cmd.stSettings.Pose.x := -Read_fLinearStep();
 END_IF
-cmd.stSettings.Velocity     := fLinearVelocity;
-cmd.stSettings.Acceleration := fLinearAcceleration;
-cmd.stSettings.Deceleration := fLinearAcceleration;
-cmd.stSettings.Jerk         := fLinearAcceleration;
+cmd.stSettings.Velocity     := Read_fLinearVelocity();
+cmd.stSettings.Acceleration := Read_fLinearAcceleration();
+cmd.stSettings.Deceleration := Read_fLinearAcceleration();
+cmd.stSettings.Jerk         := Read_fLinearAcceleration();
 PrepareAxisStep             := SetStep(cmd);
 ]]></ST></Implementation></Method>
       <Method Name="PrepareDirection" Id="{e9b91f70-bb2a-4df8-a511-000000000001}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareDirection : BOOL
@@ -698,7 +701,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
 END_IF
-fLinearStep   := fValue;
+IF SET <> 0 THEN SET^.fLinearStep := fValue; ELSE fLinearStep := fValue; END_IF
 SetLinearStep := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetAngularStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001b}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularStep : BOOL
@@ -707,7 +710,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
 END_IF
-fAngularStep   := fValue;
+IF SET <> 0 THEN SET^.fAngularStep := fValue; ELSE fAngularStep := fValue; END_IF
 SetAngularStep := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetLinearVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001c}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetLinearVelocity : BOOL
@@ -716,7 +719,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
 END_IF
-fLinearVelocity   := fValue;
+IF SET <> 0 THEN SET^.fLinearVelocity := fValue; ELSE fLinearVelocity := fValue; END_IF
 SetLinearVelocity := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetAngularVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001d}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularVelocity : BOOL
@@ -725,7 +728,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
 END_IF
-fAngularVelocity   := fValue;
+IF SET <> 0 THEN SET^.fAngularVelocity := fValue; ELSE fAngularVelocity := fValue; END_IF
 SetAngularVelocity := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetJointStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001e}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointStep : BOOL
@@ -734,7 +737,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
 END_IF
-fJointStep   := fValue;
+IF SET <> 0 THEN SET^.fJointStep := fValue; ELSE fJointStep := fValue; END_IF
 SetJointStep := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetJointVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001f}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointVelocity : BOOL
@@ -743,7 +746,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
 END_IF
-fJointVelocity   := fValue;
+IF SET <> 0 THEN SET^.fJointVelocity := fValue; ELSE fJointVelocity := fValue; END_IF
 SetJointVelocity := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="SetFrame" Id="{e9b91f70-bb2a-4df8-a511-000000000020}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetFrame : BOOL
@@ -754,7 +757,7 @@ END_VAR
 END_IF
 IF bAxisMode AND (Value <> E_RefFrame.BRF) THEN RETURN;
 END_IF
-eFrame   := Value;
+IF SET <> 0 THEN SET^.eFrame := Value; ELSE eFrame := Value; END_IF
 SetFrame := TRUE;
 ]]></ST></Implementation></Method>
     <Method Name="StopJog" Id="{e9b91f70-bb2a-4df8-a511-000000000021}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC StopJog : BOOL
@@ -782,9 +785,9 @@ END_IF
 IF NOT (fLinearStep_mm > 0.0 AND fLinearStep_mm <= 1000.0 AND angle > 0.0 AND angle <= 3.141592653589793
     AND jointAngle > 0.0 AND jointAngle <= 3.141592653589793) THEN RETURN;
 END_IF
-fLinearStep      := fLinearStep_mm;
-fAngularStep     := angle;
-fJointStep       := jointAngle;
+IF SET <> 0 THEN SET^.fLinearStep := fLinearStep_mm; ELSE fLinearStep := fLinearStep_mm; END_IF
+IF SET <> 0 THEN SET^.fAngularStep := angle; ELSE fAngularStep := angle; END_IF
+IF SET <> 0 THEN SET^.fJointStep := jointAngle; ELSE fJointStep := jointAngle; END_IF
 ConvertStepUnits := TRUE;
 ]]></ST></Implementation></Method>
       <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000001}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
@@ -845,8 +848,8 @@ status := _device.GetMotionStatus();
 IF NOT status.bFeedbackValid OR NOT status.bMotionStopped
     OR NOT F_IsFinitePose(status.stTCPPosition) THEN RETURN;
 END_IF
-IF NOT (fAngularVelocity > 0.0 AND fAngularVelocity <= 6.283185307179586 AND fAngularAcceleration > 0.0
-    AND fAngularAcceleration <= 1.0E6) THEN RETURN;
+IF NOT (Read_fAngularVelocity() > 0.0 AND Read_fAngularVelocity() <= 6.283185307179586 AND Read_fAngularAcceleration() > 0.0
+    AND Read_fAngularAcceleration() <= 1.0E6) THEN RETURN;
 END_IF
 t                    := F_PoseToTransform(status.stTCPPosition);
 x                    := t.r11;
@@ -873,8 +876,8 @@ cmd.eCommand                    := E_Commands.MoveJ;
 cmd.stSettings.ID               := nCommandId;
 cmd.stSettings.Target.ref_frame := E_RefFrame.BRF;
 cmd.stSettings.Target.pose      := F_TransformToPose(t);
-cmd.stSettings.Velocity         := fAngularVelocity;
-cmd.stSettings.Acceleration     := fAngularAcceleration;
+cmd.stSettings.Velocity         := Read_fAngularVelocity();
+cmd.stSettings.Acceleration     := Read_fAngularAcceleration();
 _stepCommand                    := cmd;
 PrepareAlignment                := TRUE;
 ]]></ST></Implementation></Method>
@@ -924,6 +927,96 @@ IF c.bApplyParameters THEN
     HMI_ReadControl := TRUE;
 ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame); HMI_ReadControl := TRUE;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000037}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN SET_B := ADR(SET^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fJointStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000038}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointStep : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fJointStep := SET^.fJointStep;
+ELSE Read_fJointStep := fJointStep; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fJointVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000039}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointVelocity : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fJointVelocity := SET^.fJointVelocity;
+ELSE Read_fJointVelocity := fJointVelocity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fLinearStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000040}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fLinearStep : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearStep := SET^.fLinearStep;
+ELSE Read_fLinearStep := fLinearStep; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fAngularStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000041}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fAngularStep : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularStep := SET^.fAngularStep;
+ELSE Read_fAngularStep := fAngularStep; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fLinearVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000042}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fLinearVelocity : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearVelocity := SET^.fLinearVelocity;
+ELSE Read_fLinearVelocity := fLinearVelocity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fAngularVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000043}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fAngularVelocity : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularVelocity := SET^.fAngularVelocity;
+ELSE Read_fAngularVelocity := fAngularVelocity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fLinearAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000044}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fLinearAcceleration : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearAcceleration := SET^.fLinearAcceleration;
+ELSE Read_fLinearAcceleration := fLinearAcceleration; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fAngularAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000045}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fAngularAcceleration : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularAcceleration := SET^.fAngularAcceleration;
+ELSE Read_fAngularAcceleration := fAngularAcceleration; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_eFrame" Id="{a9f682c0-74b5-4ba6-b31f-000000000046}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_eFrame : E_RefFrame
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_eFrame := SET^.eFrame;
+ELSE Read_eFrame := eFrame; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tJogCommandTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000047}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tJogCommandTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_tJogCommandTimeout := SET^.tJogCommandTimeout;
+ELSE Read_tJogCommandTimeout := tJogCommandTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tJogStopTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000048}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tJogStopTimeout : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_tJogStopTimeout := SET^.tJogStopTimeout;
+ELSE Read_tJogStopTimeout := tJogStopTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetJogFrame" Id="{a9f682c0-74b5-4ba6-b31f-000000000049}">
+      <Declaration><![CDATA[METHOD PUBLIC GetJogFrame : E_RefFrame
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetJogFrame := Read_eFrame();
 ]]></ST></Implementation>
     </Method>
   </POU>

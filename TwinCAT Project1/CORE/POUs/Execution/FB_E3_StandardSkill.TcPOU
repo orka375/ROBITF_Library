@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_E3_StandardSkill" Id="{d945c19c-c4df-4b31-93d2-000000000086}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_E3_StandardSkill EXTENDS FB_E2_Skill
+VAR_INPUT
+    SET_SK : POINTER TO ST_Settings_StandardSkill;
+END_VAR
 
 VAR_INPUT
     Param : ST_ManipulationParameters;
@@ -240,7 +243,7 @@ END_VAR
 END_IF
 IF NOT _runtime.CheckReady(InitialGrip()) THEN RETURN;
 END_IF
-CheckParameters := BuildAllTargets(Param,
+CheckParameters := BuildAllTargets(GetParameters(),
                                    target         => target,
                                    approach       => approach,
                                    home           => home,
@@ -551,7 +554,7 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_runParam     := Param;
+        <ST><![CDATA[_runParam     := GetParameters();
 _targetsValid := BuildAllTargets(_runParam,
                                  target         => _target,
                                  approach       => _approach,
@@ -1003,9 +1006,25 @@ HMI_ReadControl := SUPER^.HMI_ReadControl();
 ex := GetExecutionStatus();
 IF HMI_ControlPermitted() AND NOT HMI_ReadControl AND c.bApplyParameters THEN
     HMI_STANDARDSKILL_S.bLastAccepted := NOT ex.bActive AND (GetState() = E_ComponentState.READY);
-    IF HMI_STANDARDSKILL_S.bLastAccepted THEN Param := c.Param; END_IF
+    IF HMI_STANDARDSKILL_S.bLastAccepted THEN IF SET_SK <> 0 THEN SET_SK^.Param := c.Param; ELSE Param := c.Param; END_IF END_IF
     HMI_ReadControl := TRUE;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000055}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_SK <> 0 THEN SET_B := ADR(SET_SK^);
+    _operation.SET_B := ADR(SET_SK^.OPERATION);
+END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetParameters" Id="{a9f682c0-74b5-4ba6-b31f-000000000056}">
+      <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_SK <> 0 THEN GetParameters := SET_SK^.Param;
+ELSE GetParameters := Param; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

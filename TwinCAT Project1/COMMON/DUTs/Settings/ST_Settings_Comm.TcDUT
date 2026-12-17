@@ -15,6 +15,7 @@ STRUCT
     tControllerResetTimeout   : TIME := T#10S;
     tFeedbackTimeout          : TIME := T#500MS;
     tSynchronizationTimeout   : TIME := T#5S;
+    bEnableAutomaticErrorRecovery : BOOL := FALSE;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

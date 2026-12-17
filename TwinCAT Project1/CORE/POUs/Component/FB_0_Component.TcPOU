@@ -2,6 +2,12 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_0_Component" Id="{4e6478dd-bde0-4a16-9f8b-000000000019}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_0_Component IMPLEMENTS I_Component
+VAR
+    _settingsWereBound : BOOL;
+END_VAR
+VAR_INPUT
+    SET_B : POINTER TO ST_Settings_Base;
+END_VAR
 
 VAR
     _fsm                  : FB_U_StateMachine;
@@ -109,6 +115,7 @@ END_VAR
 VAR
     e       : E_ComponentState;
     stCheck : ST_CheckReport;
+    effective : ST_Settings_Base;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -118,7 +125,9 @@ IF _requests.IsKnown(stRequest.nRequestId) THEN
     Config.sReason := 'Configuration request ID already used';
     RETURN;
 END_IF
-stCheck := CheckConfig(stConfig);
+effective := stConfig;
+IF SET_B <> 0 THEN effective := SET_B^; END_IF
+stCheck := CheckConfig(effective);
 IF NOT _setupValid OR _inCycle OR NOT stCheck.bPassed THEN
     Config.sReason := 'Setup or configuration invalid';
     RETURN;
@@ -130,7 +139,7 @@ IF (e <> E_ComponentState.UNAVAILABLE) AND (e <> E_ComponentState.INITIALIZING) 
     RETURN;
 END_IF
 Config                              := _requests.Submit(stRequest, E_RequestType.Configure);
-IF Config.bAccepted THEN _candidate := stConfig;
+IF Config.bAccepted THEN _candidate := effective;
 END_IF
 ]]></ST>
       </Implementation>
@@ -164,11 +173,15 @@ VAR
     req : ST_RequestResult;
     d   : E_TransitionDecision;
     stc : ST_StateContext;
+    boundCheck : ST_CheckReport;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF NOT _setupValid OR _inCycle OR (stContext.nCycleId = 0) OR (stContext.nCycleId = _lastCycleId)
     OR (stContext.nHostId <> _setup.stIdentity.nComponentId) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
+END_IF
+IF NOT SettingsAvailable() AND (GetState() <> E_ComponentState.FAULTED) THEN
+    ReportFault(110, 'Bound configuration pointer invalid');
 END_IF
 HMI_ReadControl();
 _inCycle     := TRUE;
@@ -215,6 +228,14 @@ ELSE
                 _configValid    := TRUE;
                 _configRevision := _configRevision + 1;
                 _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
+            ELSIF NOT _configValid AND NOT req.bValid AND (SET_B <> 0) THEN
+                IF SET_B^.bAutoConfigure THEN
+                    boundCheck := CheckConfig(SET_B^);
+                    IF boundCheck.bPassed THEN
+                        _configValid := TRUE;
+                        _configRevision := _configRevision + 1;
+                    END_IF
+                END_IF
             ELSIF (e = E_ComponentState.NOT_READY) AND _configValid AND OnReadyCheck() THEN
                 d := TRANSITION(E_ComponentState.READY, E_TransitionCause.Completion);
             ELSIF (e = E_ComponentState.READY) AND NOT OnReadyCheck() THEN
@@ -397,6 +418,9 @@ END_VAR
 VAR_INPUT
     stContext : ST_SetupContext;
 END_VAR
+VAR
+    cfg : ST_Settings_Base;
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Setup.bPassed   := FALSE;
@@ -412,13 +436,18 @@ IF _setupValid THEN
     END_IF
     RETURN;
 END_IF
+BindSettings();
+_settingsWereBound := SET_B <> 0;
+cfg := GetBaseSettings();
 _setup      := stContext;
 _setupValid := TRUE;
-MESSENGER.sDefaultSource := sLogSource;
+MESSENGER.sDefaultSource := cfg.sLogSource;
+IF MESSENGER.sDefaultSource = '' THEN MESSENGER.sDefaultSource := sLogSource; END_IF
 IF MESSENGER.sDefaultSource = '' THEN
     MESSENGER.sDefaultSource := CONCAT(CONCAT(stContext.stIdentity.sName, '#'), UDINT_TO_STRING(stContext.stIdentity.nComponentId));
 END_IF
-MESSENGER.sDefaultGroup := sLogGroup;
+MESSENGER.sDefaultGroup := cfg.sLogGroup;
+IF MESSENGER.sDefaultGroup = '' THEN MESSENGER.sDefaultGroup := sLogGroup; END_IF
 IF MESSENGER.sDefaultGroup = '' THEN
     MESSENGER.sDefaultGroup := stContext.stIdentity.sName;
 END_IF
@@ -772,9 +801,14 @@ END_IF
     </Method>
     <Method Name="HMI_ControlPermitted" Id="{7a750d16-53b8-4b9b-a8e0-a5a708c6f5f9}" FolderPath="HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_ControlPermitted : BOOL
+
+VAR
+    cfgBaseLive : ST_Settings_Base;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HMI_ControlPermitted := bHmiControlEnabled AND (nHmiCallerId <> 0) AND _setupValid;
-IF IsExecutableLifecycle() AND (GetOwnerId() <> 0) AND (GetOwnerId() <> nHmiCallerId) THEN HMI_ControlPermitted := FALSE; END_IF
+      <Implementation><ST><![CDATA[cfgBaseLive := GetBaseSettings();
+HMI_ControlPermitted := SettingsAvailable() AND cfgBaseLive.bHmiControlEnabled AND (cfgBaseLive.nHmiCallerId <> 0) AND _setupValid;
+IF IsExecutableLifecycle() AND (GetOwnerId() <> 0) AND (GetOwnerId() <> cfgBaseLive.nHmiCallerId) THEN HMI_ControlPermitted := FALSE; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_NewRequest" Id="{758f8e4b-4063-4146-a2f3-af3ada9a43a1}" FolderPath="HMI\">
@@ -789,15 +823,46 @@ END_VAR
 VAR
     known : ST_RequestResult;
 END_VAR
+
+VAR
+    cfgBaseLive : ST_Settings_Base;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (nRequestId = 0) OR (nRequestId <= _hmiLastRequestId) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[cfgBaseLive := GetBaseSettings();
+IF NOT HMI_ControlPermitted() OR (nRequestId = 0) OR (nRequestId <= _hmiLastRequestId) THEN RETURN; END_IF
 known := GetRequestResult(nRequestId);
 IF known.bValid THEN RETURN; END_IF
 _hmiLastRequestId := nRequestId;
 req.nRequestId := nRequestId;
-req.nCallerId := nHmiCallerId;
+req.nCallerId := cfgBaseLive.nHmiCallerId;
 req.nExecutionId := nExecutionId;
 HMI_NewRequest := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000023}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetBaseSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000024}">
+      <Declaration><![CDATA[METHOD PUBLIC GetBaseSettings : ST_Settings_Base
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_B <> 0 THEN
+    GetBaseSettings := SET_B^;
+ELSE
+    GetBaseSettings := _settings;
+    GetBaseSettings.sLogSource := sLogSource;
+    GetBaseSettings.sLogGroup := sLogGroup;
+    GetBaseSettings.bHmiControlEnabled := bHmiControlEnabled;
+    GetBaseSettings.nHmiCallerId := nHmiCallerId;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SettingsAvailable" Id="{a9f682c0-74b5-4ba6-b31f-000000000106}">
+      <Declaration><![CDATA[METHOD PUBLIC SettingsAvailable : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[SettingsAvailable := NOT _settingsWereBound OR (SET_B <> 0);
 ]]></ST></Implementation>
     </Method>
   </POU>

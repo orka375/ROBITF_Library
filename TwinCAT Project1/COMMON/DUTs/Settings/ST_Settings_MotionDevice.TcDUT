@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_MotionDevice" Id="{a9f682c0-74b5-4ba6-b31f-000000000005}">
+    <Declaration><![CDATA[TYPE ST_Settings_MotionDevice EXTENDS ST_Settings_Device:
+STRUCT
+    sHomePoint : STRING(80) := 'HOME';
+    sSafePoint : STRING(80) := 'SAFE';
+    bEnableJog : BOOL;
+    MOTION : ST_Settings_Motion;
+    PM : ST_Settings_PointManager;
+    JOG : ST_Settings_Jog;
+    SAFETY : ST_Settings_Base;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

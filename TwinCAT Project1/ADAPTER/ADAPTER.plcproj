@@ -24,6 +24,9 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+        <Compile Include="POUs\Robot\FB_A4_Robot_UR.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\E_NativeAction.TcDUT">
       <SubType>Code</SubType>
     </Compile>

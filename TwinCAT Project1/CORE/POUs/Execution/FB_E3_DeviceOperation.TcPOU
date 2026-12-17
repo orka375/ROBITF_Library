@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_E3_DeviceOperation" Id="{c8bc3c7b-095e-4b72-ae38-000000000060}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_E3_DeviceOperation EXTENDS FB_E2_Operation
+VAR_INPUT
+    SET_OP : POINTER TO ST_Settings_DeviceOperation;
+END_VAR
 
 VAR_INPUT
     Param : ST_OperationParameters;
@@ -132,7 +135,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[IF _runtime = 0 THEN RETURN;
 END_IF
-CheckParameters := _runtime.CheckReady(InitialGrip()) AND BuildStep(Param, stBuiltStep => stBuiltStep);
+CheckParameters := _runtime.CheckReady(InitialGrip()) AND BuildStep(GetParameters(), stBuiltStep => stBuiltStep);
 ]]></ST>
       </Implementation>
     </Method>
@@ -208,7 +211,7 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_valid            := BuildStep(Param, stBuiltStep => _step);
+        <ST><![CDATA[_valid            := BuildStep(GetParameters(), stBuiltStep => _step);
 stExecutionStatus := GetExecutionStatus();
 _runId            := stExecutionStatus.nExecutionId;
 _begun            := FALSE;
@@ -346,7 +349,7 @@ Setup := SUPER^.Setup(stContext);
       <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
-HMI_DEVICEOPERATION_S.stParam := Param;
+HMI_DEVICEOPERATION_S.stParam := GetParameters();
 HMI_DEVICEOPERATION_S.bDone := _done;
 ]]></ST></Implementation>
     </Method>
@@ -364,9 +367,24 @@ HMI_ReadControl := SUPER^.HMI_ReadControl();
 ex := GetExecutionStatus();
 IF HMI_ControlPermitted() AND NOT HMI_ReadControl AND c.bApplyParameters THEN
     HMI_DEVICEOPERATION_S.bLastAccepted := NOT ex.bActive AND (GetState() = E_ComponentState.READY);
-    IF HMI_DEVICEOPERATION_S.bLastAccepted THEN Param := c.Param; END_IF
+    IF HMI_DEVICEOPERATION_S.bLastAccepted THEN IF SET_OP <> 0 THEN SET_OP^.Param := c.Param; ELSE Param := c.Param; END_IF END_IF
     HMI_ReadControl := TRUE;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000057}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_OP <> 0 THEN SET_B := ADR(SET_OP^);
+END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetParameters" Id="{a9f682c0-74b5-4ba6-b31f-000000000058}">
+      <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_OperationParameters
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_OP <> 0 THEN GetParameters := SET_OP^.Param;
+ELSE GetParameters := Param; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_PalletManager" Id="{c8bc3c7b-095e-4b72-ae38-000000000149}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_PalletManager EXTENDS FB_F1_Feature
+VAR_INPUT
+    SET : POINTER TO ST_Settings_PalletManager;
+END_VAR
 
 VAR
     _param          : ST_PalletParameters;
@@ -197,8 +200,15 @@ ResetPallet := TRUE;
     </Method>
     <Method Name="OnReadyCheck" Id="{c8bc3c7b-095e-4b72-ae38-000000000146}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+
+VAR
+    accepted : BOOL;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnReadyCheck := _configured;
+      <Implementation><ST><![CDATA[IF (SET <> 0) AND NOT _reserved AND (_count = 0) THEN
+    accepted := ConfigurePallet(SET^.Param);
+END_IF
+OnReadyCheck := _configured;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000147}" FolderPath="04_Lifecycle\">
@@ -238,8 +248,16 @@ HMI_ReadControl := SUPER^.HMI_ReadControl();
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
 IF c.bResetPallet THEN HMI_PALLETMANAGER_S.bLastAccepted := ResetPallet(bHmiPalletVerifiedEmpty);
 ELSIF c.bConfigure THEN HMI_PALLETMANAGER_S.bLastAccepted := ConfigurePallet(c.stParam);
+    IF HMI_PALLETMANAGER_S.bLastAccepted AND (SET <> 0) THEN SET^.Param := c.stParam; END_IF
 ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000059}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET <> 0 THEN SET_B := ADR(SET^); END_IF
+SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
   </POU>

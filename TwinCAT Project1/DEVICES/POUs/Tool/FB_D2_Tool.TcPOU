@@ -2,9 +2,13 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Tool" Id="{f39b82d1-70a4-4a9e-8d63-000000000097}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Tool EXTENDS FB_D1_Device IMPLEMENTS I_Tool
+VAR
+    _legacyToolSettings : ST_Settings_Tool;
+    _autoToolConfigSubmitted : BOOL;
+END_VAR
 
 VAR_INPUT
-    SET_T              : ST_Settings_Tool;
+    SET_T : POINTER TO ST_Settings_Tool;
     bTCPConfirmed      : BOOL;
     bToolFeedbackValid : BOOL;
 END_VAR
@@ -43,20 +47,22 @@ END_VAR
 
 VAR
     cfg : ST_Settings_Base;
+    desired : ST_Settings_Tool;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfigTool.nRequestId := stRequest.nRequestId;
-IF (_toolConfigId <> 0) OR (SET_T.tTimeoutFailure <= T#0S) OR (SET_T.tTCPCommandTimeout <= T#0S)
-    OR (SET_T.tRobotReadyTimeout <= T#0S) THEN RETURN;
+        <ST><![CDATA[desired := GetToolSettings();
+ConfigTool.nRequestId := stRequest.nRequestId;
+IF (_toolConfigId <> 0) OR (desired.tTimeoutFailure <= T#0S) OR (desired.tTCPCommandTimeout <= T#0S)
+    OR (desired.tRobotReadyTimeout <= T#0S) THEN RETURN;
 END_IF
-IF NOT ValidPose(SET_T.TCPOffset) THEN RETURN;
+IF NOT ValidPose(desired.TCPOffset) THEN RETURN;
 END_IF
-cfg.bAutoConfigure                          := SET_T.bAutoConfigure;
-cfg.nMaxAutoRecoveryAttempts                := SET_T.nMaxAutoRecoveryAttempts;
-cfg.tAutoRecoveryRetryDelay                 := SET_T.tAutoRecoveryRetryDelay;
+cfg.bAutoConfigure                          := desired.bAutoConfigure;
+cfg.nMaxAutoRecoveryAttempts                := desired.nMaxAutoRecoveryAttempts;
+cfg.tAutoRecoveryRetryDelay                 := desired.tAutoRecoveryRetryDelay;
 ConfigTool                                  := SUPER^.Config(stRequest, cfg);
-IF ConfigTool.bAccepted THEN _candidateTool := SET_T;
+IF ConfigTool.bAccepted THEN _candidateTool := desired;
     _toolConfigId := stRequest.nRequestId;
 END_IF
 ]]></ST>
@@ -86,7 +92,7 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC TCPReady : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[TCPReady := _toolConfigValid AND bEnabled AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
+        <ST><![CDATA[TCPReady := _toolConfigValid AND DeviceEnabled() AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
             AND ((GetState() = E_ComponentState.READY) OR (GetState() = E_ComponentState.EXECUTING) OR (GetState()
             = E_ComponentState.NOT_READY) OR (GetState() = E_ComponentState.STARTING) OR (GetState()
             = E_ComponentState.RECOVERING));
@@ -117,9 +123,24 @@ END_IF
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
+
+VAR
+    autoRequest : ST_Request;
+    autoReceipt : ST_RequestReceipt;
+    desired : ST_Settings_Tool;
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
+END_IF
+IF SET_T <> 0 AND NOT _autoToolConfigSubmitted AND NOT _toolConfigValid AND (_toolConfigId = 0) THEN
+    desired := GetToolSettings();
+    IF desired.bAutoConfigure AND (GetState() = E_ComponentState.NOT_READY) THEN
+        autoRequest.nRequestId := 16#B0000001;
+        autoRequest.nCallerId := stContext.nHostId;
+        autoReceipt := ConfigTool(autoRequest);
+        _autoToolConfigSubmitted := autoReceipt.bAccepted;
+    END_IF
 END_IF
 ProcessToolConfig();
 IF (GetState() = E_ComponentState.EXECUTING) AND NOT TCPReady() THEN ReportFault(320,
@@ -191,11 +212,27 @@ HMI_ReadControl := SUPER^.HMI_ReadControl();
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bConfigure THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
-    oldSettings := SET_T;
-    SET_T := c.stSettings;
+    oldSettings := GetToolSettings();
+    IF SET_T <> 0 THEN SET_T^ := c.stSettings; ELSE _legacyToolSettings := c.stSettings; END_IF
     HMI_TOOL_S.stLastReceipt := ConfigTool(req);
-    IF NOT HMI_TOOL_S.stLastReceipt.bAccepted THEN SET_T := oldSettings; END_IF
+    IF NOT HMI_TOOL_S.stLastReceipt.bAccepted THEN
+        IF SET_T <> 0 THEN SET_T^ := oldSettings; ELSE _legacyToolSettings := oldSettings; END_IF
+    END_IF
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000060}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_T <> 0 THEN SET_D := ADR(SET_T^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetToolSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000061}">
+      <Declaration><![CDATA[METHOD PUBLIC GetToolSettings : ST_Settings_Tool
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_T <> 0 THEN GetToolSettings := SET_T^;
+ELSE GetToolSettings := _legacyToolSettings; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

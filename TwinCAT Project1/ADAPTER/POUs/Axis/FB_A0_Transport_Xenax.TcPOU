@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A0_Transport_Xenax" Id="{de8c83c2-ecfd-4f4e-b56d-000000000002}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Xenax
+VAR_INPUT
+    SET_XENAX : POINTER TO ST_Settings_Comm_Xenax;
+END_VAR
 
 VAR_INPUT
     stRequest                    : ST_NativeRequest;
@@ -155,8 +158,8 @@ IF NOT _valid THEN
     stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
 END_IF
 _nativeBusy := _absolute.Busy OR _relative.Busy OR _home.Busy;
-_stationary := _valid AND (fStopVelocityTolerance > 0.0)
-               AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo) <= fStopVelocityTolerance) AND NOT _nativeBusy;
+_stationary := _valid AND (Read_fStopVelocityTolerance() > 0.0)
+               AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo) <= Read_fStopVelocityTolerance()) AND NOT _nativeBusy;
 IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
     // Consume each envelope once. A rejected command has correlated terminal feedback.
     _lastRequest                 := stRequest.nSequence;
@@ -250,12 +253,12 @@ _relative(Axis         := Init.pstAxis^.AxisRef,
           Acceleration := _active.fAcceleration,
           Deceleration := _active.fDeceleration,
           Jerk         := _active.fJerk);
-_home(pstAxis := Init.pstAxis, Execute := _move AND (_active.nOpcode = 3), ReferenceMode := nReferenceMode);
+_home(pstAxis := Init.pstAxis, Execute := _move AND (_active.nOpcode = 3), ReferenceMode := Read_nReferenceMode());
 _stop(pstAxis := Init.pstAxis, Execute := _stopExecute);
 _collector(pstAxis := Init.pstAxis);
 _nativeBusy := _absolute.Busy OR _relative.Busy OR _home.Busy;
-_stationary := _valid AND (fStopVelocityTolerance > 0.0) AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo)
-    <= fStopVelocityTolerance) AND NOT _nativeBusy;
+_stationary := _valid AND (Read_fStopVelocityTolerance() > 0.0) AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo)
+    <= Read_fStopVelocityTolerance()) AND NOT _nativeBusy;
 IF _move THEN
     CASE _active.nOpcode OF
         1 : _busy := _absolute.Busy;
@@ -392,5 +395,17 @@ stFeedback.stStop.bFeedbackValid := stFeedback.stEvidence.bFeedbackValid AND (_s
 stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _stationary;
 _cyclicOut(pstAxis := Init.pstAxis);
 ]]></ST></Implementation>
+    <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000089}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_XENAX <> 0 THEN Read_fStopVelocityTolerance := SET_XENAX^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_nReferenceMode" Id="{a9f682c0-74b5-4ba6-b31f-000000000090}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_nReferenceMode : USINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_XENAX <> 0 THEN Read_nReferenceMode := SET_XENAX^.nReferenceMode; ELSE Read_nReferenceMode := nReferenceMode; END_IF
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_A0_Transport_Mecademic" Id="{de8c83c2-ecfd-4f4e-b56d-000000000003}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Mecademic
+VAR_INPUT
+    SET_MECADEMIC : POINTER TO ST_Settings_Comm_Mecademic;
+END_VAR
 
 VAR_INPUT
     stRequest : ST_NativeRequest;
@@ -96,20 +99,20 @@ _valid := bHardwareEnabled AND bInProcessDataValid AND NOT bInConnectionDropped 
 _fresh                     := _valid AND (nNativeSampleSequence <> _lastSample);
 IF _fresh THEN _lastSample := nNativeSampleSequence;
 END_IF
-_pdoWatch(IN := _valid AND NOT _fresh, PT := tPDOWatchdog);
-_valid      := _valid AND NOT _pdoWatch.Q AND (tPDOWatchdog > T#0S);
+_pdoWatch(IN := _valid AND NOT _fresh, PT := Read_tPDOWatchdog());
+_valid      := _valid AND NOT _pdoWatch.Q AND (Read_tPDOWatchdog() > T#0S);
 _fresh      := _fresh AND _valid;
 _fault      := (nInErrorCode <> 0) OR bInEStop OR bInPStop2 OR bInCollision OR bInExcessiveTorque;
 _nativeIdle := _valid AND bInEom AND NOT bInBusy;
-_queueEmpty := _nativeIdle AND (nFifoCapacity > 0) AND (nInFifoSpace = nFifoCapacity);
+_queueEmpty := _nativeIdle AND (Read_nFifoCapacity() > 0) AND (nInFifoSpace = Read_nFifoCapacity());
 _stationary := _nativeIdle AND bVelocityFeedbackValid AND (nVelocitySampleSequence = nNativeSampleSequence)
-               AND (fStopVelocityTolerance > 0.0)
-               AND (ABS(stJointVelocity.joint1) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint2)
-               <= fStopVelocityTolerance)
-               AND (ABS(stJointVelocity.joint3) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint4)
-               <= fStopVelocityTolerance)
-               AND (ABS(stJointVelocity.joint5) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint6)
-               <= fStopVelocityTolerance);
+               AND (Read_fStopVelocityTolerance() > 0.0)
+               AND (ABS(stJointVelocity.joint1) <= Read_fStopVelocityTolerance()) AND (ABS(stJointVelocity.joint2)
+               <= Read_fStopVelocityTolerance())
+               AND (ABS(stJointVelocity.joint3) <= Read_fStopVelocityTolerance()) AND (ABS(stJointVelocity.joint4)
+               <= Read_fStopVelocityTolerance())
+               AND (ABS(stJointVelocity.joint5) <= Read_fStopVelocityTolerance()) AND (ABS(stJointVelocity.joint6)
+               <= Read_fStopVelocityTolerance());
 _motionAllowed := _connected AND _valid AND bRemoteAuthority AND bMotionPermitted AND NOT bInMonitoringMode
                   AND NOT _fault;
 IF NOT _valid THEN
@@ -151,24 +154,24 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
             CASE stRequest.nOpcode OF
                 1, 2:
                     IF (stRequest.fVelocity > 0.0) AND (stRequest.fVelocity <= 1.0E6)
-                        AND (fJointVelocityLimitPct >= 0.001) AND (fJointVelocityLimitPct <= 100.0)
-                        AND (fJointAccelerationPct >= 0.001) AND (fJointAccelerationPct <= 100.0) THEN
-                        _jointPct := MIN(REAL_TO_LREAL(fJointVelocityLimitPct),
+                        AND (Read_fJointVelocityLimitPct() >= 0.001) AND (Read_fJointVelocityLimitPct() <= 100.0)
+                        AND (Read_fJointAccelerationPct() >= 0.001) AND (Read_fJointAccelerationPct() <= 100.0) THEN
+                        _jointPct := MIN(REAL_TO_LREAL(Read_fJointVelocityLimitPct()),
                                          stRequest.fVelocity * 57.29577951308232 / 5.0);
                         _dynamicsValid := _jointPct >= 0.001;
                     END_IF
                 3:
                     _dynamicsValid := (stRequest.fVelocity >= 0.001) AND (stRequest.fVelocity <= 1000.0)
-                                      AND (fCartesianLinearLimit >= 0.001) AND (fCartesianLinearLimit <= 1000.0)
-                                      AND (fCartesianAngularLimitDegS >= 0.001) AND (fCartesianAngularLimitDegS <= 1000.0)
-                                      AND (fCartesianAccelerationPct >= 0.001) AND (fCartesianAccelerationPct <= 100.0);
+                                      AND (Read_fCartesianLinearLimit() >= 0.001) AND (Read_fCartesianLinearLimit() <= 1000.0)
+                                      AND (Read_fCartesianAngularLimitDegS() >= 0.001) AND (Read_fCartesianAngularLimitDegS() <= 1000.0)
+                                      AND (Read_fCartesianAccelerationPct() >= 0.001) AND (Read_fCartesianAccelerationPct() <= 100.0);
                     13  : _dynamicsValid := bTCPConfigurationPermitted;
                     100 : _dynamicsValid := TRUE;
             END_CASE
             IF (stRequest.nOpcode = 2) OR (stRequest.nOpcode = 3) OR (stRequest.nOpcode = 13) THEN
                 FOR _idx := 1 TO 3 DO
                     IF NOT (ABS(stRequest.aArguments[_idx])
-                        <= fCartesianCoordinateLimit) THEN _targetValid := FALSE;
+                        <= Read_fCartesianCoordinateLimit()) THEN _targetValid := FALSE;
                     END_IF
                 END_FOR
                 FOR _idx := 4 TO 6 DO
@@ -195,7 +198,7 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                 ELSE
                     _settingsCount := 0;
                     IF _active.nOpcode <> 13 THEN
-                        IF bUseExplicitVelocityMode THEN
+                        IF Read_bUseExplicitVelocityMode() THEN
                             _settingsCount    := 1;
                             _settingsOp[1]    := 49;
                             _settingsValue[1] := 0.0;
@@ -204,20 +207,20 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                             _settingsCount                 := _settingsCount + 1;
                             _settingsOp[_settingsCount]    := 11;
                             _settingsValue[_settingsCount] := LREAL_TO_REAL(MIN(_active.fVelocity,
-                                                                                REAL_TO_LREAL(fCartesianLinearLimit)));
+                                                                                REAL_TO_LREAL(Read_fCartesianLinearLimit())));
                             _settingsCount                 := _settingsCount + 1;
                             _settingsOp[_settingsCount]    := 10;
-                            _settingsValue[_settingsCount] := fCartesianAngularLimitDegS;
+                            _settingsValue[_settingsCount] := Read_fCartesianAngularLimitDegS();
                             _settingsCount                 := _settingsCount + 1;
                             _settingsOp[_settingsCount]    := 12;
-                            _settingsValue[_settingsCount] := fCartesianAccelerationPct;
+                            _settingsValue[_settingsCount] := Read_fCartesianAccelerationPct();
                         ELSE
                             _settingsCount                 := _settingsCount + 1;
                             _settingsOp[_settingsCount]    := 8;
                             _settingsValue[_settingsCount] := LREAL_TO_REAL(_jointPct);
                             _settingsCount                 := _settingsCount + 1;
                             _settingsOp[_settingsCount]    := 9;
-                            _settingsValue[_settingsCount] := fJointAccelerationPct;
+                            _settingsValue[_settingsCount] := Read_fJointAccelerationPct();
                         END_IF
                     END_IF
                     IF _settingsCount > 0 THEN
@@ -290,7 +293,7 @@ IF _fresh AND _motionAllowed AND (_phase <> 0) AND NOT _stopPending THEN
                 _phase        := 6;
             END_IF
         6: // One low SetPoint image between successive wire commands.
-            IF (nInFifoSpace > 0) AND (nInFifoSpace <= nFifoCapacity) THEN
+            IF (nInFifoSpace > 0) AND (nInFifoSpace <= Read_nFifoCapacity()) THEN
                 IF _settingIndex <= _settingsCount THEN
                     QueueWire(_settingsOp[_settingIndex], _settingsValue[_settingIndex], FALSE);
                     _phase := 5;
@@ -305,7 +308,7 @@ IF _fresh AND _motionAllowed AND (_phase <> 0) AND NOT _stopPending THEN
                 stFeedback.stCommand.eState := E_NativeCommandState.eRunning;
             END_IF
         11:
-            IF (nInFifoSpace > 0) AND (nInFifoSpace <= nFifoCapacity) THEN
+            IF (nInFifoSpace > 0) AND (nInFifoSpace <= Read_nFifoCapacity()) THEN
                 REPEAT
                     _checkpoint := (_checkpoint MOD 1000) + 1;
                 UNTIL (_checkpoint <> nInCheckpointReached) AND (_checkpoint <> nInCheckpointDiscarded)
@@ -527,6 +530,66 @@ END_IF
 bOutSetPoint := TRUE;
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000075}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fStopVelocityTolerance := SET_MECADEMIC^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_nFifoCapacity" Id="{a9f682c0-74b5-4ba6-b31f-000000000076}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_nFifoCapacity : UINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_nFifoCapacity := SET_MECADEMIC^.nFifoCapacity; ELSE Read_nFifoCapacity := nFifoCapacity; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fJointVelocityLimitPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000077}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointVelocityLimitPct : REAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fJointVelocityLimitPct := SET_MECADEMIC^.fJointVelocityLimitPct; ELSE Read_fJointVelocityLimitPct := fJointVelocityLimitPct; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fJointAccelerationPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000078}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointAccelerationPct : REAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fJointAccelerationPct := SET_MECADEMIC^.fJointAccelerationPct; ELSE Read_fJointAccelerationPct := fJointAccelerationPct; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_bUseExplicitVelocityMode" Id="{a9f682c0-74b5-4ba6-b31f-000000000079}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_bUseExplicitVelocityMode : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_bUseExplicitVelocityMode := SET_MECADEMIC^.bUseExplicitVelocityMode; ELSE Read_bUseExplicitVelocityMode := bUseExplicitVelocityMode; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fCartesianLinearLimit" Id="{a9f682c0-74b5-4ba6-b31f-000000000080}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianLinearLimit : REAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fCartesianLinearLimit := SET_MECADEMIC^.fCartesianLinearLimit; ELSE Read_fCartesianLinearLimit := fCartesianLinearLimit; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fCartesianAngularLimitDegS" Id="{a9f682c0-74b5-4ba6-b31f-000000000081}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianAngularLimitDegS : REAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fCartesianAngularLimitDegS := SET_MECADEMIC^.fCartesianAngularLimitDegS; ELSE Read_fCartesianAngularLimitDegS := fCartesianAngularLimitDegS; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fCartesianAccelerationPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000082}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianAccelerationPct : REAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fCartesianAccelerationPct := SET_MECADEMIC^.fCartesianAccelerationPct; ELSE Read_fCartesianAccelerationPct := fCartesianAccelerationPct; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_fCartesianCoordinateLimit" Id="{a9f682c0-74b5-4ba6-b31f-000000000083}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianCoordinateLimit : LREAL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_fCartesianCoordinateLimit := SET_MECADEMIC^.fCartesianCoordinateLimit; ELSE Read_fCartesianCoordinateLimit := fCartesianCoordinateLimit; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Read_tPDOWatchdog" Id="{a9f682c0-74b5-4ba6-b31f-000000000084}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_tPDOWatchdog : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MECADEMIC <> 0 THEN Read_tPDOWatchdog := SET_MECADEMIC^.tPDOWatchdog; ELSE Read_tPDOWatchdog := tPDOWatchdog; END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_A4_Robot_UR" Id="{a9f682c0-74b5-4ba6-b31f-000000000101}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Robot_UR EXTENDS FB_D3_Robot
+VAR_INPUT
+    SET_UR : POINTER TO ST_Settings_UR;
+    UR_COMM : FB_A5_Comm_UR;
+    UR_TRANSPORT : FB_A0_Transport_UR;
+END_VAR
+VAR
+    _urSetup : BOOL;
+    _urIdentity : ST_ComponentIdentity;
+    _urCommId : UDINT;
+    _urLastCycle : UDINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[]]></ST></Implementation>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000102}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN
+    SET_R := ADR(SET_UR^);
+    UR_COMM.SET_UR := ADR(SET_UR^.COMM);
+    UR_TRANSPORT.SET_UR := ADR(SET_UR^.COMM);
+END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Setup" Id="{a9f682c0-74b5-4ba6-b31f-000000000103}">
+      <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
+VAR_INPUT
+    stContext : ST_SetupContext;
+END_VAR
+VAR
+    commContext : ST_SetupContext;
+    check : ST_CheckReport;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_UR = 0 THEN Setup.sReason := 'UR settings pointer required'; RETURN; END_IF
+IF _urSetup THEN Setup := SUPER^.Setup(stContext); RETURN; END_IF
+IF (stContext.stIdentity.nComponentId = 0) OR (stContext.stIdentity.nComponentId > 16#FFFFFFFA) THEN
+    Setup.sReason := 'Invalid UR component ID'; RETURN;
+END_IF
+BindSettings();
+COMM := UR_COMM;
+UR_COMM.bTransportBound := TRUE;
+IF NOT UR_COMM.BindMotionAuthority(THIS^) THEN Setup.sReason := 'UR motion authority binding failed'; RETURN; END_IF
+commContext := stContext;
+_urCommId := stContext.stIdentity.nComponentId + 1;
+commContext.nOwnerId := stContext.stIdentity.nComponentId;
+commContext.stIdentity.nComponentId := _urCommId;
+commContext.stIdentity.sName := CONCAT(stContext.stIdentity.sName, '_COMM');
+check := UR_COMM.Setup(commContext);
+IF NOT check.bPassed THEN Setup := check; RETURN; END_IF
+Setup := SUPER^.Setup(stContext);
+IF Setup.bPassed THEN
+    _urIdentity := stContext.stIdentity;
+    _urSetup := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Initialize" Id="{a9f682c0-74b5-4ba6-b31f-000000000104}">
+      <Declaration><![CDATA[METHOD PUBLIC Initialize : BOOL
+VAR_INPUT
+    nId : UDINT;
+    sName : STRING(80);
+    nCycleOwnerId : UDINT;
+END_VAR
+VAR
+    ctx : ST_SetupContext;
+    check : ST_CheckReport;
+    req : ST_Request;
+    receipt : ST_RequestReceipt;
+    base : ST_Settings_Base;
+    commSettings : ST_Settings_Comm;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _urSetup OR (SET_UR = 0) THEN RETURN; END_IF
+ctx.stIdentity.nComponentId := nId;
+ctx.stIdentity.sName := sName;
+ctx.nOwnerId := nCycleOwnerId;
+ctx.nCycleOwnerId := nCycleOwnerId;
+check := Setup(ctx);
+IF NOT check.bPassed THEN RETURN; END_IF
+IF NOT SetupFeatures(nId + 2, nId + 3, nId + 4, nId + 5, nCycleOwnerId) THEN RETURN; END_IF
+req.nRequestId := 1;
+req.nCallerId := nCycleOwnerId;
+base := GetBaseSettings();
+receipt := Config(req, base);
+IF NOT receipt.bAccepted THEN RETURN; END_IF
+IF NOT ConfigFeatures(req, base) THEN RETURN; END_IF
+commSettings := UR_COMM.GetCommunicationSettings();
+receipt := UR_COMM.ConfigConnection(req, commSettings);
+Initialize := receipt.bAccepted;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{a9f682c0-74b5-4ba6-b31f-000000000105}">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+VAR
+    commContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _urSetup OR (stContext.nHostId <> _urIdentity.nComponentId) OR (stContext.nCycleId = 0)
+    OR (stContext.nCycleId = _urLastCycle) OR (stContext.tCycleTime <= T#0S) THEN RETURN; END_IF
+_urLastCycle := stContext.nCycleId;
+IF (SET_UR = 0) OR (UR_COMM.SET_UR = 0) OR (UR_TRANSPORT.SET_UR = 0) THEN
+    ReportFault(309, 'UR configuration binding invalid');
+END_IF
+UR_TRANSPORT(stRequest := UR_COMM.stNativeOut);
+UR_COMM.stNativeIn := UR_TRANSPORT.stFeedback;
+commContext := stContext;
+commContext.nHostId := _urCommId;
+UR_COMM.ServiceCycle(commContext);
+SUPER^.ServiceCycle(stContext);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

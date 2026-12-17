@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_D2_MotionDevice" Id="{f39b82d1-70a4-4a9e-8d63-000000000005}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion
+VAR_INPUT
+    SET_MD : POINTER TO ST_Settings_MotionDevice;
+END_VAR
 
 VAR_INPUT
     COMM         : I_UnitCommunication;
@@ -316,7 +319,7 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT _featureSetup OR NOT bEnabled THEN RETURN;
+        <ST><![CDATA[IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() OR NOT _bound OR (COMM <> _boundComm) OR NOT _featureSetup OR NOT DeviceEnabled() THEN RETURN;
 END_IF
 controller  := _boundComm.GetControllerStatus();
 commStatus  := _boundComm.GetCommunicationStatus();
@@ -582,14 +585,14 @@ IF _featureSetup THEN
     customValid                := _frames.FrameInBase(E_RefFrame.CRF, stFrame => frameMatrix);
     IF customValid THEN custom := F_TransformToPose(frameMatrix);
     END_IF
-    frameValid                                     := _frames.FrameInBase(JOG.eFrame, stFrame => frameMatrix);
-    IF JOG.eFrame = E_RefFrame.TRF THEN frameValid := NOT JOG.bAxisMode AND stMotionStatus.bFeedbackValid;
+    frameValid                                     := _frames.FrameInBase(JOG.GetJogFrame(), stFrame => frameMatrix);
+    IF JOG.GetJogFrame() = E_RefFrame.TRF THEN frameValid := NOT JOG.bAxisMode AND stMotionStatus.bFeedbackValid;
     END_IF
     displayValid := FALSE;
     IF stMotionStatus.bFeedbackValid AND frameValid THEN
-        IF JOG.eFrame = E_RefFrame.TRF THEN displayValid := TRUE; // TCP relative to itself is identity.
+        IF JOG.GetJogFrame() = E_RefFrame.TRF THEN displayValid := TRUE; // TCP relative to itself is identity.
         ELSE displayValid := _frames.ConvertPoseFromBRF(stMotionStatus.stTCPPosition,
-                                                        JOG.eFrame,
+                                                        JOG.GetJogFrame(),
                                                         stResult => displayPose);
         END_IF
     END_IF
@@ -598,7 +601,8 @@ IF _featureSetup THEN
     JOG.bSupportsCartesian     := _boundComm.SupportsCommand(E_Commands.MoveL);
     JOG.bSupportsJointCommands := _boundComm.SupportsCommand(E_Commands.MoveJJoints) AND NOT JOG.bAxisMode;
     JOG.bSupportsAlignment     := _boundComm.SupportsCommand(E_Commands.MoveJ) AND NOT JOG.bAxisMode;
-    JOG.bEnable                := bEnableJog;
+    IF SET_MD <> 0 THEN JOG.bEnable := SET_MD^.bEnableJog;
+    ELSE JOG.bEnable := bEnableJog; END_IF
     JOG.nNextCommandId         := NextDeviceCommandId();
     JOG.bPermission            := Operational() AND (GetState() = E_ComponentState.EXECUTING);
     JOG.bRecoveryInhibit       := _stopRequested OR (GetState() <> E_ComponentState.EXECUTING);
@@ -700,6 +704,9 @@ IF PM.sLogSource = '' THEN
 END_IF
 check := PM.Setup(ctx);
 IF NOT check.bPassed THEN RETURN;
+END_IF
+IF PM.SET <> 0 THEN
+    IF PM.Initialise(identity.sName) <> E_Result.SUCCESS THEN RETURN; END_IF
 END_IF
 ctx.stIdentity.nComponentId := nJogId;
 ctx.stIdentity.sName        := 'Jog';
@@ -815,17 +822,23 @@ END_VAR
 
 VAR
     resolved : ST_CommandRequest;
+    limits : ST_Settings_MotionLimits;
+    dynamics : ST_Settings_Motion;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT HasMotionLease(stCommand.nMotionToken) OR NOT stMotionStatus.bMotionStopped OR _commandPending
+        <ST><![CDATA[IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() THEN RETURN; END_IF
+IF (SET_MD <> 0) AND (MOTION.SET = 0) THEN RETURN; END_IF
+IF NOT HasMotionLease(stCommand.nMotionToken) OR NOT stMotionStatus.bMotionStopped OR _commandPending
     OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID <= _lastCommandId) THEN RETURN;
 END_IF
 IF NOT ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
 END_IF
 IF NOT ValidateCommand(resolved) THEN RETURN;
 END_IF
-IF NOT F_CheckMotionLimits(MotionLimits, resolved, stMotionStatus) THEN RETURN;
+limits := MotionLimits;
+IF MOTION.SET <> 0 THEN dynamics := MOTION.GetMotionSettings(); limits := dynamics.Limits; END_IF
+IF NOT F_CheckMotionLimits(limits, resolved, stMotionStatus) THEN RETURN;
 END_IF
 IF NOT _boundComm.CanAcceptCommand(resolved) THEN RETURN;
 END_IF
@@ -965,12 +978,20 @@ END_VAR
 VAR
     stTarget : ST_Target;
     sPoint   : STRING(80);
+    homeName, safeName : STRING(80);
+    dynamics : ST_Settings_Motion;
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[resolved := stCommand;
+homeName := sHomePoint;
+safeName := sSafePoint;
+IF SET_MD <> 0 THEN
+    homeName := SET_MD^.sHomePoint;
+    safeName := SET_MD^.sSafePoint;
+END_IF
 CASE stCommand.eCommand OF
     E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition:
-        IF stCommand.eCommand = E_Commands.MoveToHomePosition THEN sPoint := sHomePoint;
-        ELSE sPoint                                                       := sSafePoint;
+        IF stCommand.eCommand = E_Commands.MoveToHomePosition THEN sPoint := homeName;
+        ELSE sPoint := safeName;
         END_IF
         IF sPoint = '' THEN RETURN;
         END_IF
@@ -979,6 +1000,17 @@ CASE stCommand.eCommand OF
         resolved.stSettings.Target := stTarget;
         resolved.eCommand          := NamedMoveCommand();
 END_CASE
+IF MOTION.SET <> 0 THEN
+    dynamics := MOTION.GetMotionSettings();
+    CASE resolved.eCommand OF
+        E_Commands.MoveL, E_Commands.MoveLRelativ:
+            IF resolved.stSettings.Velocity = 0.0 THEN resolved.stSettings.Velocity := dynamics.DefaultLinearVelocity; END_IF
+            IF resolved.stSettings.Acceleration = 0.0 THEN resolved.stSettings.Acceleration := dynamics.DefaultLinearAcceleration; END_IF
+        E_Commands.MoveJ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
+            IF resolved.stSettings.Velocity = 0.0 THEN resolved.stSettings.Velocity := dynamics.DefaultJointVelocity; END_IF
+            IF resolved.stSettings.Acceleration = 0.0 THEN resolved.stSettings.Acceleration := dynamics.DefaultJointAcceleration; END_IF
+    END_CASE
+END_IF
 ResolveCommand := TRUE;
 ]]></ST></Implementation></Method>
 <Method Name="NamedMoveCommand" Id="{d421c9a3-376b-4f3a-9f12-00000000000b}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PROTECTED NamedMoveCommand : E_Commands
@@ -1197,6 +1229,19 @@ ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPoin
       <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN RETURN; END_IF
 _hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, nHmiCallerId);
 HMI_BeginManualMotion := _hmiMotionToken <> 0;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000029}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_MD <> 0 THEN
+    SET_D := ADR(SET_MD^);
+    MOTION.SET := ADR(SET_MD^.MOTION);
+    PM.SET := ADR(SET_MD^.PM);
+    JOG.SET := ADR(SET_MD^.JOG);
+    SAFETY.SET_B := ADR(SET_MD^.SAFETY);
+END_IF
+SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
   </POU>

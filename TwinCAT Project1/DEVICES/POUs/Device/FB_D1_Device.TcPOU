@@ -2,6 +2,9 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D1_Device" Id="{f39b82d1-70a4-4a9e-8d63-000000000001}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_D1_Device EXTENDS FB_0_Component
+VAR_INPUT
+    SET_D : POINTER TO ST_Settings_Device;
+END_VAR
 
 VAR_INPUT
     bEnabled : BOOL := TRUE;
@@ -52,7 +55,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
 END_IF
-IF NOT bEnabled AND (GetState() = E_ComponentState.EXECUTING) THEN ReportFault(300,
+IF NOT DeviceEnabled() AND (GetState() = E_ComponentState.EXECUTING) THEN ReportFault(300,
                                                                                'Device disabled during operation');
 END_IF
 SUPER^.Cyclic(stContext);
@@ -63,7 +66,7 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := bEnabled;
+        <ST><![CDATA[OnReadyCheck := DeviceEnabled();
 ]]></ST>
       </Implementation>
     </Method>
@@ -71,8 +74,23 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
-HMI_DEVICE_S.bEnabled := bEnabled;
+HMI_DEVICE_S.bEnabled := DeviceEnabled();
 HMI_DEVICE_S.bAvailable := GetState() <> E_ComponentState.UNAVAILABLE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000025}">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_D <> 0 THEN SET_B := ADR(SET_D^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DeviceEnabled" Id="{a9f682c0-74b5-4ba6-b31f-000000000026}">
+      <Declaration><![CDATA[METHOD PUBLIC DeviceEnabled : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_D <> 0 THEN DeviceEnabled := SET_D^.bEnabled;
+ELSE DeviceEnabled := bEnabled;
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_PointManager" Id="{a9f682c0-74b5-4ba6-b31f-000000000003}">
+    <Declaration><![CDATA[TYPE ST_Settings_PointManager EXTENDS ST_Settings_Base:
+STRUCT
+    sDirectory : STRING(255) := 'C:\Users\Public\Documents\';
+    sFileName : STRING(80);
+    bAutoLoad : BOOL := TRUE;
+    bAutoPersist : BOOL := TRUE;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
