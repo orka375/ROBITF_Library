@@ -146,7 +146,7 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
             "robodk": robodk,
             "robodk.robolink": robolink,
             "robodk.robomath": robomath,
-        }):
+        }), patch("sim.connect_robodk", return_value=FakeRoboDK(item)):
             robot = Robo("UR_SIM", 1.0)
             _, tcp, _ = robot.snapshot()
 
@@ -216,3 +216,55 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         s = State()
         self.assertEqual(len(packet(DATA, bytes([1]) + encode_fields(s.rtde(), list(OUTPUT_TYPES), OUTPUT_TYPES))), 236)
         self.assertEqual(s.rtde()["timestamp"], 0)
+
+
+class RoboDKConnectionTests(unittest.TestCase):
+    def connect(self, processes, connected):
+        import sim
+        from contextlib import ExitStack
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.dict("os.environ", {"ROBODK_API_PORT": "20500"}))
+        detect = stack.enter_context(patch("sim._running_robodk", side_effect=processes))
+        clients = [Mock() for _ in connected]
+        for client, status in zip(clients, connected):
+            client.Connect.return_value = int(status)
+        factory = stack.enter_context(patch("robodk.robolink.Robolink", side_effect=clients))
+        return sim.connect_robodk, factory, clients, detect
+
+    def test_reuses_standard_port_without_launch(self):
+        connect, factory, clients, _ = self.connect([(True, [20500])], [True])
+        self.assertIs(connect(), clients[0])
+        factory.assert_called_once_with(robodk_ip="127.0.0.1", port=20500, robodk_path="")
+
+    def test_discovers_existing_instance_on_another_port(self):
+        connect, factory, clients, _ = self.connect([(True, [20501])], [False, True])
+        self.assertIs(connect(), clients[1])
+        self.assertEqual(factory.call_args.kwargs,
+                         dict(robodk_ip="127.0.0.1", port=20501, robodk_path=""))
+        clients[0].Disconnect.assert_called_once()
+
+    def test_running_but_unreachable_never_launches(self):
+        connect, factory, _, _ = self.connect([(True, [])], [False])
+        with self.assertRaises(ConnectionError):
+            connect()
+        self.assertEqual(factory.call_count, 1)
+        self.assertEqual(factory.call_args.kwargs["robodk_path"], "")
+
+    def test_launches_when_no_instance_exists(self):
+        connect, factory, clients, _ = self.connect([(False, []), (False, [])], [False, True])
+        self.assertIs(connect(), clients[1])
+        factory.assert_called_with(port=20500)
+        self.assertEqual(clients[1].APPLICATION_DIR, "")
+
+    def test_process_appearing_during_probe_prevents_launch(self):
+        connect, factory, _, _ = self.connect([(False, []), (True, [])], [False])
+        with self.assertRaises(ConnectionError):
+            connect()
+        self.assertEqual(factory.call_count, 1)
+
+    def test_failed_launch_reports_connection_error(self):
+        connect, _, clients, _ = self.connect([(False, []), (False, [])], [False, False])
+        with self.assertRaises(ConnectionError):
+            connect()
+        clients[1].Disconnect.assert_called_once()

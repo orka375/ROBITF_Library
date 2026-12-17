@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import json
+import os
+import subprocess
 import sys
 import math
 import re
@@ -160,10 +163,68 @@ class State:
                     output_int_register_27=self.cmd_result)
 
 
+def _running_robodk():
+    """Return Windows process presence and listening ports, without starting RoboDK."""
+    if sys.platform != "win32":
+        return False, []
+    command = r"""
+$ErrorActionPreference = 'Stop'
+$processes = @(Get-Process -Name RoboDK -ErrorAction SilentlyContinue)
+$ports = @()
+if ($processes.Count -gt 0) {
+    $ports = @(Get-NetTCPConnection -State Listen | Where-Object {
+        $_.OwningProcess -in $processes.Id
+    } | Select-Object -ExpandProperty LocalPort -Unique)
+}
+@{running = ($processes.Count -gt 0); ports = $ports} | ConvertTo-Json -Compress
+"""
+    result = subprocess.run(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True, text=True, check=True, timeout=15,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    info = json.loads(result.stdout)
+    return bool(info["running"]), [int(port) for port in info["ports"]]
+
+
+def connect_robodk():
+    """Reuse an existing local API; launch only when no RoboDK process was found."""
+    from robodk.robolink import Robolink
+
+    preferred_port = int(os.environ.get("ROBODK_API_PORT", "20500"))
+    running, ports = _running_robodk()
+    for port in dict.fromkeys([preferred_port, *ports]):
+        # Empty path disables the API's automatic launch, including on reconnect.
+        api = None
+        try:
+            api = Robolink(robodk_ip="127.0.0.1", port=port, robodk_path="")
+            if api.Connect() > 0:
+                event("ROBODK", "Using existing RoboDK instance on port %d", port)
+                return api
+        except Exception as exc:
+            LOG.debug("RoboDK API probe on port %d failed: %s", port, exc)
+        if api is not None:
+            api.Disconnect()
+
+    # Check again in case another client started RoboDK while we were probing.
+    if running or _running_robodk()[0]:
+        raise ConnectionError(
+            "RoboDK is running, but its API is not reachable; waiting for the existing instance")
+
+    event("ROBODK", "No RoboDK instance found; starting RoboDK")
+    api = Robolink(port=preferred_port)
+    # Subsequent API reconnects must not launch another process either.
+    api.APPLICATION_DIR = ""
+    if api.Connect() < 1:
+        api.Disconnect()
+        raise ConnectionError("Could not connect to RoboDK after starting it")
+    return api
+
+
 class Robo:
     def __init__(self, name, speed, frame_name='UR_SIM'):
-        from robodk.robolink import Robolink, ITEM_TYPE_ROBOT, RUNMODE_SIMULATE
-        self.api = Robolink()
+        from robodk.robolink import ITEM_TYPE_ROBOT, RUNMODE_SIMULATE
+        self.api = connect_robodk()
         self.api.setRunMode(RUNMODE_SIMULATE)
         self.api.setSimulationSpeed(speed)
         self.item = self.api.Item(name, ITEM_TYPE_ROBOT)

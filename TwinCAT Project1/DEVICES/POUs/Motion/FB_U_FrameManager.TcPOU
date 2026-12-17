@@ -10,6 +10,8 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Explicit methods only.
 ]]></ST></Implementation>
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000007e}" />
+    <Folder Name="02_Transforms" Id="{7eec2abd-72f5-4f17-8925-00000000007f}" />
     <Method Name="Configure" Id="{d421c9a3-376b-4f3a-9f12-000000000001}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Configure : BOOL
 VAR_INPUT
@@ -162,7 +164,5 @@ _customValid   := TRUE;
 SetCustomFrame := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000007e}" />
-    <Folder Name="02_Transforms" Id="{7eec2abd-72f5-4f17-8925-00000000007f}" />
   </POU>
 </TcPlcObject>

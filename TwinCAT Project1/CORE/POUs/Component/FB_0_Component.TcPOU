@@ -763,7 +763,7 @@ HMI_COMPONENT_S.bCanStart := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E
 HMI_COMPONENT_S.bCanStop := HMI_COMPONENT_S.bControlEnabled AND (GetState() <> E_ComponentState.UNAVAILABLE) AND (GetState() <> E_ComponentState.STOPPED);
 HMI_COMPONENT_S.bCanReset := HMI_COMPONENT_S.bControlEnabled AND ((GetState() = E_ComponentState.FAULTED) OR (GetState() = E_ComponentState.STOPPED));
 HMI_COMPONENT_S.bCanRecover := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.RECOVERY_REQUIRED);
-HMI_MESSENGER_S := MESSENGER.GetHmiStatus();
+MESSENGER.GetHmiStatus(snapshot := HMI_MESSENGER_S);
 HMI_COMPONENT_S.bError := HMI_MESSENGER_S.bErrorActive OR (GetState() = E_ComponentState.FAULTED);
 HMI_COMPONENT_S.bWarning := HMI_MESSENGER_S.bWarningActive;
 HMI_MESSENGER_S.bErrorActive := HMI_COMPONENT_S.bError;

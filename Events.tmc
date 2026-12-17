@@ -1,0 +1,433 @@
+<?xml version="1.0"?>
+<TcModuleClass>
+	<DataTypes>
+		<DataType>
+			<Name GUID="{F2FE9658-1B72-42CF-A84A-5711C29127D6}">EventClass_StateMachine</Name>
+			<DisplayName TxtId=""><![CDATA[StateMachine]]></DisplayName>
+			<EventId>
+				<Name Id="1">ChildFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">FailureLoopDetected</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">ErrorLoopDetected</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">RecoveryExhausted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">LifecycleInfo</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{733F6ADA-3824-5E05-8C44-24DBE694B2DA}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{DF86B043-E31A-4730-AE92-551A0E4D3B27}">EventClass_Robot</Name>
+			<DisplayName TxtId=""><![CDATA[Robot]]></DisplayName>
+			<EventId>
+				<Name Id="1">CommandRejected</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">ComponentFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">PositionMissing</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">ControllerFault</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">ReadyForCommands</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{6090A5F1-264A-55D7-A3F3-7EA301B15867}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{985C4A2E-3D40-44D6-85B0-9167CC787048}">EventClass_Comm</Name>
+			<DisplayName TxtId=""><![CDATA[Comm]]></DisplayName>
+			<EventId>
+				<Name Id="1">ConnectionLost</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">Timeout</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">RecoveryExhausted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">ConfigurationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">InterfaceFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">CommandFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="7">ConnectionRestored</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{025F7D8D-933D-5055-A7EC-CB30C9240ED9}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{B31453EC-60E3-4FA6-BA77-242381CABC76}">EventClass_Axis</Name>
+			<DisplayName TxtId=""><![CDATA[Axis]]></DisplayName>
+			<EventId>
+				<Name Id="1">CommandFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">DriveFault</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">Timeout</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">CommandUnsupported</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">MotionCompleted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">ReferenceCompleted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="7">FeedbackFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{4455FBF0-08C1-5AB9-8BA6-B33E299142E9}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{2D96A488-9F2B-44B8-8DE7-3B85E4872059}">EventClass_Safety</Name>
+			<DisplayName TxtId=""><![CDATA[Safety]]></DisplayName>
+			<EventId>
+				<Name Id="1">SafetyConditionViolated</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">ProtectiveStopActive</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{CFEF1494-7B1E-58EA-8C8B-C022457EB2DA}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{07281D70-7923-4165-B3B0-20674741D0D2}">EventClass_Camera</Name>
+			<DisplayName TxtId=""><![CDATA[Camera]]></DisplayName>
+			<EventId>
+				<Name Id="1">CalibrationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">ConfigurationLoadFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">AcquisitionFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">AcquisitionCompleted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">ConnectionRestored</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">TransportFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{EBE7A347-BF73-5A30-B875-4011D3D5141F}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{1FDFB04A-4158-4092-93CF-D0B91BCF558C}">EventClass_Tool</Name>
+			<DisplayName TxtId=""><![CDATA[Tool]]></DisplayName>
+			<EventId>
+				<Name Id="1">ConfigurationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">CommandRejected</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">CommandFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">CommandUnsupported</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">InterfaceFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">Activated</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{D857199D-7AB6-57E7-95E5-F385FDF49F7E}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{D380CA40-452D-45E5-A37B-9D7CB2E902FB}">EventClass_PointManager</Name>
+			<DisplayName TxtId=""><![CDATA[PointManager]]></DisplayName>
+			<EventId>
+				<Name Id="1">PointNotFound</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">SelectionInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">ConfigurationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">PointDataInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">CapacityExceeded</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">FileOperationFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="7">FileFormatInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{B84B769B-7D33-57BD-BCA3-9F2EBD0135BE}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{0308C511-C322-4C61-9D83-F2FBCE033F99}">EventClass_Recipe</Name>
+			<DisplayName TxtId=""><![CDATA[Recipe]]></DisplayName>
+			<EventId>
+				<Name Id="1">ConfigurationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">ValidationFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">DestinationNotReady</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">NoRecipeStaged</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">Applied</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{851576E2-E063-5983-8D7A-095B624BCA3C}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{FC94B489-1117-4482-9505-6A7DE076477F}">EventClass_Skill</Name>
+			<DisplayName TxtId=""><![CDATA[Skill]]></DisplayName>
+			<EventId>
+				<Name Id="1">ConfigurationInvalid</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">InvalidState</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">DependencyNotReady</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">OwnershipLost</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">CommandRejected</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="6">CommandFailed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="7">Timeout</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="8">StopNotConfirmed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{9B920C3B-8041-5395-9B9C-53D6FC9D6F5D}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{8E17AA75-1EF8-4E7B-9341-AAB5033BF98D}">EventClass_Scheduler</Name>
+			<DisplayName TxtId=""><![CDATA[Scheduler]]></DisplayName>
+			<EventId>
+				<Name Id="1">TaskGranted</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">TaskReleased</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{C7589F07-88E8-46D0-BC77-08E7447D98D2}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{CAD83328-1141-4AF6-98F2-BFFC7F28AE2D}">EventClass_Task</Name>
+			<DisplayName TxtId=""><![CDATA[Task]]></DisplayName>
+			<EventId>
+				<Name Id="1">Started</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">Completed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">Failed</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<Hides>
+				<Hide GUID="{1A592860-93B0-4F9D-972F-978CC4C03899}"/>
+			</Hides>
+		</DataType>
+		<DataType>
+			<Name GUID="{9F77D141-FE6F-4B06-94E3-712E843025AC}">EventClass_RuntimeLog</Name>
+			<DisplayName TxtId=""><![CDATA[RuntimeLog]]></DisplayName>
+			<EventId>
+				<Name Id="1">RuntimeTrace</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Verbose</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="2">RuntimeInfo</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Info</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="3">RuntimeWarning</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Warning</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="4">RuntimeError</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Error</Severity>
+			</EventId>
+			<EventId>
+				<Name Id="5">RuntimeCritical</Name>
+				<DisplayName TxtId=""><![CDATA[{0}]]></DisplayName>
+				<Severity>Critical</Severity>
+			</EventId>
+		</DataType>
+	</DataTypes>
+</TcModuleClass>

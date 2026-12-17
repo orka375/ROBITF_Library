@@ -562,15 +562,22 @@ END_FOR
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetHmiStatus" Id="{e4dde156-99c3-4aee-a210-95e5d9872f08}" FolderPath="03_Status">
-      <Declaration><![CDATA[METHOD PUBLIC GetHmiStatus : ST_HMI_MESSENGER_S
+      <Declaration><![CDATA[METHOD PUBLIC GetHmiStatus
+VAR_IN_OUT
+    snapshot : ST_HMI_MESSENGER_S; // Fill caller storage; never copy this array onto the task stack.
+END_VAR
 VAR
     i : UINT;
-    snapshot : ST_HMI_MESSENGER_S;
-    empty : ST_HMI_MESSENGER_S;
+    emptyEntry : ST_DiagnosticEntry;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[EnsureSession();
-snapshot := empty;
+// Reset every field on every call, including acknowledgement fields owned by callers.
+snapshot.nActiveErrors := 0;
+snapshot.nActiveWarnings := 0;
+snapshot.nUnacknowledged := 0;
+snapshot.nLastAckRequestId := 0;
+snapshot.bLastAckAccepted := FALSE;
 snapshot.nSessionHi := _sessionHi;
 snapshot.nSessionLo := _sessionLo;
 snapshot.nRevision := _revision;
@@ -581,8 +588,13 @@ snapshot.bLogPublicationFailed := bLogPublicationFailed;
 snapshot.bEventSourceInvalid := bEventSourceInvalid;
 snapshot.nLastLogFailure := hrLastLogPublicationFailure;
 snapshot.bErrorActive := HasActiveErrors();
+// Clear unused slots as well: a reused destination must not retain old diagnostics.
+FOR i := 1 TO 16 DO
+    IF i <= _count THEN snapshot.aDiagnostics[i] := _entries[i];
+    ELSE snapshot.aDiagnostics[i] := emptyEntry;
+    END_IF
+END_FOR
 FOR i := 1 TO _count DO
-    snapshot.aDiagnostics[i] := _entries[i];
     IF _entries[i].bValid THEN
         IF NOT _entries[i].bAcknowledged THEN snapshot.nUnacknowledged := snapshot.nUnacknowledged + 1; END_IF
         IF _entries[i].bActive THEN
@@ -594,7 +606,6 @@ FOR i := 1 TO _count DO
     END_IF
 END_FOR
 snapshot.bWarningActive := snapshot.nActiveWarnings > 0;
-GetHmiStatus := snapshot;
 ]]></ST></Implementation>
     </Method>
   </POU>

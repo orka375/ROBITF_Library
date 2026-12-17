@@ -4,7 +4,7 @@ ur5e:
   enabled: true
   robot_name: UR_SIM
   # Bind the RoboDK PC's interface used by MAIN.Configure_UR_SIM.
-  listen_host: 192.168.250.35
+  listen_host: 127.0.0.1
   dashboard_port: 29999
   script_port: 30002
   rtde_port: 30004
@@ -31,10 +31,10 @@ log_level: INFO
 
 # Optional Meca500 R3 simulator over ADS (separate unlinked MAIN.MECA_SIM).
 meca_ads:
-  enabled: true
-  ams_net_id: "192.168.250.100.1.1"
+  enabled: false
+  ams_net_id: "127.0.0.1.1.1"
   ads_port: 851
-  plc_ip: "192.168.250.100"
+  plc_ip: "127.0.0.1"
   plc_symbol_prefix: "MAIN.MECA_SIM.MECA_COMM"
   robot_name: "MECA_SIM"
   poll_seconds: 0.05

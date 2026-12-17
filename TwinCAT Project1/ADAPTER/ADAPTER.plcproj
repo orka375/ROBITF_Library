@@ -18,7 +18,7 @@
     <LibraryReferences>{cb8a9578-1c92-4038-b00c-943020b2d1d7}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>ADAPTER</Title>
-    <ProjectVersion>0.1.0.3</ProjectVersion>
+    <ProjectVersion>0.1.0.4</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <VirtualLibrary>true</VirtualLibrary>

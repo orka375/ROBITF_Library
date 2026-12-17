@@ -19,7 +19,7 @@
     <Company>Robitf</Company>
     <Released>false</Released>
     <Title>EXECUTION</Title>
-    <ProjectVersion>0.1.0.3</ProjectVersion>
+    <ProjectVersion>0.1.0.4</ProjectVersion>
   </PropertyGroup>
   <ItemGroup>
     <None Include="EXECUTION.tmc">

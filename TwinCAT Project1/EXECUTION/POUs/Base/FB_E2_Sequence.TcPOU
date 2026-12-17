@@ -828,13 +828,26 @@ END_IF
     <Method Name="HMI_UpdateStatus" Id="{2a971ac3-4cb8-442d-aaa6-e6e747afc375}" FolderPath="HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
 VAR
-    blank : ST_HMI_SEQUENCE_S;
+    emptySequence : ST_SequenceContext;
+    emptyFailure : ST_ExecutionFailure;
+    emptyChild : ST_HMI_SEQUENCE_CHILD_S;
     status : ST_ExecutionControlStatus;
     i : UINT;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
-HMI_SEQUENCE_S := blank;
+// Reset the existing output using one child-sized value, not a full array on the stack.
+HMI_SEQUENCE_S.bValid := FALSE;
+HMI_SEQUENCE_S.nExecutionId := 0;
+HMI_SEQUENCE_S.stSequence := emptySequence;
+HMI_SEQUENCE_S.stLastFailure := emptyFailure;
+HMI_SEQUENCE_S.bCheckpointValid := FALSE;
+HMI_SEQUENCE_S.bUntrackedChild := FALSE;
+HMI_SEQUENCE_S.nRegisteredChildren := 0;
+HMI_SEQUENCE_S.nActiveChildren := 0;
+FOR i := 1 TO 16 DO
+    HMI_SEQUENCE_S.aChildren[i] := emptyChild;
+END_FOR
 status := GetExecutionContext();
 // Do not publish the previous run's step registry as the new execution's context.
 IF NOT status.bValid OR (status.nExecutionId = 0)
