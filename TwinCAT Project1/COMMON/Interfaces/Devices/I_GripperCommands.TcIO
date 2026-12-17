@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_GripperCommands" Id="{4847029a-017e-491b-b1f6-a82ec68aaff9}">
+    <Declaration><![CDATA[INTERFACE I_GripperCommands EXTENDS I_ExecutionControl
+]]></Declaration>
+    <Method Name="GripCommand" Id="{afb06051-12ec-4a61-b2b9-339c113b534c}">
+      <Declaration><![CDATA[METHOD GripCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReleaseCommand" Id="{0a30fc8c-3620-46b0-92d8-1d0e48944432}">
+      <Declaration><![CDATA[METHOD ReleaseCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>
