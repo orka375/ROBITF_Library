@@ -11,7 +11,7 @@ TYPE E_FailureReaction :
     RESTART_STEP,
     RESTART_CHECKPOINT,
     RECOVER,
-    CONTINUE
+    CONTINUE_EXECUTION
 );
 END_TYPE
 ]]></Declaration>

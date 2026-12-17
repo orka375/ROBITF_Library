@@ -6,7 +6,7 @@
 {attribute 'to_string'}
 TYPE E_ContinuationMode :
 (
-    CONTINUE,
+    CONTINUE_EXECUTION,
     RESTART_STEP,
     RESTART_CHECKPOINT,
     RECOVERY_REQUIRED,
