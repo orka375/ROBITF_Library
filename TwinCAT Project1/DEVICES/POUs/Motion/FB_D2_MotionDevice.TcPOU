@@ -1267,9 +1267,13 @@ ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPoin
     </Method>
     <Method Name="HMI_BeginManualMotion" Id="{3f9b3856-194f-4743-b141-834e28000237}" FolderPath="HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_BeginManualMotion : BOOL
+VAR
+    cfg : ST_Settings_Base;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN RETURN; END_IF
-_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, nHmiCallerId);
+cfg := GetBaseSettings();
+_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, cfg.nHmiCallerId);
 HMI_BeginManualMotion := _hmiMotionToken <> 0;
 ]]></ST></Implementation>
     </Method>
