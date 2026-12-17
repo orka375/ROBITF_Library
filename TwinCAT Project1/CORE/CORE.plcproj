@@ -18,7 +18,7 @@
     <LibraryReferences>{ad5a52df-a45b-4799-a903-1427f4ae6a7f}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>CORE</Title>
-    <ProjectVersion>0.1.0.0</ProjectVersion>
+    <ProjectVersion>0.1.0.3</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <VirtualLibrary>true</VirtualLibrary>

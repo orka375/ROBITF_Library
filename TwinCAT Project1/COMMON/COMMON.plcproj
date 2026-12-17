@@ -18,7 +18,7 @@
     <LibraryReferences>{ee4ed334-efc9-41df-97c2-9a6ce02b594d}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>COMMON</Title>
-    <ProjectVersion>0.1.0.0</ProjectVersion>
+    <ProjectVersion>0.1.0.3</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <DocFormat>TcDocGen</DocFormat>
