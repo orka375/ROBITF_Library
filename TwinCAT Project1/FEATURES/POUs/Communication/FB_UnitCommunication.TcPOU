@@ -25,6 +25,15 @@ VAR_INPUT
     tStopTimeout       : TIME := T#10S;
     tStandstillConfirm : TIME := T#100MS;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_UNITCOMMUNICATION_S : ST_HMI_UNITCOMMUNICATION_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_UNITCOMMUNICATION_C : ST_HMI_UNITCOMMUNICATION_C;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST></Implementation>
@@ -35,6 +44,7 @@ END_VAR
     <Folder Name="05_Stop" Id="{7eec2abd-72f5-4f17-8925-00000000009b}" />
     <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000009c}" />
     <Folder Name="07_Hardware" Id="{7eec2abd-72f5-4f17-8925-00000000009d}" />
+    <Folder Name="HMI" Id="{6c636df1-12b0-416f-a22b-d015dda65082}" />
     <Method Name="BindMotionAuthority" Id="{b77b901e-415b-43ea-b5c0-000000000028}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindMotionAuthority : BOOL
 VAR_INPUT
@@ -471,6 +481,32 @@ END_VAR
 
 ELSE SupportsReaction := SUPER^.SupportsReaction(eReaction);
 END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{cbbfcd9d-716d-4ae6-9b23-58a999a0b777}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_UNITCOMMUNICATION_S.stUnitStatus := GetUnitStatus();
+HMI_UNITCOMMUNICATION_S.stMotionStatus := GetMotionStatus();
+HMI_UNITCOMMUNICATION_S.stMotionEvidence := GetMotionEvidence();
+HMI_UNITCOMMUNICATION_S.stStopStatus := GetStopStatus();
+HMI_UNITCOMMUNICATION_S.stLastResult := GetRequestResult(HMI_UNITCOMMUNICATION_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{b8c0ef78-5a10-424d-b6f2-4c9a0444a93a}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_UNITCOMMUNICATION_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_UNITCOMMUNICATION_C;
+HMI_UNITCOMMUNICATION_C.bStopMotion := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bStopMotion THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN HMI_UNITCOMMUNICATION_S.stLastReceipt := StopMotion(req); END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

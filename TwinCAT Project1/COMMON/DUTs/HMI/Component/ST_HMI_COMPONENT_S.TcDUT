@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_COMPONENT_S" Id="{0849a009-6b8c-4e1b-b36a-e6fa0244b4b8}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_COMPONENT_S :
+STRUCT
+    stStatus : ST_ComponentStatus;
+    stLastReceipt : ST_RequestReceipt;
+    stLastResult : ST_RequestResult;
+    bControlEnabled : BOOL;
+    bCanStart : BOOL;
+    bCanStop : BOOL;
+    bCanReset : BOOL;
+    bCanRecover : BOOL;
+    bError : BOOL;
+    bWarning : BOOL;
+    bLastAcknowledgeAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

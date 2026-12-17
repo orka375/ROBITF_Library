@@ -43,6 +43,15 @@ VAR_OUTPUT
     nFileError                                                        : UDINT;
     sLastOperation                                                    : STRING(120);
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_POINTMANAGER_S : ST_HMI_POINTMANAGER_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_POINTMANAGER_C : ST_HMI_POINTMANAGER_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
@@ -54,6 +63,7 @@ END_VAR
     <Folder Name="04_Persistence" Id="{7eec2abd-72f5-4f17-8925-0000000000af}" />
     <Folder Name="05_Serialization" Id="{7eec2abd-72f5-4f17-8925-0000000000b0}" />
     <Folder Name="06_Validation" Id="{7eec2abd-72f5-4f17-8925-0000000000b1}" />
+    <Folder Name="HMI" Id="{8338a51f-6b19-47e7-828b-f1606dd4f78b}" />
     <Method Name="BeginEdit" Id="{b77b901e-415b-43ea-b5c0-00000000007f}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC BeginEdit : BOOL
 VAR_INPUT
@@ -1087,6 +1097,8 @@ CASE _state OF
         END_IF
         RefreshSelection();
 END_CASE
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -1196,6 +1208,58 @@ END_VAR
                                                                                                   '$L') = 0);
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{d2466aa4-5c91-4356-a878-661bec0f96c1}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_POINTMANAGER_S.bDatabaseReady := bDatabaseReady;
+HMI_POINTMANAGER_S.bUnsavedChanges := bUnsavedChanges;
+HMI_POINTMANAGER_S.bEditActive := bEditActive;
+HMI_POINTMANAGER_S.bPersistenceBlocked := bPersistenceBlocked;
+HMI_POINTMANAGER_S.nSelectedPointId := nSelectedPointId;
+HMI_POINTMANAGER_S.stSelectedPoint := stSelectedPoint;
+HMI_POINTMANAGER_S.stEditedPoint := stEditedPoint;
+HMI_POINTMANAGER_S.aPointList := aPointList;
+HMI_POINTMANAGER_S.nPointCount := nPointCount;
+HMI_POINTMANAGER_S.bFileBusy := bFileBusy;
+HMI_POINTMANAGER_S.bFileDone := bFileDone;
+HMI_POINTMANAGER_S.bFileError := bFileError;
+HMI_POINTMANAGER_S.nFileError := nFileError;
+HMI_POINTMANAGER_S.sLastOperation := sLastOperation;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{8d953f7f-7522-4018-96a6-b47a1d58c279}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_POINTMANAGER_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_POINTMANAGER_C;
+HMI_POINTMANAGER_C.bSelect := FALSE;
+HMI_POINTMANAGER_C.bCreate := FALSE;
+HMI_POINTMANAGER_C.bEdit := FALSE;
+HMI_POINTMANAGER_C.bUpdateEdit := FALSE;
+HMI_POINTMANAGER_C.bCancelEdit := FALSE;
+HMI_POINTMANAGER_C.bSave := FALSE;
+HMI_POINTMANAGER_C.bDelete := FALSE;
+HMI_POINTMANAGER_C.bLoadFile := FALSE;
+HMI_POINTMANAGER_C.bSaveFile := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bCancelEdit THEN CancelEdit(); HMI_POINTMANAGER_S.bLastAccepted := TRUE;
+ELSIF c.bSelect THEN HMI_POINTMANAGER_S.bLastAccepted := SelectPoint(c.nSelectedPointId);
+ELSIF c.bCreate THEN HMI_POINTMANAGER_S.bLastAccepted := Create(c.sName, c.stPose, c.eFrame);
+ELSIF c.bEdit THEN HMI_POINTMANAGER_S.bLastAccepted := EditSelected();
+ELSIF c.bUpdateEdit THEN HMI_POINTMANAGER_S.bLastAccepted := UpdateEditedPoint(c.sName, c.stPose);
+ELSIF c.bSave THEN HMI_POINTMANAGER_S.bLastAccepted := SaveEditedPoint();
+ELSIF c.bDelete THEN HMI_POINTMANAGER_S.bLastAccepted := DeleteSelected();
+ELSIF c.bLoadFile THEN HMI_POINTMANAGER_S.bLastAccepted := LoadAllFromFile();
+ELSIF c.bSaveFile THEN HMI_POINTMANAGER_S.bLastAccepted := SaveAllToFile();
+ELSE RETURN; END_IF
+HMI_ReadControl := TRUE;
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

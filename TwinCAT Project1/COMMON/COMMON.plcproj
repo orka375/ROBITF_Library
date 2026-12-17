@@ -25,6 +25,117 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="DUTs\HMI\Component\ST_HMI_COMPONENT_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Component\ST_HMI_COMPONENT_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Camera\ST_HMI_CAMERA_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Camera\ST_HMI_CAMERA_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_AXIS_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_AXIS_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_MANIPULATOR_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_MANIPULATOR_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_MOTIONDEVICE_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Motion\ST_HMI_MOTIONDEVICE_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\ST_HMI_DEVICE_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Tool\ST_HMI_GRIPPER_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Tool\ST_HMI_GRIPPER_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Tool\ST_HMI_TOOL_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Devices\Tool\ST_HMI_TOOL_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Diagnostics\ST_HMI_MESSENGER_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_DEVICEOPERATION_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_DEVICEOPERATION_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_STANDARDOPERATION_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Operation\ST_HMI_STANDARDOPERATION_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Skill\ST_HMI_STANDARDSKILL_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\Skill\ST_HMI_STANDARDSKILL_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Communication\ST_HMI_COMMUNICATION_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Communication\ST_HMI_COMMUNICATION_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Communication\ST_HMI_UNITCOMMUNICATION_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Communication\ST_HMI_UNITCOMMUNICATION_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Jog\ST_HMI_JOG_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Jog\ST_HMI_JOG_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Motion\ST_HMI_MOTIONMANAGER_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Points\ST_HMI_PALLETMANAGER_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Points\ST_HMI_PALLETMANAGER_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Points\ST_HMI_POINTMANAGER_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Points\ST_HMI_POINTMANAGER_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\ST_HMI_FEATURE_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Features\Safety\ST_HMI_ROBOTSAFETY_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_MotionLimits.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -453,6 +564,22 @@
     <Folder Include="POUs\Units" />
     <Folder Include="POUs\Results" />
     <Folder Include="DUTs" />
+    <Folder Include="DUTs\HMI" />
+    <Folder Include="DUTs\HMI\Component" />
+    <Folder Include="DUTs\HMI\Devices" />
+    <Folder Include="DUTs\HMI\Devices\Camera" />
+    <Folder Include="DUTs\HMI\Devices\Motion" />
+    <Folder Include="DUTs\HMI\Devices\Tool" />
+    <Folder Include="DUTs\HMI\Diagnostics" />
+    <Folder Include="DUTs\HMI\Execution" />
+    <Folder Include="DUTs\HMI\Execution\Operation" />
+    <Folder Include="DUTs\HMI\Execution\Skill" />
+    <Folder Include="DUTs\HMI\Features" />
+    <Folder Include="DUTs\HMI\Features\Communication" />
+    <Folder Include="DUTs\HMI\Features\Jog" />
+    <Folder Include="DUTs\HMI\Features\Motion" />
+    <Folder Include="DUTs\HMI\Features\Points" />
+    <Folder Include="DUTs\HMI\Features\Safety" />
     <Folder Include="DUTs\Camera" />
     <Folder Include="DUTs\Commander" />
     <Folder Include="DUTs\Communication" />

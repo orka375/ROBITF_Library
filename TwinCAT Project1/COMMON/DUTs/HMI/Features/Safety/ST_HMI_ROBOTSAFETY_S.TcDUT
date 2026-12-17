@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_ROBOTSAFETY_S" Id="{58af5ce8-b853-41b1-b67b-0364e331e077}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_ROBOTSAFETY_S :
+STRUCT
+    bEStopActive : BOOL;
+    bSoftwareStopActive : BOOL;
+    bInputsValid : BOOL;
+    bOperationAllowed : BOOL;
+    nFirstFailedCondition : INT;
+    nFailedConditionCount : UINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_JOG_S" Id="{1fa74c93-f1e4-484c-89db-47d923b326c9}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_JOG_S :
+STRUCT
+    bOperational : BOOL;
+    bMoving : BOOL;
+    bMotionOwned : BOOL;
+    bActualValid : BOOL;
+    bSupportsCartesian : BOOL;
+    bSupportsJoint : BOOL;
+    bSupportsAlignTcpZ : BOOL;
+    stActualPose : ST_Pose;
+    stActualJoints : ST_Joint6;
+    stActiveFramePose : ST_Pose;
+    bActiveFrameValid : BOOL;
+    nActiveDirection : UINT;
+    sLastReject : STRING(80);
+    bHmiWatchdogValid : BOOL;
+    bLastAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

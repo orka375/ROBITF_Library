@@ -16,6 +16,15 @@ VAR
     _done    : BOOL;
     _elapse2 : TIME;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_DEVICEOPERATION_S : ST_HMI_DEVICEOPERATION_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_DEVICEOPERATION_C : ST_HMI_DEVICEOPERATION_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Standalone operations own one runtime and one correlated stBuiltStep.
@@ -25,6 +34,7 @@ END_VAR
     <Folder Name="02_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000002f}" />
     <Folder Name="03_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000030}" />
     <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000031}" />
+    <Folder Name="HMI" Id="{10bd863b-5aad-45e4-ada2-505f169c2dd3}" />
     <Method Name="BindRuntime" Id="{c8bc3c7b-095e-4b72-ae38-000000000041}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindRuntime : BOOL
 VAR_INPUT
@@ -331,6 +341,33 @@ END_IF
 Setup := SUPER^.Setup(stContext);
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{f90a75d2-d64e-485b-9df1-163c02eecd22}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_DEVICEOPERATION_S.stParam := Param;
+HMI_DEVICEOPERATION_S.bDone := _done;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{cb9a66d9-288f-4c9e-8d98-b2792b4ed0ea}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_DEVICEOPERATION_C;
+    req : ST_Request;
+    ex : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_DEVICEOPERATION_C;
+HMI_DEVICEOPERATION_C.bApplyParameters := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+ex := GetExecutionStatus();
+IF HMI_ControlPermitted() AND NOT HMI_ReadControl AND c.bApplyParameters THEN
+    HMI_DEVICEOPERATION_S.bLastAccepted := NOT ex.bActive AND (GetState() = E_ComponentState.READY);
+    IF HMI_DEVICEOPERATION_S.bLastAccepted THEN Param := c.Param; END_IF
+    HMI_ReadControl := TRUE;
+END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

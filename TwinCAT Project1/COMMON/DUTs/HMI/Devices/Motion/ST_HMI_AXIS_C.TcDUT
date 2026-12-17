@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_AXIS_C" Id="{73a1bf79-a302-4de3-ac7b-9dd2a770564c}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_AXIS_C :
+STRUCT
+    bMoveAbsolute : BOOL;
+    bMoveRelative : BOOL;
+    stSettings : ST_Command_Settings;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

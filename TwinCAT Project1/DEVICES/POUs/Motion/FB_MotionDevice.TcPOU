@@ -41,6 +41,18 @@ VAR
     _commFaultLatched   : BOOL;
     _frames             : FB_FrameManager;
 END_VAR
+
+VAR
+    _hmiMotionToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_MOTIONDEVICE_S : ST_HMI_MOTIONDEVICE_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_MOTIONDEVICE_C : ST_HMI_MOTIONDEVICE_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
@@ -55,6 +67,7 @@ END_VAR
     <Folder Name="07_CoordinateFrames" Id="{c6f02612-1412-4000-8000-0000000f1b37}" />
     <Folder Name="08_PointManagement" Id="{c6f02612-1412-4000-8000-0000000f1b38}" />
     <Folder Name="09_Status" Id="{c6f02612-1412-4000-8000-0000000f1b39}" />
+    <Folder Name="HMI" Id="{88e40d7f-8e55-4937-b45d-681b60bedcd9}" />
     <Method Name="AcquireMotion" Id="{f39b82d1-70a4-4a9e-8d63-000000000011}" FolderPath="03_MotionOwnership\">
       <Declaration><![CDATA[METHOD PUBLIC AcquireMotion : UDINT
 VAR_INPUT
@@ -594,6 +607,8 @@ IF _featureSetup THEN
     child.nHostId              := ident.nComponentId;
     JOG.ServiceCycle(child);
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -1108,5 +1123,63 @@ last                                     := MAX(_lastCommandId, native.nCommandI
 IF last < 65535 THEN NextDeviceCommandId := last + 1;
 END_IF
 ]]></ST></Implementation></Method>
+    <Method Name="HMI_UpdateStatus" Id="{13bf1b60-deb7-4244-ba83-1008b1f21d82}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_MOTIONDEVICE_S.stUnitStatus := GetUnitStatus();
+HMI_MOTIONDEVICE_S.stMotionStatus := GetMotionStatus();
+HMI_MOTIONDEVICE_S.stMotionEvidence := GetMotionEvidence();
+HMI_MOTIONDEVICE_S.stStopStatus := GetStopStatus();
+HMI_MOTIONDEVICE_S.stCommandResult := GetCommandResult(_lastCommandId);
+HMI_MOTIONDEVICE_S.bOperational := Operational();
+HMI_MOTIONDEVICE_S.bHmiMotionPending := _hmiMotionToken <> 0;
+HMI_MOTIONDEVICE_S.stLastResult := GetRequestResult(HMI_MOTIONDEVICE_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{eb173657-3569-4fd3-a740-fb4ec4334040}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_MOTIONDEVICE_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_MOTIONDEVICE_C;
+HMI_MOTIONDEVICE_C.bStopMotion := FALSE;
+HMI_MOTIONDEVICE_C.bHoming := FALSE;
+HMI_MOTIONDEVICE_C.bMoveHome := FALSE;
+HMI_MOTIONDEVICE_C.bMoveSafe := FALSE;
+HMI_MOTIONDEVICE_C.bMoveToPoint := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF _hmiMotionToken <> 0 THEN
+    IF NOT HasMotionLease(_hmiMotionToken) THEN _hmiMotionToken := 0;
+    ELSIF ReleaseMotion(_hmiMotionToken) = E_Result.SUCCESS THEN _hmiMotionToken := 0; END_IF
+END_IF
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bStopMotion THEN
+    HMI_ReadControl := TRUE;
+    IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN HMI_MOTIONDEVICE_S.stLastReceipt := StopMotion(req); END_IF
+    RETURN;
+END_IF
+IF NOT (c.bHoming OR c.bMoveHome OR c.bMoveSafe OR c.bMoveToPoint) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+HMI_MOTIONDEVICE_S.bLastAccepted := FALSE;
+IF NOT HMI_BeginManualMotion() THEN RETURN; END_IF
+c.stSettings.ID := NextDeviceCommandId();
+IF c.stSettings.ID = 0 THEN RETURN; END_IF
+IF c.bHoming THEN HMI_MOTIONDEVICE_S.bLastAccepted := Homing(c.stSettings.ID, _hmiMotionToken);
+ELSIF c.bMoveHome THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToHomePosition(c.stSettings, _hmiMotionToken);
+ELSIF c.bMoveSafe THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToSafePosition(c.stSettings, _hmiMotionToken);
+ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPointName, c.stSettings, _hmiMotionToken); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_BeginManualMotion" Id="{3f9b3856-194f-4743-b141-834e28000237}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_BeginManualMotion : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN RETURN; END_IF
+_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, nHmiCallerId);
+HMI_BeginManualMotion := _hmiMotionToken <> 0;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

@@ -92,6 +92,22 @@ VAR_OUTPUT
     nActiveDirection : UINT;
     sLastReject : STRING(80);
 END_VAR
+
+VAR
+    _hmiJogHeartbeat : UDINT;
+    _hmiJogAge : TIME := T#1S;
+    _hmiJogFresh : BOOL;
+    _hmiJogArmed : BOOL;
+    _hmiJogWasSelected : BOOL;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_JOG_S : ST_HMI_JOG_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_JOG_C : ST_HMI_JOG_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
@@ -103,6 +119,7 @@ END_VAR
     <Folder Name="04_JointJog" Id="{7eec2abd-72f5-4f17-8925-0000000000a1}" />
     <Folder Name="05_Motion" Id="{7eec2abd-72f5-4f17-8925-0000000000a2}" />
     <Folder Name="06_Frames" Id="{7eec2abd-72f5-4f17-8925-0000000000a3}" />
+    <Folder Name="HMI" Id="{311b6b06-800d-480f-9f99-aeb627309a0a}" />
     <Method Name="Bind" Id="{b77b901e-415b-43ea-b5c0-00000000008b}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
 VAR_INPUT
@@ -189,9 +206,19 @@ IF (identity.nComponentId = 0) OR (stContext.nHostId <> identity.nComponentId) O
 END_IF
 _lastCycle := stContext.nCycleId;
 SUPER^.Cyclic(stContext);
+IF HMI_ControlPermitted() AND (HMI_JOG_C.nHeartbeat <> _hmiJogHeartbeat) THEN
+    _hmiJogHeartbeat := HMI_JOG_C.nHeartbeat;
+    _hmiJogAge := T#0S;
+ELSIF _hmiJogAge < T#1S THEN
+    _hmiJogAge := _hmiJogAge + stContext.tCycleTime;
+END_IF
+_hmiJogFresh := HMI_ControlPermitted() AND (_hmiJogAge < T#500MS);
+IF NOT _hmiJogFresh THEN _hmiJogArmed := FALSE;
+ELSIF NOT HMI_JOG_C.bHeld THEN _hmiJogArmed := TRUE; END_IF
 IF _device = 0 THEN RETURN;
 END_IF
-stopNow             := bStop OR _stopMethod;
+stopNow             := bStop OR _stopMethod OR (_hmiJogWasSelected <> HMI_ControlPermitted());
+_hmiJogWasSelected := HMI_ControlPermitted();
 _stopMethod         := FALSE;
 bSupportsX          := bSupportsCartesian;
 bSupportsY          := bSupportsCartesian AND NOT bAxisMode;
@@ -202,6 +229,7 @@ bSupportsRz         := bSupportsY;
 bSupportsJoint      := bSupportsJointCommands AND NOT bAxisMode;
 bSupportsAlignTcpZ  := bSupportsAlignment AND NOT bAxisMode;
 bStepJog            := NOT bContinuousJog;
+IF HMI_ControlPermitted() THEN bStepJog := NOT HMI_JOG_C.bContinuousJog; END_IF
 bCustomFramePending := _customPending;
 enabled             := bEnable AND bPermission AND NOT bRecoveryInhibit AND NOT stopNow AND (GetState()
     = E_ComponentState.EXECUTING);
@@ -238,17 +266,45 @@ inputs[21]     := bJogJoint5Plus OR _methodRequests[21];
 inputs[22]     := bJogJoint5Minus OR _methodRequests[22];
 inputs[23]     := bJogJoint6Plus OR _methodRequests[23];
 inputs[24]     := bJogJoint6Minus OR _methodRequests[24];
+IF HMI_ControlPermitted() THEN
+    // When HMI is the selected source, do not combine stale application and HMI directions.
+    inputs[1] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogXPlus;
+    inputs[2] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogXMinus;
+    inputs[3] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogYPlus;
+    inputs[4] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogYMinus;
+    inputs[5] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogZPlus;
+    inputs[6] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogZMinus;
+    inputs[7] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRxPlus;
+    inputs[8] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRxMinus;
+    inputs[9] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRyPlus;
+    inputs[10] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRyMinus;
+    inputs[11] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRzPlus;
+    inputs[12] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRzMinus;
+    inputs[13] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint1Plus;
+    inputs[14] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint1Minus;
+    inputs[15] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint2Plus;
+    inputs[16] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint2Minus;
+    inputs[17] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint3Plus;
+    inputs[18] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint3Minus;
+    inputs[19] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint4Plus;
+    inputs[20] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint4Minus;
+    inputs[21] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint5Plus;
+    inputs[22] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint5Minus;
+    inputs[23] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint6Plus;
+    inputs[24] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint6Minus;
+END_IF
 FOR idx        := 1 TO 24 DO
     _methodRequests[idx]      := FALSE;
     IF inputs[idx] THEN count := count + 1;
         dir := idx;
     END_IF
 END_FOR
-IF bAlignTcpZ THEN count := count + 1;
+IF ((NOT HMI_ControlPermitted()) AND bAlignTcpZ) OR (_hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bAlignTcpZ) THEN count := count + 1;
     dir := 25;
 END_IF
 held := bHeld OR (count = 1);
-IF (count > 1) OR (bHeld AND (count > 0)) OR (bAxisMode AND (dir > 2)) OR ((dir >= 1) AND (dir <= 12)
+IF HMI_ControlPermitted() THEN held := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND (count = 1); END_IF
+IF (count > 1) OR (NOT HMI_ControlPermitted() AND bHeld AND (count > 0)) OR (bAxisMode AND (dir > 2)) OR ((dir >= 1) AND (dir <= 12)
     AND (NOT bSupportsCartesian OR NOT bSelectedFrameValid)) OR ((dir >= 13) AND (dir <= 24)
     AND NOT bSupportsJoint) OR ((dir = 25) AND NOT bSupportsAlignTcpZ) THEN
     held        := FALSE;
@@ -259,17 +315,17 @@ IF (_state <> 0) AND _directionMode AND ((count <> 1) OR (dir <> _activeDirectio
 END_IF
 IF stopNow THEN held := FALSE;
 END_IF
-IF (_state = 0) AND enabled AND (count = 1) AND NOT bHeld AND NOT _heldLast AND NOT _rearm THEN
+IF (_state = 0) AND enabled AND (count = 1) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT _heldLast AND NOT _rearm THEN
     prepared                        := PrepareDirection(dir, nNextCommandId);
     IF prepared THEN _directionMode := TRUE;
         _activeDirection  := dir;
-        _activeContinuous := bContinuousJog AND (dir <> 25);
+        _activeContinuous := (dir <> 25) AND ((NOT HMI_ControlPermitted() AND bContinuousJog) OR (HMI_ControlPermitted() AND HMI_JOG_C.bContinuousJog));
     ELSE enabled := FALSE;
         sLastReject := 'Jog step rejected';
     END_IF
 ELSIF (_state = 0) AND (count = 0) THEN _directionMode := FALSE;
 END_IF
-IF NOT held AND (count = 0) AND NOT bHeld AND NOT stopNow THEN _rearm := FALSE;
+IF NOT held AND (count = 0) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT stopNow THEN _rearm := FALSE;
 END_IF
 IF (_state = 1) AND (NOT enabled OR NOT held) THEN _state := 2;
     _elapsed2 := T#0S;
@@ -369,6 +425,8 @@ IF _state <> 0 THEN nActiveDirection := _activeDirection;
 END_IF
 bMotionOwned := _token <> 0;
 bPending     := _state <> 0;
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -820,5 +878,53 @@ cmd.stSettings.Acceleration     := fAngularAcceleration;
 _stepCommand                    := cmd;
 PrepareAlignment                := TRUE;
 ]]></ST></Implementation></Method>
+    <Method Name="HMI_UpdateStatus" Id="{f2df9a39-e1e4-401e-ad51-01a93c70148f}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_JOG_S.bOperational := bOperational;
+HMI_JOG_S.bMoving := bMoving;
+HMI_JOG_S.bMotionOwned := bMotionOwned;
+HMI_JOG_S.bActualValid := bActualValid;
+HMI_JOG_S.bSupportsCartesian := bSupportsCartesian;
+HMI_JOG_S.bSupportsJoint := bSupportsJoint;
+HMI_JOG_S.bSupportsAlignTcpZ := bSupportsAlignTcpZ;
+HMI_JOG_S.stActualPose := ActualPose;
+HMI_JOG_S.stActualJoints := ActualJoints;
+HMI_JOG_S.stActiveFramePose := ActiveFramePose;
+HMI_JOG_S.bActiveFrameValid := bActiveFrameValid;
+HMI_JOG_S.nActiveDirection := nActiveDirection;
+HMI_JOG_S.sLastReject := sLastReject;
+HMI_JOG_S.bHmiWatchdogValid := _hmiJogFresh;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{fe72dfbe-c867-4f5f-9203-b3938d2dc8d3}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_JOG_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_JOG_C;
+HMI_JOG_C.bStop := FALSE;
+HMI_JOG_C.bApplyParameters := FALSE;
+HMI_JOG_C.bSetCustomFrame := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bStop THEN HMI_JOG_S.bLastAccepted := StopJog(); HMI_ReadControl := TRUE; RETURN; END_IF
+IF c.bApplyParameters THEN
+    HMI_JOG_S.bLastAccepted := TRUE;
+    IF NOT SetLinearStep(c.fLinearStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetAngularStep(c.fAngularStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetJointStep(c.fJointStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetLinearVelocity(c.fLinearVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetAngularVelocity(c.fAngularVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetJointVelocity(c.fJointVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetFrame(c.eFrame) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    HMI_ReadControl := TRUE;
+ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame); HMI_ReadControl := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

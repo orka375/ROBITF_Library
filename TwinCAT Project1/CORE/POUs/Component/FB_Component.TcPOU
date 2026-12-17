@@ -22,6 +22,27 @@ VAR
     _elapsed              : TIME;
     _timedRequestId       : UDINT;
 END_VAR
+
+VAR_INPUT
+    bHmiControlEnabled : BOOL := FALSE;
+    nHmiCallerId : UDINT;
+END_VAR
+VAR
+    _hmiLastRequestId : UDINT;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_MESSENGER_S : ST_HMI_MESSENGER_S;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_COMPONENT_S : ST_HMI_COMPONENT_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_COMPONENT_C : ST_HMI_COMPONENT_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Call Cyclic explicitly from the single assigned cycle owner.
@@ -32,6 +53,7 @@ END_VAR
     <Folder Name="03_Control" Id="{7eec2abd-72f5-4f17-8925-000000000025}" />
     <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-000000000026}" />
     <Folder Name="05_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000027}" />
+    <Folder Name="HMI" Id="{2ff6a0de-c6d5-46ca-8704-c90ce1a0ce3c}" />
     <Method Name="Check" Id="{4e6478dd-bde0-4a16-9f8b-00000000001f}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Check : ST_CheckReport
 VAR_INPUT
@@ -146,6 +168,7 @@ END_VAR
         <ST><![CDATA[IF NOT _setupValid OR _inCycle OR (stContext.nCycleId = 0) OR (stContext.nCycleId = _lastCycleId)
     OR (stContext.nHostId <> _setup.stIdentity.nComponentId) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
 END_IF
+HMI_ReadControl();
 _inCycle     := TRUE;
 _lastCycleId := stContext.nCycleId;
 _cycle       := stContext;
@@ -245,6 +268,7 @@ stc.eState  := _fsm.GetState();
 IF _dispatcher.DispatchExecute(stc) <> E_Result.SUCCESS THEN ReportFault(105, 'State execution hook failed');
 END_IF
 _inCycle := FALSE;
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -681,6 +705,87 @@ END_VAR
       <Declaration><![CDATA[METHOD PROTECTED GetCycleTime : TIME
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCycleTime := _cycle.tCycleTime;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{84df6936-d2c9-444b-8541-21450d4370ee}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+VAR
+    i : UINT;
+    diag : ST_DiagnosticEntry;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[HMI_COMPONENT_S.stStatus := GetStatus();
+HMI_COMPONENT_S.bControlEnabled := HMI_ControlPermitted();
+HMI_COMPONENT_S.stLastResult := GetRequestResult(HMI_COMPONENT_S.stLastReceipt.nRequestId);
+HMI_COMPONENT_S.bCanStart := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.READY) AND _configValid AND NOT _fault;
+HMI_COMPONENT_S.bCanStop := HMI_COMPONENT_S.bControlEnabled AND (GetState() <> E_ComponentState.UNAVAILABLE) AND (GetState() <> E_ComponentState.STOPPED);
+HMI_COMPONENT_S.bCanReset := HMI_COMPONENT_S.bControlEnabled AND ((GetState() = E_ComponentState.FAULTED) OR (GetState() = E_ComponentState.STOPPED));
+HMI_COMPONENT_S.bCanRecover := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.RECOVERY_REQUIRED);
+HMI_COMPONENT_S.bError := _messenger.HasActiveErrors() OR (GetState() = E_ComponentState.FAULTED);
+HMI_COMPONENT_S.bWarning := FALSE;
+FOR i := 1 TO _messenger.Count() DO
+    diag := _messenger.Get(i);
+    IF diag.bActive AND (diag.eSeverity = E_Severity.Warning) THEN HMI_COMPONENT_S.bWarning := TRUE; END_IF
+END_FOR
+HMI_MESSENGER_S.bErrorActive := HMI_COMPONENT_S.bError;
+HMI_MESSENGER_S.bWarningActive := HMI_COMPONENT_S.bWarning;
+HMI_MESSENGER_S.nMessageCount := _messenger.Count();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{ae3252d8-eda4-4459-9bd0-79bc07106d32}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_COMPONENT_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_COMPONENT_C;
+HMI_COMPONENT_C.bStart := FALSE;
+HMI_COMPONENT_C.bStop := FALSE;
+HMI_COMPONENT_C.bReset := FALSE;
+HMI_COMPONENT_C.bRecover := FALSE;
+HMI_COMPONENT_C.bAcknowledge := FALSE;
+HMI_ReadControl := FALSE;
+IF NOT HMI_ControlPermitted() THEN RETURN; END_IF
+IF c.bAcknowledge THEN HMI_COMPONENT_S.bLastAcknowledgeAccepted := AcknowledgeDiagnostic(c.nDiagnosticIndex); END_IF
+IF NOT (c.bStart OR c.bStop OR c.bReset OR c.bRecover) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF
+IF c.bStop THEN HMI_COMPONENT_S.stLastReceipt := Stop(req);
+ELSIF c.bReset THEN HMI_COMPONENT_S.stLastReceipt := Reset(req);
+ELSIF c.bRecover THEN HMI_COMPONENT_S.stLastReceipt := Recover(req);
+ELSIF c.bStart THEN HMI_COMPONENT_S.stLastReceipt := Start(req);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ControlPermitted" Id="{7a750d16-53b8-4b9b-a8e0-a5a708c6f5f9}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ControlPermitted : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[HMI_ControlPermitted := bHmiControlEnabled AND (nHmiCallerId <> 0) AND _setupValid;
+IF IsExecutableLifecycle() AND (GetOwnerId() <> 0) AND (GetOwnerId() <> nHmiCallerId) THEN HMI_ControlPermitted := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_NewRequest" Id="{758f8e4b-4063-4146-a2f3-af3ada9a43a1}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_NewRequest : BOOL
+VAR_INPUT
+    nRequestId : UDINT;
+    nExecutionId : UDINT;
+END_VAR
+VAR_OUTPUT
+    req : ST_Request;
+END_VAR
+VAR
+    known : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (nRequestId = 0) OR (nRequestId <= _hmiLastRequestId) THEN RETURN; END_IF
+known := GetRequestResult(nRequestId);
+IF known.bValid THEN RETURN; END_IF
+_hmiLastRequestId := nRequestId;
+req.nRequestId := nRequestId;
+req.nCallerId := nHmiCallerId;
+req.nExecutionId := nExecutionId;
+HMI_NewRequest := TRUE;
 ]]></ST></Implementation>
     </Method>
   </POU>

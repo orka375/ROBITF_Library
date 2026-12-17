@@ -71,6 +71,15 @@ END_VAR
 VAR_INPUT
     bEnableAutomaticErrorRecovery : BOOL;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_COMMUNICATION_S : ST_HMI_COMMUNICATION_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_COMMUNICATION_C : ST_HMI_COMMUNICATION_C;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST></Implementation>
@@ -83,6 +92,7 @@ END_VAR
     <Folder Name="07_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000094}" />
     <Folder Name="08_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000095}" />
     <Folder Name="09_Continuation" Id="{7eec2abd-72f5-4f17-8925-000000000096}" />
+    <Folder Name="HMI" Id="{f8bdc5a2-2921-4006-85d7-8bb4abe94a67}" />
     <Method Name="CheckConnectionConfig" Id="{b77b901e-415b-43ea-b5c0-000000000002}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC CheckConnectionConfig : ST_CheckReport
 VAR_INPUT
@@ -357,6 +367,8 @@ ELSIF GetState() = E_ComponentState.FAULTED THEN
 ELSIF NOT _errorPending AND _commandActive THEN
     ProcessCommand(stContext.tCycleTime);
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST></Implementation>
     </Method>
     <Method Name="ProcessLink" Id="{b77b901e-415b-43ea-b5c0-000000000011}" FolderPath="02_Connection\">
@@ -1585,6 +1597,41 @@ _interrupted.nReplacementCommandId := replacement.stSettings.ID;
 _interrupted.bAuthorized           := FALSE;
 _continuationRequestId             := stRequest.nRequestId;
 ResendInterrupted.bAccepted        := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{9766b3af-6814-4b5d-b3cc-7942551f2b1b}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+
+HMI_COMMUNICATION_S.stCommunication := GetCommunicationStatus();
+HMI_COMMUNICATION_S.stController := GetControllerStatus();
+HMI_COMMUNICATION_S.stCommand := GetCommandStatus();
+HMI_COMMUNICATION_S.stCommandResult := GetCommandResult(_lastCommandId);
+HMI_COMMUNICATION_S.stLastResult := GetRequestResult(HMI_COMMUNICATION_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{c9a482d9-092f-471f-a9d1-2e8ed405f53e}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_COMMUNICATION_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_COMMUNICATION_C;
+HMI_COMMUNICATION_C.bConnect := FALSE;
+HMI_COMMUNICATION_C.bDisconnect := FALSE;
+HMI_COMMUNICATION_C.bReconnect := FALSE;
+HMI_COMMUNICATION_C.bResetCommunication := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF NOT (c.bConnect OR c.bDisconnect OR c.bReconnect OR c.bResetCommunication) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF NOT HMI_NewRequest(c.nRequestId, 0, req => req) THEN RETURN; END_IF
+IF c.bDisconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Disconnect(req);
+ELSIF c.bResetCommunication THEN HMI_COMMUNICATION_S.stLastReceipt := ResetCommunication(req);
+ELSIF c.bReconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Reconnect(req);
+ELSIF c.bConnect THEN HMI_COMMUNICATION_S.stLastReceipt := Connect(req); END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

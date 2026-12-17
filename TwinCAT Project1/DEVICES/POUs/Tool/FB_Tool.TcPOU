@@ -16,6 +16,15 @@ VAR
     _appliedTool     : ST_Settings_Tool;
     _toolConfigId    : UDINT;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_TOOL_S : ST_HMI_TOOL_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_TOOL_C : ST_HMI_TOOL_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
@@ -25,6 +34,7 @@ END_VAR
     <Folder Name="02_TCP" Id="{7eec2abd-72f5-4f17-8925-00000000008b}" />
     <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000008c}" />
     <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-00000000008d}" />
+    <Folder Name="HMI" Id="{4a0fae46-35b2-4c29-8001-5dde1a23c721}" />
     <Method Name="ConfigTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000098}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC ConfigTool : ST_RequestReceipt
 VAR_INPUT
@@ -155,6 +165,37 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED GetAppliedGripLevel : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetAppliedGripLevel := _appliedTool.bGripLevel;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{d8f8c7c4-eb0c-416c-9aa4-5896692b1b9f}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_TOOL_S.stTCPOffset := GetTCPOffset();
+HMI_TOOL_S.bTCPReady := TCPReady();
+HMI_TOOL_S.bFeedbackValid := bToolFeedbackValid;
+HMI_TOOL_S.stLastResult := GetRequestResult(HMI_TOOL_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{5213b122-e7c7-4f01-9479-20528d8c2b95}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_TOOL_C;
+    req : ST_Request;
+    oldSettings : ST_Settings_Tool;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_TOOL_C;
+HMI_TOOL_C.bConfigure := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bConfigure THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
+    oldSettings := SET_T;
+    SET_T := c.stSettings;
+    HMI_TOOL_S.stLastReceipt := ConfigTool(req);
+    IF NOT HMI_TOOL_S.stLastReceipt.bAccepted THEN SET_T := oldSettings; END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

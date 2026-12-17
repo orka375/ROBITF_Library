@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_STANDARDOPERATION_S" Id="{a2bfc631-5dc0-48a0-9840-075e7b05ba51}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_STANDARDOPERATION_S :
+STRUCT
+    stStep : ST_SkillStep;
+    bStaged : BOOL;
+    nStepId : UDINT;
+    bLastAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

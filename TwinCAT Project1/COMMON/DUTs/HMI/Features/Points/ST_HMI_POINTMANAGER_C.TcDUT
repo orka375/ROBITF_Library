@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_POINTMANAGER_C" Id="{f89ab667-c33c-4d4a-806b-81c1a6af82bc}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_POINTMANAGER_C :
+STRUCT
+    bSelect : BOOL;
+    bCreate : BOOL;
+    bEdit : BOOL;
+    bUpdateEdit : BOOL;
+    bCancelEdit : BOOL;
+    bSave : BOOL;
+    bDelete : BOOL;
+    bLoadFile : BOOL;
+    bSaveFile : BOOL;
+    nSelectedPointId : DINT;
+    sName : STRING(80);
+    stPose : ST_Pose;
+    eFrame : E_RefFrame;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

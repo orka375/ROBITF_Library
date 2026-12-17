@@ -24,6 +24,15 @@ VAR
     _elapsedGrip : TIME;
     _gripTimeout : TIME;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_GRIPPER_S : ST_HMI_GRIPPER_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_GRIPPER_C : ST_HMI_GRIPPER_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
@@ -33,6 +42,7 @@ END_VAR
     <Folder Name="02_Status" Id="{7eec2abd-72f5-4f17-8925-000000000087}" />
     <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000088}" />
     <Folder Name="04_SkillInterface" Id="{7eec2abd-72f5-4f17-8925-000000000089}" />
+    <Folder Name="HMI" Id="{82f583a0-a038-40dd-83c3-8921db83ca92}" />
     <Method Name="Grip" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a2}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Grip : ST_RequestReceipt
 VAR_INPUT
@@ -151,6 +161,8 @@ IF bBusy THEN
         END_IF
     END_IF
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -246,6 +258,33 @@ END_VAR
 END_IF
 _skillOwner         := 0;
 ReleaseSkillGripper := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{67b5ff46-6d09-4588-9e93-c800113e1c27}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_GRIPPER_S.stGripper := GetSkillGripperStatus();
+HMI_GRIPPER_S.bBusy := bBusy;
+HMI_GRIPPER_S.stLastResult := GetRequestResult(HMI_GRIPPER_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{1a8d8bb8-3bb2-4aca-893f-6567c3b34cb1}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_GRIPPER_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_GRIPPER_C;
+HMI_GRIPPER_C.bGrip := FALSE;
+HMI_GRIPPER_C.bRelease := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bGrip OR c.bRelease) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
+    IF c.bRelease THEN HMI_GRIPPER_S.stLastReceipt := Release(req); ELSE HMI_GRIPPER_S.stLastReceipt := Grip(req); END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

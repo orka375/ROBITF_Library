@@ -23,6 +23,15 @@ VAR
     _stopRequestId    : UDINT;
     _internalRequest  : UDINT := 16#90000000;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_CAMERA_S : ST_HMI_CAMERA_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_CAMERA_C : ST_HMI_CAMERA_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
@@ -33,6 +42,7 @@ END_VAR
     <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-00000000006c}" />
     <Folder Name="04_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000006d}" />
     <Folder Name="05_SkillInterface" Id="{7eec2abd-72f5-4f17-8925-00000000006e}" />
+    <Folder Name="HMI" Id="{7a719b37-e893-4dfa-b23c-71cdc3fa18fb}" />
     <Method Name="Setup" Id="{f39b82d1-70a4-4a9e-8d63-0000000000aa}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
 VAR_INPUT
@@ -259,6 +269,8 @@ IF (_stopRequestId <> 0) AND _bound AND (COMM = _boundComm) THEN
         _stopRequestId := 0;
     END_IF
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -357,6 +369,45 @@ cmd.stSettings                                        := stSettings;
 cmd.stSettings.ID                                     := last + 1;
 IF SubmitCamera(cmd, nOwnerId) THEN SubmitSkillCamera := cmd.stSettings.ID;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{140984b2-79c5-4697-a340-c1b9f22d2b5d}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_CAMERA_S.stResponse := GetCameraResponse(_lastId);
+HMI_CAMERA_S.stCommandResult := GetCommandResult(_lastId);
+HMI_CAMERA_S.bAvailable := CameraAvailable(nHmiCallerId);
+HMI_CAMERA_S.bPending := _pending OR _capturePending;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{80624796-3680-4c98-a02a-0e011749b908}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_CAMERA_C;
+    req : ST_Request;
+    native : ST_CommandStatus;
+    last : UINT;
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_CAMERA_C;
+HMI_CAMERA_C.bTakePicture := FALSE;
+HMI_CAMERA_C.bMeasure := FALSE;
+HMI_CAMERA_C.bSelectScene := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bTakePicture OR c.bMeasure OR c.bSelectScene) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+HMI_CAMERA_S.bLastAccepted := FALSE;
+IF c.bTakePicture THEN HMI_CAMERA_S.bLastAccepted := TakePicture(); RETURN; END_IF
+IF NOT _bound OR (COMM <> _boundComm) THEN RETURN; END_IF
+native := _boundComm.GetCommandStatus();
+last := MAX(_lastId, native.nCommandID);
+IF last = 65535 THEN RETURN; END_IF
+cmd.stSettings := c.stSettings;
+cmd.stSettings.ID := last + 1;
+IF c.bMeasure THEN HMI_CAMERA_S.bLastAccepted := Measure(cmd);
+ELSE HMI_CAMERA_S.bLastAccepted := SwitchScene(cmd); END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

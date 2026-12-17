@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_EXECUTABLE_C" Id="{6e06e7d6-87da-4329-9bf0-5997b9d4d461}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_EXECUTABLE_C :
+STRUCT
+    nRequestId : UDINT;
+    nExecutionId : UDINT;
+    bExecute : BOOL;
+    bPause : BOOL;
+    bResume : BOOL;
+    bCancel : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

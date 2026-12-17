@@ -19,6 +19,15 @@ VAR
     _tcpResult       : ST_CommandResult;
     _tcpLastCycle    : UDINT;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_MANIPULATOR_S : ST_HMI_MANIPULATOR_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_MANIPULATOR_C : ST_HMI_MANIPULATOR_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
@@ -29,6 +38,7 @@ END_VAR
     <Folder Name="03_ToolManagement" Id="{7eec2abd-72f5-4f17-8925-000000000082}" />
     <Folder Name="04_TCP" Id="{7eec2abd-72f5-4f17-8925-000000000083}" />
     <Folder Name="05_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000084}" />
+    <Folder Name="HMI" Id="{a21be9e1-8d37-41be-a926-78f51dcd0a38}" />
     <Method Name="MoveLinear" Id="{f39b82d1-70a4-4a9e-8d63-000000000023}" FolderPath="01_Motion\">
       <Declaration><![CDATA[METHOD PUBLIC MoveLinear : BOOL
 VAR_INPUT
@@ -339,6 +349,8 @@ IF _tcpSynchronized AND (_activeTool <> 0) THEN
         END_IF
     END_IF
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST></Implementation></Method>
     <Method Name="TCPIsSynchronized" Id="{e42dbeab-9125-4e98-b630-000000000005}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPIsSynchronized : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[TCPIsSynchronized := _tcpSynchronized AND NOT _tcpPending AND (TOOL = _activeTool);
@@ -346,5 +358,35 @@ END_IF
     <Method Name="TCPCommandPending" Id="{e42dbeab-9125-4e98-b630-000000000006}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPCommandPending : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[TCPCommandPending := _tcpPending;
 ]]></ST></Implementation></Method>
+    <Method Name="HMI_UpdateStatus" Id="{b95488ba-07cb-40d8-8b77-3de8c6713f94}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_MANIPULATOR_S.nActiveToolId := GetActiveToolId();
+HMI_MANIPULATOR_S.bPhysicalToolConfirmed := bPhysicalToolConfirmed;
+HMI_MANIPULATOR_S.bTCPSynchronized := TCPIsSynchronized();
+HMI_MANIPULATOR_S.bTCPCommandPending := TCPCommandPending();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{423bcd40-bd11-4d75-8be6-b5a8a38ae3e3}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_MANIPULATOR_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_MANIPULATOR_C;
+HMI_MANIPULATOR_C.bSelectTool := FALSE;
+HMI_MANIPULATOR_C.bSynchronizeTCP := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bSelectTool THEN HMI_MANIPULATOR_S.bLastAccepted := SelectTool();
+ELSIF c.bSynchronizeTCP THEN
+    HMI_MANIPULATOR_S.bLastAccepted := FALSE;
+    IF HMI_BeginManualMotion() THEN HMI_MANIPULATOR_S.bLastAccepted := SynchronizeTCP(NextDeviceCommandId(), _hmiMotionToken); END_IF
+ELSE RETURN; END_IF
+HMI_ReadControl := TRUE;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

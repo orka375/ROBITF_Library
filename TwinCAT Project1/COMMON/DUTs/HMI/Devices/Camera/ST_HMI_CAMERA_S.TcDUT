@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_CAMERA_S" Id="{57c57a3f-dc80-4ffa-bdb1-6078c2c0445d}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_CAMERA_S :
+STRUCT
+    stResponse : ST_CameraResponse;
+    stCommandResult : ST_CommandResult;
+    bAvailable : BOOL;
+    bPending : BOOL;
+    bLastAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

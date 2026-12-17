@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_JOG_C" Id="{f9a032ab-24a5-42c1-9c7b-daa5939b3474}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_JOG_C :
+STRUCT
+    nHeartbeat : UDINT;
+    bHeld : BOOL;
+    bStop : BOOL;
+    bContinuousJog : BOOL;
+    bApplyParameters : BOOL;
+    bSetCustomFrame : BOOL;
+    stCustomFrame : ST_Pose;
+    bJogXPlus : BOOL;
+    bJogXMinus : BOOL;
+    bJogYPlus : BOOL;
+    bJogYMinus : BOOL;
+    bJogZPlus : BOOL;
+    bJogZMinus : BOOL;
+    bJogRxPlus : BOOL;
+    bJogRxMinus : BOOL;
+    bJogRyPlus : BOOL;
+    bJogRyMinus : BOOL;
+    bJogRzPlus : BOOL;
+    bJogRzMinus : BOOL;
+    bJogJoint1Plus : BOOL;
+    bJogJoint1Minus : BOOL;
+    bJogJoint2Plus : BOOL;
+    bJogJoint2Minus : BOOL;
+    bJogJoint3Plus : BOOL;
+    bJogJoint3Minus : BOOL;
+    bJogJoint4Plus : BOOL;
+    bJogJoint4Minus : BOOL;
+    bJogJoint5Plus : BOOL;
+    bJogJoint5Minus : BOOL;
+    bJogJoint6Plus : BOOL;
+    bJogJoint6Minus : BOOL;
+    bAlignTcpZ : BOOL;
+    fLinearStep : LREAL;
+    fAngularStep : LREAL;
+    fJointStep : LREAL;
+    fLinearVelocity : LREAL;
+    fAngularVelocity : LREAL;
+    fJointVelocity : LREAL;
+    eFrame : E_RefFrame;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

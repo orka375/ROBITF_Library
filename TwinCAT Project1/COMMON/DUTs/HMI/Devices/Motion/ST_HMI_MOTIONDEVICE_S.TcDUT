@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_MOTIONDEVICE_S" Id="{bc33498e-ea14-40ca-9d38-e1bd04b77eee}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_MOTIONDEVICE_S :
+STRUCT
+    stUnitStatus : ST_UnitStatus;
+    stMotionStatus : ST_MotionStatus;
+    stMotionEvidence : ST_MotionEvidence;
+    stStopStatus : ST_StopStatus;
+    stCommandResult : ST_CommandResult;
+    bOperational : BOOL;
+    bHmiMotionPending : BOOL;
+    stLastReceipt : ST_RequestReceipt;
+    stLastResult : ST_RequestResult;
+    bLastAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

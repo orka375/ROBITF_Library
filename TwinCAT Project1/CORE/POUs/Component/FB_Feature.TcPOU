@@ -2,10 +2,17 @@
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_Feature" Id="{4e6478dd-bde0-4a16-9f8b-000000000030}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_Feature EXTENDS FB_Component IMPLEMENTS I_Feature
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_FEATURE_S : ST_HMI_FEATURE_S;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000028}" />
+    <Folder Name="HMI" Id="{4bb5c216-82a2-483b-a5b3-e54c2f380c2c}" />
     <Method Name="Update" Id="{4e6478dd-bde0-4a16-9f8b-000000000031}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
 VAR_INPUT
@@ -50,6 +57,15 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[On_StateExecute := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{97f1dfab-27c3-485f-be8f-9d5acd13d9b4}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_FEATURE_S.bAvailable := GetState() <> E_ComponentState.UNAVAILABLE;
+HMI_FEATURE_S.bReady := GetState() = E_ComponentState.READY;
+HMI_FEATURE_S.bActive := GetState() = E_ComponentState.EXECUTING;
 ]]></ST></Implementation>
     </Method>
   </POU>

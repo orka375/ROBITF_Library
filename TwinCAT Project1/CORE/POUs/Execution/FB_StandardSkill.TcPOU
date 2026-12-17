@@ -31,6 +31,15 @@ VAR
     _secondApproach   : ST_Target;
     _middle           : ST_Target;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_STANDARDSKILL_S : ST_HMI_STANDARDSKILL_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_STANDARDSKILL_C : ST_HMI_STANDARDSKILL_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Concrete skills only implement their application sequence.
@@ -45,6 +54,7 @@ END_VAR
     <Folder Name="07_Search" Id="{7eec2abd-72f5-4f17-8925-00000000005e}" />
     <Folder Name="08_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000005f}" />
     <Folder Name="09_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000060}" />
+    <Folder Name="HMI" Id="{d7578992-2f83-4169-a456-27b4cf1f0ad6}" />
     <Method Name="Approach" Id="{d945c19c-c4df-4b31-93d2-000000000071}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED Approach : ST_Target
 ]]></Declaration>
@@ -388,6 +398,8 @@ IF (e = E_ComponentState.READY) AND NOT _childEnabled AND (_startId = 0) AND (_n
     IF receipt.bAccepted THEN _startId := req.nRequestId;
     END_IF
 END_IF
+
+HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
     </Method>
@@ -967,6 +979,34 @@ skillstep.tTimeout := _runParam.tStepTimeout;
 RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{2963cf5f-6aa6-4494-8144-3fe19dc0377f}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_STANDARDSKILL_S.stActiveParam := _runParam;
+HMI_STANDARDSKILL_S.stOperation := GetOperationStatus();
+HMI_STANDARDSKILL_S.bTargetsValid := _targetsValid;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{9db7b3ad-a85b-44df-ab03-f756756ed280}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_STANDARDSKILL_C;
+    req : ST_Request;
+    ex : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_STANDARDSKILL_C;
+HMI_STANDARDSKILL_C.bApplyParameters := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+ex := GetExecutionStatus();
+IF HMI_ControlPermitted() AND NOT HMI_ReadControl AND c.bApplyParameters THEN
+    HMI_STANDARDSKILL_S.bLastAccepted := NOT ex.bActive AND (GetState() = E_ComponentState.READY);
+    IF HMI_STANDARDSKILL_S.bLastAccepted THEN Param := c.Param; END_IF
+    HMI_ReadControl := TRUE;
+END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>

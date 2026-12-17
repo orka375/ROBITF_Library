@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_GRIPPER_C" Id="{cd005ea4-9203-4c58-9591-2d5f9fe93afc}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_GRIPPER_C :
+STRUCT
+    nRequestId : UDINT;
+    bGrip : BOOL;
+    bRelease : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_PALLETMANAGER_S" Id="{ee324575-ec53-4fd4-b740-301e903ff903}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_PALLETMANAGER_S :
+STRUCT
+    stParam : ST_PalletParameters;
+    nCapacity : UDINT;
+    nCount : UDINT;
+    bReserved : BOOL;
+    bFull : BOOL;
+    bLastAccepted : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

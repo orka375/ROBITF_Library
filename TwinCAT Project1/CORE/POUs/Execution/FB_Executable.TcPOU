@@ -30,6 +30,15 @@ VAR
     _childRequestIds     : ARRAY[1..8] OF UDINT;
     _nextChildRequest    : UDINT                := 16#80000000;
 END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_EXECUTABLE_S : ST_HMI_EXECUTABLE_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_EXECUTABLE_C : ST_HMI_EXECUTABLE_C;
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[// Sole cycle owner calls inherited Cyclic; no independent lifecycle FSM.
@@ -42,6 +51,7 @@ END_VAR
     <Folder Name="05_Status" Id="{7eec2abd-72f5-4f17-8925-000000000038}" />
     <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000039}" />
     <Folder Name="07_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-00000000003a}" />
+    <Folder Name="HMI" Id="{e3b2da4d-e750-4c7a-9358-c19c26addab4}" />
     <Method Name="AdvanceSequence" Id="{a80930d2-798c-4d37-8d21-000000000022}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED AdvanceSequence : BOOL
 VAR_INPUT
@@ -865,6 +875,44 @@ _childRequestIds[_childCount]   := 0;
 TrackChild                      := TRUE;
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{99d8d414-4af6-4b4c-b410-a890d42b8074}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+
+HMI_EXECUTABLE_S.stExecution := GetExecutionStatus();
+HMI_EXECUTABLE_S.stLastResult := GetRequestResult(HMI_EXECUTABLE_S.stLastReceipt.nRequestId);
+HMI_EXECUTABLE_S.bCanExecute := HMI_ControlPermitted() AND _enabled AND IsExecutionConfigured() AND NOT _active AND (GetState() = E_ComponentState.READY) AND ((GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId));
+HMI_EXECUTABLE_S.bCanPause := HMI_ControlPermitted() AND _active AND (GetState() = E_ComponentState.EXECUTING);
+HMI_EXECUTABLE_S.bCanResume := HMI_ControlPermitted() AND HMI_EXECUTABLE_S.stExecution.bResumePermitted AND ((GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId));
+HMI_EXECUTABLE_S.bCanCancel := HMI_ControlPermitted() AND _active;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{953ee5f9-f4d3-4496-a0a1-ba902351986b}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_EXECUTABLE_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_EXECUTABLE_C;
+HMI_EXECUTABLE_C.bExecute := FALSE;
+HMI_EXECUTABLE_C.bPause := FALSE;
+HMI_EXECUTABLE_C.bResume := FALSE;
+HMI_EXECUTABLE_C.bCancel := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF NOT (c.bExecute OR c.bPause OR c.bResume OR c.bCancel) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF
+IF c.bCancel THEN HMI_EXECUTABLE_S.stLastReceipt := Stop(req);
+ELSIF c.bPause THEN HMI_EXECUTABLE_S.stLastReceipt := Pause(req);
+ELSIF (GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId) THEN
+    IF c.bResume THEN HMI_EXECUTABLE_S.stLastReceipt := Resume(req);
+    ELSIF c.bExecute THEN HMI_EXECUTABLE_S.stLastReceipt := Execute(req); END_IF
+END_IF
+]]></ST></Implementation>
     </Method>
   </POU>
 </TcPlcObject>
