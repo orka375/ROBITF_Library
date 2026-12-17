@@ -6,6 +6,7 @@ STRUCT
     sHomePoint : STRING(80) := 'HOME';
     sSafePoint : STRING(80) := 'SAFE';
     bEnableJog : BOOL;
+    COMMAND : ST_Settings_Execution;
     MOTION : ST_Settings_Motion;
     PM : ST_Settings_PointManager;
     JOG : ST_Settings_Jog;

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ExecutionResult" Id="{4aa00261-7245-42e7-9c83-00000000000c}">
+    <Declaration><![CDATA[TYPE ST_ExecutionResult :
+STRUCT
+    bValid : BOOL;
+    nExecutionId : ULINT;
+    eFinalState : E_ExecutionState;
+    tElapsed : TIME;
+    tExecuting : TIME;
+    tPaused : TIME;
+    stError : ST_ExecutionError;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

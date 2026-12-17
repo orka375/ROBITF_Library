@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ResourceReservation" Id="{4aa00261-7245-42e7-9c83-000000000012}">
+    <Declaration><![CDATA[TYPE ST_ResourceReservation :
+STRUCT
+    nReservationId : ULINT;
+    nResourceId : UDINT;
+    nContextId : ULINT;
+    nOwnerId : UDINT;
+    nOwnerExecutionId : ULINT;
+    eState : E_ResourceState;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

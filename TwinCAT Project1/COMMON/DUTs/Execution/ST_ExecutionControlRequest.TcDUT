@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ExecutionControlRequest" Id="{4aa00261-7245-42e7-9c83-00000000000a}">
+    <Declaration><![CDATA[TYPE ST_ExecutionControlRequest :
+STRUCT
+    nRequestId : ULINT;
+    nCallerId : UDINT;
+    nExecutionId : ULINT;
+    eControl : E_ExecutionControl;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

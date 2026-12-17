@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_Execution" Id="{4aa00261-7245-42e7-9c83-00000000000e}">
+    <Declaration><![CDATA[TYPE ST_Settings_Execution :
+STRUCT
+    tAcceptanceTimeout : TIME := T#30S;
+    tExecutionTimeout : TIME := T#0S;
+    tPauseTimeout : TIME := T#30S;
+    tResumeTimeout : TIME := T#30S;
+    tAbortTimeout : TIME := T#30S;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

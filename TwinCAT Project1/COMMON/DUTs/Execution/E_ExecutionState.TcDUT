@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ExecutionState" Id="{4aa00261-7245-42e7-9c83-000000000001}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_ExecutionState :
+(
+    IDLE := 0,
+    ACCEPTED := 10,
+    EXECUTING := 20,
+    PAUSING := 30,
+    PAUSED := 40,
+    RESUMING := 50,
+    ABORTING := 60,
+    FAILING := 70,
+    RECOVERING := 80,
+    COMPLETED := 100,
+    ABORTED := 110,
+    FAILED := 120,
+    REJECTED := 130
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

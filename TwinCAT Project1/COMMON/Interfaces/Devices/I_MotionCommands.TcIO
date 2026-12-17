@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_MotionCommands" Id="{4aa00261-7245-42e7-9c83-000000000023}">
+    <Declaration><![CDATA[INTERFACE I_MotionCommands EXTENDS I_ExecutionControl
+]]></Declaration>
+    <Method Name="SubmitExecutionCommand" Id="{4aa00261-7245-42e7-9c83-00000000001f}">
+      <Declaration><![CDATA[METHOD SubmitExecutionCommand : ST_ExecutionReceipt
+VAR_INPUT
+    eCommand : E_Commands;
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="MoveL" Id="{4aa00261-7245-42e7-9c83-000000000020}">
+      <Declaration><![CDATA[METHOD MoveL : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="MoveJ" Id="{4aa00261-7245-42e7-9c83-000000000021}">
+      <Declaration><![CDATA[METHOD MoveJ : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="AuthorizeCommandResume" Id="{4aa00261-7245-42e7-9c83-000000000022}">
+      <Declaration><![CDATA[METHOD AuthorizeCommandResume : BOOL
+VAR_INPUT
+    nExecutionId : ULINT;
+    nCallerId : UDINT;
+    nNativeCommandId : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

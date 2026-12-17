@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_CommandParam" Id="{4aa00261-7245-42e7-9c83-00000000000f}">
+    <Declaration><![CDATA[TYPE ST_CommandParam :
+STRUCT
+    sName : STRING;
+    fVelocity : LREAL;
+    fAcceleration : LREAL;
+    fDeceleration : LREAL;
+    fJerk : LREAL;
+    stTarget : ST_Target;
+    stJoints : ST_Joint6;
+    stPose : ST_Pose;
+    nPin : UINT;
+    nId : UINT;
+    bValue : BOOL;
+    fValue : LREAL;
+    nValue : DINT;
+    bUseJoints : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
