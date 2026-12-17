@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CellState" Id="{3f14934d-07a2-4ae0-be0b-699858523180}"><Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_CellState :
+(
+    Initializing := 0,
+    NotReady := 1,
+    Ready := 2,
+    Running := 3,
+    Stopping := 4,
+    Stopped := 5,
+    Error := 6
+);
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

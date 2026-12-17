@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <GVL Name="GVL_CELL" Id="{29a9f539-23e6-4e87-9968-3895eb708eee}"><Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL CONSTANT
+    cMaxDevices : UINT := 32;
+    cMaxProcesses : UINT := 16;
+    // Reserve this range for cell-generated requests in the application.
+    cRequestIdBase : UDINT := 16#C0000000;
+END_VAR
+]]></Declaration></GVL>
+</TcPlcObject>

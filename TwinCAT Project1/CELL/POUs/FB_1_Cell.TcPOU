@@ -1,0 +1,779 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_1_Cell" Id="{921a6b59-05d9-4c14-9460-12ebee67844a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_1_Cell EXTENDS FB_0_Component
+VAR_INPUT
+    SET_CELL : POINTER TO ST_Settings_Cell;
+    // Map current aggregate motion evidence in the application. Not safety-rated.
+    bMotionFeedbackValid : BOOL;
+    bMotionActive : BOOL;
+END_VAR
+VAR_OUTPUT
+    eModeActive : E_CellMode;
+    lrSpeedOverride : LREAL;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_CELL_S : ST_HMI_CELL_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_CELL_C : ST_HMI_CELL_C;
+END_VAR
+VAR
+    _devices : ARRAY[1..GVL_CELL.cMaxDevices] OF ST_CellDeviceRegistration;
+    _processes : ARRAY[1..GVL_CELL.cMaxProcesses] OF ST_CellProcessRegistration;
+    _deviceCount : UINT;
+    _processCount : UINT;
+    _selected : UINT;
+    _activeProcess : UINT;
+    _executionId : ULINT;
+    _lastCellCycle : UDINT;
+    _nextRequest : UDINT := GVL_CELL.cRequestIdBase;
+    _sealed : BOOL;
+    _requestedMode : E_CellMode;
+    _modePending : BOOL;
+    _startPhase : UINT;
+    _enableRequest : UDINT;
+    _stopping : BOOL;
+    _stopLatched : BOOL;
+    _stopRejected : BOOL;
+    _resetting : BOOL;
+    _resetSent : BOOL;
+    _resetRejected : BOOL;
+    _pause : BOOL;
+    _resume : BOOL;
+    _anyActive : BOOL;
+    _requiredReady : BOOL;
+    _requiredError : BOOL;
+    _processError : BOOL;
+    _processFailed : BOOL;
+    _unexpectedActive : BOOL;
+    _previousRequiredError : BOOL;
+    _previousProcessError : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Call Cyclic explicitly from the application cycle owner.
+]]></ST></Implementation>
+    <Folder Name="01_Configuration" Id="{99f58a6a-e701-441d-a333-e1de1a60cc9e}" />
+    <Folder Name="02_Registration" Id="{2a188847-a223-496e-9992-250981788b29}" />
+    <Folder Name="03_Control" Id="{80ae17e5-c73e-4ca6-9c3d-22c0ffe25d94}" />
+    <Folder Name="04_Execution" Id="{5eef2be7-2556-41d7-bf59-729cfd71d871}" />
+    <Folder Name="05_Status" Id="{a72b8b84-1874-439b-bdc7-3fb5d392910e}" />
+    <Folder Name="06_HMI" Id="{fa76faf1-7f8a-4bf2-b94e-146a2ce0f687}" />
+    <Folder Name="07_Lifecycle" Id="{811e8eed-e555-4ead-a386-b238d9c11094}" />
+    <Method Name="BindSettings" Id="{e418d850-3c92-4bd0-b769-86647a10a1a2}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_CELL <> 0 THEN SET_B := ADR(SET_CELL^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RegisterDevice" Id="{83b4201b-6228-4286-86b8-db3037982fb8}" FolderPath="02_Registration\">
+      <Declaration><![CDATA[METHOD PUBLIC RegisterDevice : BOOL
+VAR_INPUT
+    ipDevice : I_Component;
+    bRequired : BOOL := TRUE;
+    bGlobalStop : BOOL := TRUE;
+END_VAR
+VAR
+    i : UINT;
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[RegisterDevice := FALSE;
+IF _sealed OR (ipDevice = 0) OR (_deviceCount >= GVL_CELL.cMaxDevices) THEN RETURN; END_IF
+id := ipDevice.GetIdentity();
+IF id.nComponentId = 0 THEN RETURN; END_IF
+FOR i := 1 TO _deviceCount DO
+    IF (_devices[i].ipDevice = ipDevice) OR (_devices[i].nComponentId = id.nComponentId) THEN RETURN; END_IF
+END_FOR
+FOR i := 1 TO _processCount DO
+    IF _processes[i].nComponentId = id.nComponentId THEN RETURN; END_IF
+END_FOR
+_deviceCount := _deviceCount + 1;
+_devices[_deviceCount].ipDevice := ipDevice;
+_devices[_deviceCount].nComponentId := id.nComponentId;
+_devices[_deviceCount].bRequired := bRequired;
+_devices[_deviceCount].bGlobalStop := bGlobalStop;
+RegisterDevice := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RegisterProcess" Id="{f0a18119-ad85-4632-80fe-a56ed27a22f2}" FolderPath="02_Registration\">
+      <Declaration><![CDATA[METHOD PUBLIC RegisterProcess : BOOL
+VAR_INPUT
+    pProcess : POINTER TO FB_E3_Process;
+END_VAR
+VAR
+    i : UINT;
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[RegisterProcess := FALSE;
+IF _sealed OR (pProcess = 0) OR (_processCount >= GVL_CELL.cMaxProcesses) THEN RETURN; END_IF
+id := pProcess^.GetIdentity();
+IF id.nComponentId = 0 THEN RETURN; END_IF
+FOR i := 1 TO _processCount DO
+    IF (_processes[i].pProcess = pProcess) OR (_processes[i].nComponentId = id.nComponentId) THEN RETURN; END_IF
+END_FOR
+FOR i := 1 TO _deviceCount DO
+    IF _devices[i].nComponentId = id.nComponentId THEN RETURN; END_IF
+END_FOR
+_processCount := _processCount + 1;
+_processes[_processCount].pProcess := pProcess;
+_processes[_processCount].nComponentId := id.nComponentId;
+RegisterProcess := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SelectProcess" Id="{bdfb48fa-29f2-45cd-a7c6-876995ac11d1}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC SelectProcess : BOOL
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SelectProcess := FALSE;
+PollComponents();
+IF NOT _sealed OR (nIndex > _processCount) OR _anyActive OR (_startPhase <> 0) OR _stopping OR _resetting OR _modePending THEN RETURN; END_IF
+_selected := nIndex; // 0 clears the selection.
+SelectProcess := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetMode" Id="{0ba99ba1-bd93-4a7d-91c4-e9cdb241d0bc}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC SetMode : BOOL
+VAR_INPUT
+    eMode : E_CellMode;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SetMode := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) OR _modePending OR _resetting THEN RETURN; END_IF
+IF (eMode <> E_CellMode.None) AND (eMode <> E_CellMode.Manual) AND (eMode <> E_CellMode.Automatic) THEN RETURN; END_IF
+IF eMode = eModeActive THEN SetMode := TRUE; RETURN; END_IF
+PollComponents();
+IF _anyActive OR (_startPhase <> 0) OR _stopping OR NOT bMotionFeedbackValid OR bMotionActive THEN
+    _requestedMode := eMode;
+    _modePending := TRUE;
+    RequestStop();
+ELSE eModeActive := eMode;
+END_IF
+SetMode := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetSpeedOverride" Id="{5183e562-c69f-4e32-ad94-d4b7372c03ad}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC SetSpeedOverride : BOOL
+VAR_INPUT
+    lrValue : LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SetSpeedOverride := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
+IF NOT ((lrValue >= 0.0) AND (lrValue <= 100.0)) THEN RETURN; END_IF
+lrSpeedOverride := lrValue;
+SetSpeedOverride := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetEffectiveSpeedOverride" Id="{bacaf0a9-faaa-4e60-a08a-d96f0fd891ea}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC GetEffectiveSpeedOverride : LREAL
+VAR_INPUT
+    lrDeviceOverride : LREAL;
+    lrExecutionOverride : LREAL := 100.0;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetEffectiveSpeedOverride := 0.0;
+IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
+IF NOT ((lrDeviceOverride >= 0.0) AND (lrDeviceOverride <= 100.0) AND
+        (lrExecutionOverride >= 0.0) AND (lrExecutionOverride <= 100.0)) THEN RETURN; END_IF
+GetEffectiveSpeedOverride := MIN(lrSpeedOverride, MIN(lrDeviceOverride, lrExecutionOverride));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanStart" Id="{e4c5820c-8d7a-47c8-a6ce-3bdce782ae70}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PRIVATE CanStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanStart := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
+IF NOT SET_CELL^.bEnabled OR (GetState() <> E_ComponentState.READY) OR
+    (eModeActive <> E_CellMode.Automatic) OR (_selected = 0) OR _anyActive OR (_startPhase <> 0)
+    OR _stopping OR _stopLatched OR _resetting OR _modePending OR _requiredError OR _processError
+    OR NOT _requiredReady OR NOT bMotionFeedbackValid OR bMotionActive THEN RETURN; END_IF
+CanStart := HMI_CELL_S.aProcesses[_selected].bReady AND
+    ((_processes[_selected].pProcess^.GetState() = E_ComponentState.READY) OR
+     (_processes[_selected].pProcess^.GetState() = E_ComponentState.EXECUTING));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestStart" Id="{b2266279-4fd8-4397-aa83-f8beddc82354}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[PollComponents();
+RequestStart := CanStart();
+IF RequestStart THEN _startPhase := 1;
+ELSE MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'CELL', sMessage := 'Process start rejected'); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestStop" Id="{9f1c7c61-17b8-4a1b-9cee-5aa065a0b478}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestStop : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequestStop := TRUE;
+_startPhase := 0;
+_pause := FALSE;
+_resume := FALSE;
+_resetting := FALSE;
+IF NOT _stopping OR _stopRejected THEN
+    MESSENGER.Info(sSource := MESSENGER.sDefaultSource, Category := 'CELL', sMessage := 'Global stop requested');
+    FOR i := 1 TO _deviceCount DO _devices[i].nStopRequestId := 0; END_FOR
+    FOR i := 1 TO _processCount DO _processes[i].nStopRequestId := 0; END_FOR
+    _stopRejected := FALSE;
+END_IF
+_stopping := TRUE;
+_stopLatched := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestPause" Id="{5bb8d111-14d2-4abe-9790-eab8cfad837b}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestPause : BOOL
+VAR
+    ex : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequestPause := FALSE;
+IF (_activeProcess = 0) OR _stopping OR _stopLatched THEN RETURN; END_IF
+ex := ReadProcessExecution(_activeProcess);
+IF NOT ExecutionIsActive(ex) OR NOT ex.bCanPause THEN RETURN; END_IF
+_pause := TRUE; _resume := FALSE;
+RequestPause := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestContinue" Id="{0dbfc67a-c18f-4ebc-9c0a-d0b605869e31}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestContinue : BOOL
+VAR
+    ex : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequestContinue := FALSE;
+IF (_activeProcess = 0) OR _stopping OR _stopLatched OR _modePending THEN RETURN; END_IF
+PollComponents();
+IF (_activeProcess = 0) OR NOT _requiredReady OR _requiredError OR NOT bMotionFeedbackValid OR (eModeActive <> E_CellMode.Automatic) THEN RETURN; END_IF
+ex := ReadProcessExecution(_activeProcess);
+IF NOT ExecutionIsActive(ex) OR NOT ex.bCanResume THEN RETURN; END_IF
+_resume := TRUE;
+RequestContinue := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestReset" Id="{4617cff9-8fd7-40ca-9588-9c757fbd2c2c}" FolderPath="03_Control\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestReset : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[PollComponents();
+RequestReset := NOT _stopping AND NOT _resetting AND NOT _modePending AND NOT _anyActive AND
+                (_startPhase = 0) AND bMotionFeedbackValid AND NOT bMotionActive;
+IF RequestReset THEN _resetting := TRUE; _resetSent := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewRequest" Id="{c790add6-010e-4725-9ace-2ff0860da459}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE NewRequest : ST_Request
+VAR_INPUT
+    nExecutionId : UDINT := 0;
+END_VAR
+VAR
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[id := GetIdentity();
+IF (id.nComponentId = 0) OR (_nextRequest = 16#FFFFFFFF) THEN RETURN; END_IF
+_nextRequest := _nextRequest + 1;
+NewRequest.nRequestId := _nextRequest;
+NewRequest.nCallerId := id.nComponentId;
+NewRequest.nExecutionId := nExecutionId;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DriveStart" Id="{407b3118-798e-4044-8a4b-8f1fb2fe01a9}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE DriveStart
+VAR
+    req : ST_Request;
+    lifecycleReceipt : ST_RequestReceipt;
+    executionRequest : ST_ExecutionRequest;
+    receipt : ST_ExecutionReceipt;
+    result : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _startPhase = 0 THEN RETURN; END_IF
+IF (SET_CELL = 0) OR NOT _requiredReady OR _requiredError OR _processError OR _anyActive OR
+    _stopLatched OR _modePending OR NOT bMotionFeedbackValid OR bMotionActive OR (eModeActive <> E_CellMode.Automatic) THEN
+    _startPhase := 0; RETURN;
+END_IF
+CASE _startPhase OF
+    1:
+        // Enable the component lifecycle only when it has not already been started.
+        IF _processes[_selected].pProcess^.GetState() = E_ComponentState.EXECUTING THEN
+            _startPhase := 3;
+        ELSE
+            req := NewRequest();
+            IF req.nRequestId = 0 THEN _startPhase := 0; RETURN; END_IF
+            lifecycleReceipt := _processes[_selected].pProcess^.Start(req);
+            HMI_CELL_S.stLastLifecycleReceipt := lifecycleReceipt;
+            IF lifecycleReceipt.bAccepted THEN _enableRequest := req.nRequestId; _startPhase := 2;
+            ELSE _startPhase := 0; END_IF
+        END_IF
+    2:
+        result := _processes[_selected].pProcess^.GetRequestResult(_enableRequest);
+        IF NOT result.bValid THEN _startPhase := 0; RETURN; END_IF
+        IF result.eState = E_RequestState.Pending THEN RETURN; END_IF
+        IF (result.eState = E_RequestState.Completed) AND (result.eResult = E_Result.SUCCESS) THEN _startPhase := 3;
+        ELSE _startPhase := 0; END_IF
+    3:
+        _startPhase := 0;
+        executionRequest := NewExecutionRequest();
+        IF executionRequest.nRequestId = 0 THEN RETURN; END_IF
+        receipt := _processes[_selected].pProcess^.StartExecution(executionRequest);
+        HMI_CELL_S.stLastReceipt := receipt;
+        IF receipt.bAccepted AND (receipt.nExecutionId <> 0) THEN
+            _activeProcess := _selected;
+            _executionId := receipt.nExecutionId;
+        END_IF
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DrivePauseContinue" Id="{a50363e3-3c13-4327-bc39-8cd899d57d31}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE DrivePauseContinue
+VAR
+    ex : ST_ExecutionControlStatus;
+    req : ST_ExecutionControlRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _activeProcess <> 0 THEN
+    ex := ReadProcessExecution(_activeProcess);
+    IF ExecutionIsActive(ex) AND (ex.nExecutionId = _executionId) THEN
+        IF _pause AND ex.bCanPause THEN
+            req := NewExecutionControl(ex.nExecutionId, E_ExecutionControl.PAUSE);
+            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); END_IF
+        ELSIF _resume AND ex.bCanResume AND _requiredReady AND NOT _requiredError
+              AND bMotionFeedbackValid AND (eModeActive = E_CellMode.Automatic) THEN
+            req := NewExecutionControl(ex.nExecutionId, E_ExecutionControl.RESUME);
+            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); END_IF
+        END_IF
+    END_IF
+END_IF
+_pause := FALSE; _resume := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DriveStop" Id="{89b5be6a-d3c5-4346-ad7b-c5ebe48c2053}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE DriveStop
+VAR
+    i : UINT;
+    req : ST_Request;
+    rec : ST_RequestReceipt;
+    ctrl : ST_ExecutionControlRequest;
+    executionReceipt : ST_ExecutionReceipt;
+    ex : ST_ExecutionControlStatus;
+    state : E_ComponentState;
+    settled : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[settled := TRUE;
+FOR i := 1 TO _processCount DO
+    ex := ReadProcessExecution(i);
+    IF ExecutionIsActive(ex) OR ((i = _activeProcess) AND NOT ex.bValid) THEN
+        settled := FALSE;
+        IF _processes[i].nStopRequestId = 0 THEN
+            // Abort the owned execution. If an external caller owns it, use component Stop.
+            IF (i = _activeProcess) AND ex.bValid AND ex.bCanAbort THEN
+                ctrl := NewExecutionControl(ex.nExecutionId, E_ExecutionControl.ABORT);
+                IF ctrl.nRequestId <> 0 THEN
+                    executionReceipt := _processes[i].pProcess^.Control(ctrl);
+                    HMI_CELL_S.stLastReceipt := executionReceipt;
+                    IF executionReceipt.bAccepted THEN _processes[i].nStopRequestId := ctrl.nRequestId; END_IF
+                END_IF
+            END_IF
+            IF (_processes[i].nStopRequestId = 0) AND
+                ((i <> _activeProcess) OR NOT ex.bValid OR ex.bCanAbort) THEN
+                req := NewRequest();
+                IF req.nRequestId <> 0 THEN
+                    rec := _processes[i].pProcess^.Stop(req);
+                    HMI_CELL_S.stLastLifecycleReceipt := rec;
+                    _processes[i].nStopRequestId := UDINT_TO_ULINT(req.nRequestId);
+                    IF NOT rec.bAccepted THEN _stopRejected := TRUE; END_IF
+                ELSE _stopRejected := TRUE; END_IF
+            END_IF
+        END_IF
+    END_IF
+END_FOR
+FOR i := 1 TO _deviceCount DO
+    IF NOT _devices[i].bGlobalStop THEN CONTINUE; END_IF
+    state := _devices[i].ipDevice.GetState();
+    IF (state <> E_ComponentState.STOPPED) AND (state <> E_ComponentState.FAULTED) AND (state <> E_ComponentState.UNAVAILABLE) THEN
+        settled := FALSE;
+        IF _devices[i].nStopRequestId = 0 THEN
+            req := NewRequest();
+            IF req.nRequestId <> 0 THEN
+                rec := _devices[i].ipDevice.Stop(req);
+                _devices[i].nStopRequestId := req.nRequestId;
+                IF NOT rec.bAccepted THEN _stopRejected := TRUE; END_IF
+            ELSE _stopRejected := TRUE; END_IF
+        END_IF
+    END_IF
+END_FOR
+IF settled AND bMotionFeedbackValid AND NOT bMotionActive THEN
+    _stopping := FALSE;
+    IF _modePending THEN eModeActive := _requestedMode; _modePending := FALSE; END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DriveReset" Id="{0e9ccb8b-cf5d-4ba7-8726-2e621652e13d}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE DriveReset
+VAR
+    i : UINT;
+    req : ST_Request;
+    rec : ST_RequestReceipt;
+    result : ST_RequestResult;
+    state : E_ComponentState;
+    pending : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _resetSent THEN
+    _resetSent := TRUE;
+    _resetRejected := FALSE;
+    FOR i := 1 TO _deviceCount DO
+        _devices[i].nResetRequestId := 0;
+        state := _devices[i].ipDevice.GetState();
+        IF (state = E_ComponentState.STOPPED) OR (state = E_ComponentState.FAULTED) THEN
+            req := NewRequest();
+            IF req.nRequestId <> 0 THEN
+                rec := _devices[i].ipDevice.Reset(req);
+                IF rec.bAccepted THEN _devices[i].nResetRequestId := req.nRequestId;
+                ELSE _resetRejected := TRUE; END_IF
+            ELSE _resetRejected := TRUE; END_IF
+        END_IF
+    END_FOR
+    FOR i := 1 TO _processCount DO
+        _processes[i].nResetRequestId := 0;
+        state := _processes[i].pProcess^.GetState();
+        IF (state = E_ComponentState.STOPPED) OR (state = E_ComponentState.FAULTED) THEN
+            req := NewRequest();
+            IF req.nRequestId <> 0 THEN
+                rec := _processes[i].pProcess^.Reset(req);
+                IF rec.bAccepted THEN _processes[i].nResetRequestId := req.nRequestId;
+                ELSE _resetRejected := TRUE; END_IF
+            ELSE _resetRejected := TRUE; END_IF
+        END_IF
+    END_FOR
+    RETURN;
+END_IF
+pending := FALSE;
+FOR i := 1 TO _deviceCount DO
+    IF _devices[i].nResetRequestId <> 0 THEN
+        result := _devices[i].ipDevice.GetRequestResult(_devices[i].nResetRequestId);
+        IF result.bValid AND (result.eState = E_RequestState.Pending) THEN pending := TRUE;
+        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; END_IF
+    END_IF
+END_FOR
+FOR i := 1 TO _processCount DO
+    IF _processes[i].nResetRequestId <> 0 THEN
+        result := _processes[i].pProcess^.GetRequestResult(_processes[i].nResetRequestId);
+        IF result.bValid AND (result.eState = E_RequestState.Pending) THEN pending := TRUE;
+        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; END_IF
+    END_IF
+END_FOR
+IF NOT pending THEN
+    _resetting := FALSE;
+    IF NOT _resetRejected THEN _stopLatched := FALSE; _stopRejected := FALSE; END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadEntry" Id="{fe8d9ff0-bfef-4242-8d67-f118d6b3c955}" FolderPath="05_Status\">
+      <Declaration><![CDATA[METHOD PRIVATE ReadEntry : ST_HMI_CELL_ENTRY
+VAR_INPUT
+    ip : I_Component;
+    bRequired : BOOL;
+END_VAR
+VAR
+    st : ST_ComponentStatus;
+    diag : ST_DiagnosticEntry;
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[st := ip.GetStatus();
+ReadEntry.nID := st.stIdentity.nComponentId;
+ReadEntry.sName := st.stIdentity.sName;
+ReadEntry.bRequired := bRequired;
+ReadEntry.bReady := st.bSetupValid AND st.bConfigValid AND NOT st.bRecoveryPending AND
+    ((st.eState = E_ComponentState.READY) OR (st.eState = E_ComponentState.EXECUTING));
+ReadEntry.bActive := (st.eState = E_ComponentState.STARTING) OR (st.eState = E_ComponentState.EXECUTING) OR
+    (st.eState = E_ComponentState.PAUSING) OR (st.eState = E_ComponentState.PAUSED) OR (st.eState = E_ComponentState.STOPPING);
+ReadEntry.bError := st.bRecoveryPending OR (st.eState = E_ComponentState.FAULTED);
+ReadEntry.bWarning := FALSE;
+FOR i := 1 TO st.nDiagnosticCount DO
+    diag := ip.GetDiagnostic(i);
+    IF diag.bValid AND diag.bActive THEN
+        IF diag.eSeverity = E_Severity.Warning THEN ReadEntry.bWarning := TRUE; END_IF
+        IF (diag.eSeverity = E_Severity.Error) OR (diag.eSeverity = E_Severity.Critical) THEN ReadEntry.bError := TRUE; END_IF
+    END_IF
+END_FOR
+IF ReadEntry.bError THEN ReadEntry.bReady := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PollComponents" Id="{8f5a1573-2bfb-459a-b05b-0fd22f542a1d}" FolderPath="05_Status\">
+      <Declaration><![CDATA[METHOD PRIVATE PollComponents
+VAR
+    i : UINT;
+    ex : ST_ExecutionControlStatus;
+    entry : ST_HMI_CELL_ENTRY;
+    ip : I_Component;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_requiredReady := TRUE;
+_requiredError := FALSE;
+_processError := FALSE;
+_anyActive := FALSE;
+_unexpectedActive := FALSE;
+HMI_CELL_S.nDevicesReady := 0;
+HMI_CELL_S.nDevicesError := 0;
+HMI_CELL_S.bPaused := FALSE;
+HMI_CELL_S.bWarning := FALSE;
+FOR i := 1 TO _deviceCount DO
+    entry := ReadEntry(_devices[i].ipDevice, _devices[i].bRequired);
+    HMI_CELL_S.aDevices[i] := entry;
+    IF entry.bReady THEN HMI_CELL_S.nDevicesReady := HMI_CELL_S.nDevicesReady + 1; END_IF
+    IF entry.bError THEN HMI_CELL_S.nDevicesError := HMI_CELL_S.nDevicesError + 1; END_IF
+    IF entry.bRequired THEN
+        _requiredReady := _requiredReady AND entry.bReady;
+        _requiredError := _requiredError OR entry.bError;
+    END_IF
+    HMI_CELL_S.bWarning := HMI_CELL_S.bWarning OR entry.bWarning;
+END_FOR
+FOR i := 1 TO _processCount DO
+    ip := _processes[i].pProcess^;
+    entry := ReadEntry(ip, i = _selected);
+    ex := ReadProcessExecution(i);
+    // Invalid correlated evidence must not release the active process lock.
+    entry.bActive := ExecutionIsActive(ex) OR ((i = _activeProcess) AND NOT ex.bValid);
+    entry.bError := entry.bError OR (ex.bValid AND (ex.eState = E_ExecutionState.FAILING));
+    IF (i = _activeProcess) AND ex.bValid AND (ex.eState = E_ExecutionState.FAILED) THEN
+        _processFailed := TRUE;
+    END_IF
+    IF i = _selected THEN _processError := entry.bError OR _processFailed; END_IF
+    IF entry.bActive THEN
+        _anyActive := TRUE;
+        IF (i <> _activeProcess) OR (ex.nExecutionId <> _executionId) OR NOT ex.bValid THEN _unexpectedActive := TRUE; END_IF
+        IF i = _activeProcess THEN HMI_CELL_S.bPaused := ex.eState = E_ExecutionState.PAUSED; END_IF
+    ELSIF i = _activeProcess THEN
+        _activeProcess := 0; _executionId := 0;
+    END_IF
+    HMI_CELL_S.aProcesses[i] := entry;
+    HMI_CELL_S.bWarning := HMI_CELL_S.bWarning OR entry.bWarning;
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="UpdateCellStatus" Id="{bdeb9b2d-1813-4003-839d-833decd654d6}" FolderPath="05_Status\">
+      <Declaration><![CDATA[METHOD PRIVATE UpdateCellStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[HMI_CELL_S.eMode := eModeActive;
+HMI_CELL_S.lrSpeedOverride := lrSpeedOverride;
+HMI_CELL_S.nDevicesRegistered := _deviceCount;
+HMI_CELL_S.nProcessesRegistered := _processCount;
+HMI_CELL_S.nSelectedProcess := _selected;
+HMI_CELL_S.sSelectedProcess := '';
+HMI_CELL_S.bProcessReady := FALSE;
+IF _selected <> 0 THEN
+    HMI_CELL_S.sSelectedProcess := HMI_CELL_S.aProcesses[_selected].sName;
+    HMI_CELL_S.bProcessReady := HMI_CELL_S.aProcesses[_selected].bReady AND NOT _processFailed;
+END_IF
+HMI_CELL_S.bRunning := _anyActive;
+HMI_CELL_S.bStopping := _stopping;
+HMI_CELL_S.bResetting := _resetting;
+HMI_CELL_S.bMotionActive := bMotionActive;
+HMI_CELL_S.bMotionFeedbackValid := bMotionFeedbackValid;
+HMI_CELL_S.bError := _requiredError OR _processError OR _unexpectedActive OR _stopRejected OR _resetRejected OR (GetState() = E_ComponentState.FAULTED);
+HMI_CELL_S.bStartPermitted := CanStart();
+HMI_CELL_S.bResetPermitted := NOT _stopping AND NOT _resetting AND NOT _modePending AND NOT _anyActive AND
+    (_startPhase = 0) AND bMotionFeedbackValid AND NOT bMotionActive;
+HMI_CELL_S.bModeChangePermitted := _sealed AND NOT _modePending AND NOT _resetting;
+HMI_CELL_S.bReady := FALSE;
+IF NOT _sealed OR (GetState() = E_ComponentState.INITIALIZING) THEN HMI_CELL_S.eState := E_CellState.Initializing;
+ELSIF _stopping THEN HMI_CELL_S.eState := E_CellState.Stopping;
+ELSIF HMI_CELL_S.bError THEN HMI_CELL_S.eState := E_CellState.Error;
+ELSIF _stopLatched THEN HMI_CELL_S.eState := E_CellState.Stopped;
+ELSIF _anyActive OR (_startPhase <> 0) THEN HMI_CELL_S.eState := E_CellState.Running;
+ELSIF (GetState() = E_ComponentState.READY) AND _requiredReady AND bMotionFeedbackValid AND (eModeActive <> E_CellMode.None) AND NOT _resetting THEN
+    HMI_CELL_S.eState := E_CellState.Ready; HMI_CELL_S.bReady := TRUE;
+ELSE HMI_CELL_S.eState := E_CellState.NotReady;
+END_IF
+HMI_CELL_S.sInhibitReason := '';
+IF NOT HMI_CELL_S.bStartPermitted THEN
+    IF _stopping OR _stopLatched THEN HMI_CELL_S.sInhibitReason := 'Global stop active';
+    ELSIF HMI_CELL_S.bError THEN HMI_CELL_S.sInhibitReason := 'Cell or component error';
+    ELSIF NOT bMotionFeedbackValid THEN HMI_CELL_S.sInhibitReason := 'Motion status unavailable';
+    ELSIF eModeActive <> E_CellMode.Automatic THEN HMI_CELL_S.sInhibitReason := 'Automatic mode required';
+    ELSIF _selected = 0 THEN HMI_CELL_S.sInhibitReason := 'Select process';
+    ELSIF NOT _requiredReady THEN HMI_CELL_S.sInhibitReason := 'Required device unavailable';
+    ELSE HMI_CELL_S.sInhibitReason := 'Process or cell not ready'; END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadCellHMI" Id="{93c689e0-8d4f-407b-89c5-63b5c41f526f}" FolderPath="06_HMI\">
+      <Declaration><![CDATA[METHOD PRIVATE ReadCellHMI
+VAR
+    c : ST_HMI_CELL_C;
+    accepted : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_CELL_C;
+HMI_CELL_C.bStart := FALSE;
+HMI_CELL_C.bStop := FALSE;
+HMI_CELL_C.bPause := FALSE;
+HMI_CELL_C.bContinue := FALSE;
+HMI_CELL_C.bReset := FALSE;
+HMI_CELL_C.bApplyMode := FALSE;
+HMI_CELL_C.bApplySpeed := FALSE;
+HMI_CELL_C.bSelectProcess := FALSE;
+IF NOT HMI_ControlPermitted() OR (c.nRequestId = 0) OR (c.nRequestId <= HMI_CELL_S.nLastHmiRequestId) THEN RETURN; END_IF
+HMI_CELL_S.nLastHmiRequestId := c.nRequestId;
+accepted := FALSE;
+IF c.bStop THEN accepted := RequestStop();
+ELSIF c.bReset THEN accepted := RequestReset();
+ELSIF c.bApplyMode THEN accepted := SetMode(c.eModeRequest);
+ELSIF c.bSelectProcess THEN accepted := SelectProcess(c.nProcessSelection);
+ELSIF c.bApplySpeed THEN accepted := SetSpeedOverride(c.lrSpeedOverride);
+ELSIF c.bPause THEN accepted := RequestPause();
+ELSIF c.bContinue THEN accepted := RequestContinue();
+ELSIF c.bStart THEN accepted := RequestStart(); END_IF
+HMI_CELL_S.bLastHmiAccepted := accepted;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Cyclic" Id="{a77ab8d4-a25f-4d6b-80dc-9ef278d62404}" FolderPath="07_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC Cyclic
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+VAR
+    id : ST_ComponentIdentity;
+    status : ST_ComponentStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[id := GetIdentity();
+status := GetStatus();
+IF NOT status.bSetupValid OR (stContext.nCycleId = 0) OR (stContext.nCycleId = _lastCellCycle)
+    OR (stContext.nHostId <> id.nComponentId) OR (stContext.tCycleTime <= T#0S) THEN RETURN; END_IF
+_lastCellCycle := stContext.nCycleId;
+SUPER^.Cyclic(stContext);
+IF NOT _sealed THEN
+    _sealed := TRUE;
+    IF SET_CELL <> 0 THEN
+        eModeActive := SET_CELL^.eDefaultMode;
+        lrSpeedOverride := LIMIT(0.0, SET_CELL^.lrDefaultSpeedOverride, 100.0);
+    END_IF
+END_IF
+PollComponents();
+IF (SET_CELL = 0) OR NOT SettingsAvailable() THEN
+    IF NOT _stopLatched THEN RequestStop(); END_IF
+ELSIF NOT SET_CELL^.bEnabled THEN
+    IF NOT _stopLatched THEN RequestStop(); END_IF
+END_IF
+IF _unexpectedActive OR (_anyActive AND (_stopLatched OR (eModeActive <> E_CellMode.Automatic) OR NOT _requiredReady OR _requiredError OR _processError OR NOT bMotionFeedbackValid))
+    OR (_requiredError AND NOT _previousRequiredError) OR (_processError AND NOT _previousProcessError) THEN
+    IF NOT _stopping THEN RequestStop(); END_IF
+END_IF
+_previousRequiredError := _requiredError;
+_previousProcessError := _processError;
+ReadCellHMI();
+IF _stopping THEN DriveStop();
+ELSIF _resetting THEN
+    DriveReset();
+    IF NOT _resetting AND NOT _resetRejected THEN _processFailed := FALSE; END_IF
+ELSIF NOT _stopLatched THEN
+    DriveStart();
+    DrivePauseContinue();
+END_IF
+PollComponents();
+UpdateCellStatus();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{265b966b-08ce-4354-8d9a-c8961af557ff}" FolderPath="06_HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Component-level lifecycle buttons are not cell process controls.
+HMI_COMPONENT_C.bStart := FALSE;
+HMI_COMPONENT_C.bStop := FALSE;
+HMI_COMPONENT_C.bReset := FALSE;
+HMI_COMPONENT_C.bRecover := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{1ecef7f1-e10c-47fe-b6ec-65beea76750b}" FolderPath="06_HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_COMPONENT_S.bCanStart := FALSE;
+HMI_COMPONENT_S.bCanStop := FALSE;
+HMI_COMPONENT_S.bCanReset := FALSE;
+HMI_COMPONENT_S.bCanRecover := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ExecutionIsActive" Id="{52ea36e2-087c-4cf0-80a4-accf296315bb}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE ExecutionIsActive : BOOL
+VAR_INPUT
+    stExecution : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ExecutionIsActive := stExecution.bValid AND
+    (stExecution.eState <> E_ExecutionState.IDLE) AND
+    (stExecution.eState <> E_ExecutionState.COMPLETED) AND
+    (stExecution.eState <> E_ExecutionState.ABORTED) AND
+    (stExecution.eState <> E_ExecutionState.FAILED) AND
+    (stExecution.eState <> E_ExecutionState.REJECTED);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadProcessExecution" Id="{bfba3230-603f-4651-b9f1-87c776d4ac56}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE ReadProcessExecution : ST_ExecutionControlStatus
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+VAR
+    ex : ST_ExecutionControlStatus;
+    nId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (nIndex = 0) OR (nIndex > _processCount) THEN RETURN; END_IF
+// V2 exposes current execution through its HMI snapshot; queries require an execution ID.
+ex := _processes[nIndex].pProcess^.HMI_EXECUTABLE_V2_S.stExecution;
+nId := ex.nExecutionId;
+IF (nIndex = _activeProcess) AND (_executionId <> 0) THEN
+    // The receipt supplies the ID immediately, before a new HMI snapshot is published.
+    nId := _executionId;
+END_IF
+IF nId <> 0 THEN
+    ReadProcessExecution := _processes[nIndex].pProcess^.GetExecutionControlStatus(nId);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewExecutionRequest" Id="{b905f05e-dc54-4bc5-84e4-3a18f3d56fc8}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE NewExecutionRequest : ST_ExecutionRequest
+VAR
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[req := NewRequest();
+NewExecutionRequest.nRequestId := UDINT_TO_ULINT(req.nRequestId);
+NewExecutionRequest.nCallerId := req.nCallerId;
+// Top-level cell requests have no caller execution or inherited context.
+NewExecutionRequest.nCallerExecutionId := 0;
+NewExecutionRequest.nContextId := 0;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewExecutionControl" Id="{109021aa-ec9f-4353-b56a-777ae1b3f650}" FolderPath="04_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE NewExecutionControl : ST_ExecutionControlRequest
+VAR_INPUT
+    nId : ULINT;
+    eControl : E_ExecutionControl;
+END_VAR
+VAR
+    req : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[req := NewExecutionRequest();
+NewExecutionControl.nRequestId := req.nRequestId;
+NewExecutionControl.nCallerId := req.nCallerId;
+NewExecutionControl.nCallerExecutionId := req.nCallerExecutionId;
+NewExecutionControl.nContextId := req.nContextId;
+NewExecutionControl.nExecutionId := nId;
+NewExecutionControl.eControl := eControl;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
