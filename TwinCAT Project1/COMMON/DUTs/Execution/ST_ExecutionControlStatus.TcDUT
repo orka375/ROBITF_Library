@@ -7,6 +7,7 @@ STRUCT
     nExecutionId : ULINT;
     nCallerId : UDINT;
     nContextId : ULINT;
+    nNativeCommandId : UINT; // Optional adapter correlation for explicit replan approval.
     eState : E_ExecutionState;
     bCanPause : BOOL;
     bCanResume : BOOL;
