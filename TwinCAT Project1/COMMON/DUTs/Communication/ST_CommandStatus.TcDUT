@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_CommandStatus" Id="{5a459e16-4491-4225-aa00-310159bad6c3}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups the normalized command status and feedback fields.
+</summary>
+*)
+(*
+Purpose:
+Groups the normalized command status and feedback fields.
+*)
+// Native command feedback snapshot returned by HW_ReadCommandStatus().
+// nCommandID must be the ID the native controller actually reports for this event;
+// FB_1_COMM ignores feedback that does not match the active command ID.
+// bValid = FALSE means the adapter currently has no trustworthy native feedback
+// (e.g. lost connection); it is never evidence of completion or standstill.
+TYPE ST_CommandStatus:
+STRUCT
+    nCommandID : UINT;
+    eState     : E_NativeCommandState;
+    nErrorId   : UDINT;
+    bValid     : BOOL;
+    // Optional command-correlated value, e.g. ReadDI.
+    bValueValid : BOOL;
+    bValue      : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

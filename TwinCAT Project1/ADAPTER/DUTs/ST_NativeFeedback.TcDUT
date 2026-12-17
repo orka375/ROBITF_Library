@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_NativeFeedback" Id="{af64b3c9-82d1-4e95-a731-000000000003}">
+    <Declaration><![CDATA[// Transport owner supplies coherent feedback and echoes accepted request sequence.
+TYPE ST_NativeFeedback:
+STRUCT
+    nAcceptedSequence : UDINT;
+    stFeedback        : ST_CommFeedback;
+    stController      : ST_ControllerStatus;
+    stCommand         : ST_CommandStatus;
+    stUnit            : ST_UnitStatus;
+    stMotion          : ST_MotionStatus;
+    stEvidence        : ST_MotionEvidence;
+    stStop            : ST_StopStatus;
+    stCamera          : ST_CameraResponse;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

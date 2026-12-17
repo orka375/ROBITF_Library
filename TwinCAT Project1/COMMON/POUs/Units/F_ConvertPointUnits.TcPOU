@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_ConvertPointUnits" Id="{5c91925a-78f2-4f81-9fb5-000000000012}" SpecialFunc="None">
+    <Declaration><![CDATA[// Atomic checked conversion; matrix rotation coefficients are dimensionless.
+FUNCTION F_ConvertPointUnits : BOOL
+
+VAR_INPUT
+    stValue      : ST_Point;
+    stFrom, stTo : ST_StandardUnits;
+END_VAR
+
+VAR_IN_OUT
+    stResult : ST_Point;
+END_VAR
+
+VAR
+    stCandidate : ST_Point;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_ConvertPointUnits := FALSE;
+stCandidate         := stValue;
+IF NOT F_ConvertRealUnits(stValue.x, E_UnitCategory.Position, stFrom, stTo, stCandidate.x) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.y, E_UnitCategory.Position, stFrom, stTo, stCandidate.y) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.z, E_UnitCategory.Position, stFrom, stTo, stCandidate.z) THEN RETURN;
+END_IF
+stResult            := stCandidate;
+F_ConvertPointUnits := TRUE;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

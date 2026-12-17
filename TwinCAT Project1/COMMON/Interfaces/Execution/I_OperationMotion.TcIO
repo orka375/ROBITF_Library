@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_OperationMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000014}"><Declaration><![CDATA[INTERFACE I_OperationMotion EXTENDS I_Motion
+]]></Declaration>
+    <Method Name="LoadSkillPoint" Id="{c8bc3c7b-095e-4b72-ae38-000000000007}"><Declaration><![CDATA[METHOD LoadSkillPoint : E_Result
+VAR_INPUT
+sName : STRING(80);
+END_VAR
+VAR_OUTPUT
+stTarget : ST_Target;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="SubmitSkillMove" Id="{c8bc3c7b-095e-4b72-ae38-000000000008}"><Declaration><![CDATA[METHOD SubmitSkillMove : UINT
+VAR_INPUT
+eCommand : E_Commands;
+stSettings : ST_Command_Settings;
+nToken : UDINT;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="RequestSkillHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000009}"><Declaration><![CDATA[METHOD RequestSkillHold : BOOL
+VAR_INPUT
+nToken : UDINT;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="SkillHoldConfirmed" Id="{c8bc3c7b-095e-4b72-ae38-000000000010}"><Declaration><![CDATA[METHOD SkillHoldConfirmed : BOOL
+VAR_INPUT
+nToken : UDINT;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="CheckSkillContinuation" Id="{c8bc3c7b-095e-4b72-ae38-000000000011}"><Declaration><![CDATA[METHOD CheckSkillContinuation : BOOL
+VAR_INPUT
+nToken : UDINT;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="ResumeSkillMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000012}"><Declaration><![CDATA[METHOD ResumeSkillMotion : BOOL
+VAR_INPUT
+nToken : UDINT;
+END_VAR
+]]></Declaration></Method>
+    <Method Name="CheckSkillReplan" Id="{c8bc3c7b-095e-4b72-ae38-000000000013}"><Declaration><![CDATA[METHOD CheckSkillReplan : BOOL
+VAR_INPUT
+nToken : UDINT;
+nCommandId : UINT;
+END_VAR
+]]></Declaration></Method>
+  </Itf>
+</TcPlcObject>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_UnitStatus" Id="{72d129fb-ad60-4e15-ad48-7689a402bf81}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups the unit status information provided by a communication adapter.
+</summary>
+*)
+(*
+Purpose:
+Groups the unit status information provided by a communication adapter.
+*)
+TYPE ST_UnitStatus:
+STRUCT
+    bPowered        : BOOL;
+    bHomed          : BOOL;
+    bError          : BOOL;
+    bEmergencyStop  : BOOL;
+    bProtectiveStop : BOOL;
+    bInCollision    : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

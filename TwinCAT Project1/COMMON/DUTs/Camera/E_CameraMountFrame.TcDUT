@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CameraMountFrame" Id="{b62e750f-7d27-42dd-a4a7-5ddf0ef11f0e}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates supported camera mounting frames.
+</summary>
+*)
+(*
+Purpose:
+Enumerates supported camera mounting frames.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_CameraMountFrame:
+(
+    FixedBase        := 0,
+    RobotFlangeLink6 := 6
+
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

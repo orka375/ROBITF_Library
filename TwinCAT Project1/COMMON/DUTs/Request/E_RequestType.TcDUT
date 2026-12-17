@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_RequestType" Id="{d2d34f01-2c80-4bea-ae42-000000000013}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_RequestType:
+(
+    None       := 0,
+    Configure  := 1,
+    Start      := 2,
+    Execute    := 3,
+    Pause      := 4,
+    Resume     := 5,
+    Stop       := 6,
+    Reset      := 7,
+    Recover    := 8,
+    Connect    := 9,
+    Disconnect := 10,
+    Reconnect  := 11
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

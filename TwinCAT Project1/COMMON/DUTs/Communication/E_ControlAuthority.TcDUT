@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ControlAuthority" Id="{c129fce7-2d84-4a09-8b63-000000000002}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_ControlAuthority : (Unknown := 0, None := 1, Local := 2, Remote := 3);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

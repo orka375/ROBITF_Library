@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_StopStatus" Id="{62a79f18-24a8-45c8-b487-7181cc774020}">
+    <Declaration><![CDATA[(*!
+<summary>
+Structure representing the status of a stop operation.
+</summary>
+*)
+// Correlated native functional-stop response. No safety-rated indication.
+TYPE ST_StopStatus:
+STRUCT
+    nStopSequence       : UDINT; // Echoes the accepted stop generation, never another stop
+    eProgress           : E_Progress := E_Progress.INIT;
+    bFeedbackValid      : BOOL; // Native stop feedback is trustworthy
+    bStandstillVerified : BOOL; // Independent, current device standstill evidence
+    nErrorId            : UDINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

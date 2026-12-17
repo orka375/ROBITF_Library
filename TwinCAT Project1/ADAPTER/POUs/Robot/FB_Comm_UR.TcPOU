@@ -1,0 +1,145 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Comm_UR" Id="{af64b3c9-82d1-4e95-a731-00000000002c}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Comm_UR EXTENDS FB_NativeUnitAdapter
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+]]></ST></Implementation>
+    <Method Name="HW_SupportsCommand" Id="{af64b3c9-82d1-4e95-a731-00000000002d}">
+      <Declaration><![CDATA[METHOD PUBLIC HW_SupportsCommand : BOOL
+VAR_INPUT
+    eCommand : E_Commands;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eCommand OF
+    E_Commands.MoveJJoints, E_Commands.MoveJ, E_Commands.MoveL, E_Commands.SetTCP, E_Commands.SetDO, E_Commands.ReadDI, E_Commands.SetToolDO, E_Commands.ConfigureToolOutput : HW_SupportsCommand := TRUE;
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Encode" Id="{af64b3c9-82d1-4e95-a731-00000000002e}">
+      <Declaration><![CDATA[METHOD PROTECTED Encode : BOOL
+VAR_INPUT
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+
+VAR_IN_OUT
+    stEncoded : ST_NativeRequest;
+END_VAR
+
+VAR
+    i    : INT;
+    pose : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eCommand OF
+    E_Commands.MoveJJoints:
+        IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6) OR NOT (stSettings.Acceleration
+            > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN RETURN;
+        END_IF
+        stEncoded.nOpcode       := 1;
+        stEncoded.aArguments[1] := stSettings.Joints.joint1;
+        stEncoded.aArguments[2] := stSettings.Joints.joint2;
+        stEncoded.aArguments[3] := stSettings.Joints.joint3;
+        stEncoded.aArguments[4] := stSettings.Joints.joint4;
+        stEncoded.aArguments[5] := stSettings.Joints.joint5;
+        stEncoded.aArguments[6] := stSettings.Joints.joint6;
+        FOR i                   := 1 TO 6 DO IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN RETURN;
+            END_IF END_FOR
+        stEncoded.fVelocity     := stSettings.Velocity;
+        stEncoded.fAcceleration := stSettings.Acceleration;
+    E_Commands.MoveL, E_Commands.MoveJ, E_Commands.SetTCP:
+        IF eCommand = E_Commands.SetTCP THEN pose := stSettings.Pose;
+            stEncoded.nOpcode := 15;
+        ELSE
+            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+            END_IF
+            pose := stSettings.Target.pose;
+            IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6 AND stSettings.Acceleration
+                > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN RETURN;
+            END_IF
+            IF eCommand = E_Commands.MoveL THEN
+                stEncoded.nOpcode       := 0;
+                stEncoded.fVelocity     := stSettings.Velocity / 1000.0;
+                stEncoded.fAcceleration := stSettings.Acceleration / 1000.0;
+            ELSE
+                stEncoded.nOpcode       := 2;
+                stEncoded.fVelocity     := stSettings.Velocity;
+                stEncoded.fAcceleration := stSettings.Acceleration;
+            END_IF
+        END_IF
+        IF NOT (ABS(pose.x) <= 1.0E6 AND ABS(pose.y) <= 1.0E6 AND ABS(pose.z) <= 1.0E6
+            AND ABS(pose.roll) <= 6.283185307179586 AND ABS(pose.pitch) <= 6.283185307179586 AND ABS(pose.yaw)
+            <= 6.283185307179586) THEN RETURN;
+        END_IF
+        pose                    := F_UR_RpyToRotation(pose);
+        stEncoded.aArguments[1] := pose.x;
+        stEncoded.aArguments[2] := pose.y;
+        stEncoded.aArguments[3] := pose.z;
+        stEncoded.aArguments[4] := pose.roll;
+        stEncoded.aArguments[5] := pose.pitch;
+        stEncoded.aArguments[6] := pose.yaw;
+    E_Commands.SetToolDO, E_Commands.ConfigureToolOutput:
+        IF stSettings.Pin > 1 THEN RETURN;
+        END_IF
+        IF eCommand = E_Commands.SetToolDO THEN stEncoded.nOpcode := 18;
+        ELSE stEncoded.nOpcode                                    := 19;
+        END_IF
+        stEncoded.aArguments[1]                           := UINT_TO_LREAL(stSettings.Pin);
+        IF stSettings.bValue THEN stEncoded.aArguments[2] := 1.0;
+        END_IF
+    E_Commands.SetDO, E_Commands.ReadDI:
+        IF stSettings.Pin > 7 THEN RETURN;
+        END_IF
+        IF eCommand = E_Commands.SetDO THEN stEncoded.nOpcode := 4;
+        ELSE stEncoded.nOpcode                                := 5;
+        END_IF
+        stEncoded.aArguments[1]                           := UINT_TO_LREAL(stSettings.Pin);
+        IF stSettings.bValue THEN stEncoded.aArguments[2] := 1.0;
+        END_IF
+    ELSE RETURN;
+END_CASE
+Encode := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CategorizeError" Id="{ace376b4-d45f-4ada-981f-000000000006}">
+      <Declaration><![CDATA[METHOD PROTECTED CategorizeError : ST_ErrorClassification
+VAR_INPUT
+    stError : ST_NativeError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CategorizeError := SUPER^.CategorizeError(stError);
+// Safety category must come from the normalized native source, not a guessed alarm number.
+IF stError.eSource = E_ErrorSource.Safety THEN
+    CategorizeError.eCategory    := E_MessageCategories.Safety;
+    CategorizeError.sDescription := 'UR safety fault; diagnose actual safety mode and C/A code';
+    IF (stError.nCode = 0) AND (stError.nSubCode = 2) THEN
+        CategorizeError.aRecovery[2] := E_ErrorRecovery.UnlockProtectiveStop;
+    ELSIF ((stError.nCode = 0) AND (stError.nSubCode = 3)) OR (stError.nCode = 191) OR (stError.nCode
+        = 192) THEN
+        CategorizeError.aRecovery[2] := E_ErrorRecovery.RestartSafety;
+    END_IF
+ELSIF stError.eSource = E_ErrorSource.Communication THEN
+    CategorizeError.sDescription := 'UR communication fault; reconcile Dashboard and RTDE';
+    CategorizeError.aRecovery[2] := E_ErrorRecovery.Reconnect;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SupportsRecoveryAction" Id="{ace376b4-d45f-4ada-981f-000000000008}">
+      <Declaration><![CDATA[METHOD PUBLIC SupportsRecoveryAction : BOOL
+VAR_INPUT
+    eAction : E_ErrorRecovery;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eAction OF
+    E_ErrorRecovery.UnlockProtectiveStop : SupportsRecoveryAction := bTransportBound
+        AND bNativeUnlockSupported;
+    E_ErrorRecovery.RestartSafety : SupportsRecoveryAction := bTransportBound
+        AND bNativeSafetyRestartSupported;
+
+ELSE SupportsRecoveryAction := SUPER^.SupportsRecoveryAction(eAction);
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

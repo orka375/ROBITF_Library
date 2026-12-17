@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Tool" Id="{d2d34f01-2c80-4bea-ae42-000000000069}">
+    <Declaration><![CDATA[INTERFACE I_Tool EXTENDS I_Component
+]]></Declaration>
+    <Method Name="GetTCPOffset" Id="{d2d34f01-2c80-4bea-ae42-00000000006a}">
+      <Declaration><![CDATA[METHOD GetTCPOffset : ST_Pose
+]]></Declaration>
+    </Method>
+    <Method Name="TCPReady" Id="{d2d34f01-2c80-4bea-ae42-00000000006b}">
+      <Declaration><![CDATA[METHOD TCPReady : BOOL
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

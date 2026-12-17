@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_DetectColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000040}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_DetectColor EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Sequence only. Resources, command correlation and continuation are inherited.
+]]></ST></Implementation>
+    <Method Name="NeedsTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000038}">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsTarget : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[NeedsTarget := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000039}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
+    0  : SelectScene(10);
+    10 : Measure(20);
+    20 : ClassifyColor(30);
+    30 : CompleteSkill();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

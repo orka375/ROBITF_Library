@@ -1,0 +1,345 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Manipulator" Id="{f39b82d1-70a4-4a9e-8d63-000000000022}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Manipulator EXTENDS FB_Robot IMPLEMENTS I_ManipulationDevice
+
+VAR_INPUT
+    TOOL                   : I_Tool;
+    bPhysicalToolConfirmed : BOOL; // Independent application confirmation of mounted TOOL, including no tool.
+END_VAR
+
+VAR
+    _activeTool      : I_Tool;
+    _registeredTools : ARRAY[1..16] OF I_Tool;
+    _tcpPending      : BOOL;
+    _tcpSynchronized : BOOL;
+    _tcpCommandId    : UINT;
+    _tcpTool         : I_Tool;
+    _tcpPose         : ST_Pose;
+    _tcpResult       : ST_CommandResult;
+    _tcpLastCycle    : UDINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+]]></ST>
+    </Implementation>
+    <Method Name="MoveLinear" Id="{f39b82d1-70a4-4a9e-8d63-000000000023}">
+      <Declaration><![CDATA[METHOD PUBLIC MoveLinear : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd.eCommand     := E_Commands.MoveL;
+cmd.stSettings   := stSettings;
+cmd.nMotionToken := nMotionToken;
+MoveLinear       := SubmitCommand(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="MoveJoint" Id="{f39b82d1-70a4-4a9e-8d63-000000000024}">
+      <Declaration><![CDATA[METHOD PUBLIC MoveJoint : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd.eCommand     := E_Commands.MoveJ;
+cmd.stSettings   := stSettings;
+cmd.nMotionToken := nMotionToken;
+MoveJoint        := SubmitCommand(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetDO" Id="{f39b82d1-70a4-4a9e-8d63-000000000025}">
+      <Declaration><![CDATA[METHOD PUBLIC SetDO : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd.eCommand     := E_Commands.SetDO;
+cmd.stSettings   := stSettings;
+cmd.nMotionToken := nMotionToken;
+SetDO            := SubmitCommand(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ReadDI" Id="{f39b82d1-70a4-4a9e-8d63-000000000026}">
+      <Declaration><![CDATA[METHOD PUBLIC ReadDI : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd.eCommand     := E_Commands.ReadDI;
+cmd.stSettings   := stSettings;
+cmd.nMotionToken := nMotionToken;
+ReadDI           := SubmitCommand(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SelectTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000027}">
+      <Declaration><![CDATA[METHOD PUBLIC SelectTool : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Legacy commissioning path: physical TCP confirmation is provided independently by the tool.
+IF (GetState() <> E_ComponentState.READY) OR NOT ConfirmStopped() OR _tcpPending THEN RETURN;
+END_IF
+IF TOOL = 0 THEN _activeTool := TOOL;
+    _tcpSynchronized := FALSE;
+    SelectTool       := TRUE;
+    RETURN;
+END_IF
+IF NOT TOOL.TCPReady() THEN RETURN;
+END_IF
+_activeTool      := TOOL;
+_tcpSynchronized := TRUE;
+SelectTool       := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetActiveToolId" Id="{f39b82d1-70a4-4a9e-8d63-000000000028}">
+      <Declaration><![CDATA[METHOD PUBLIC GetActiveToolId : UDINT
+VAR
+    ident : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _activeTool <> 0 THEN ident := _activeTool.GetIdentity();
+    GetActiveToolId := ident.nComponentId;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ValidateCommand" Id="{f39b82d1-70a4-4a9e-8d63-000000000029}">
+      <Declaration><![CDATA[METHOD PROTECTED ValidateCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF stCommand.eCommand = E_Commands.SetTCP THEN
+    // Only a correlated synchronization request may bypass the normal active-tool check.
+    IF NOT _tcpPending OR (stCommand.stSettings.ID <> _tcpCommandId) OR NOT bPhysicalToolConfirmed OR (TOOL
+        <> _tcpTool) THEN RETURN;
+    END_IF
+    ValidateCommand := SUPER^.ValidateCommand(stCommand);
+    RETURN;
+END_IF
+IF _tcpPending OR (TOOL <> _activeTool) THEN RETURN;
+END_IF
+IF _activeTool <> 0 THEN
+    IF NOT _tcpSynchronized OR NOT _activeTool.TCPReady() THEN RETURN;
+    END_IF
+END_IF
+ValidateCommand := SUPER^.ValidateCommand(stCommand);
+]]></ST>
+      </Implementation>
+    </Method>
+  <Method Name="MoveLinearRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000015}"><Declaration><![CDATA[METHOD PUBLIC MoveLinearRelative : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings     := stSettings;
+cmd.nMotionToken   := nMotionToken;
+cmd.eCommand       := E_Commands.MoveLRelativ;
+MoveLinearRelative := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveJointRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000016}"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelative : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings    := stSettings;
+cmd.nMotionToken  := nMotionToken;
+cmd.eCommand      := E_Commands.MoveJRelativ;
+MoveJointRelative := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveJointAbsolute" Id="{d421c9a3-376b-4f3a-9f12-000000000017}"><Declaration><![CDATA[METHOD PUBLIC MoveJointAbsolute : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings        := stSettings;
+cmd.nMotionToken      := nMotionToken;
+cmd.eCommand          := E_Commands.MoveJJoints;
+cmd.stSettings.bValue := FALSE;
+MoveJointAbsolute     := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveJointRelativeJoints" Id="{d421c9a3-376b-4f3a-9f12-000000000018}"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelativeJoints : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings          := stSettings;
+cmd.nMotionToken        := nMotionToken;
+cmd.eCommand            := E_Commands.MoveJJoints;
+cmd.stSettings.bValue   := TRUE;
+MoveJointRelativeJoints := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+      <Method Name="RegisterTool" Id="{e42dbeab-9125-4e98-b630-000000000001}"><Declaration><![CDATA[METHOD PUBLIC RegisterTool : BOOL
+VAR_INPUT
+    ipTool : I_Tool;
+END_VAR
+
+VAR
+    idx  : UINT;
+    a, b : ST_ComponentIdentity;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (ipTool = 0) OR (GetState() = E_ComponentState.EXECUTING) OR _tcpPending THEN RETURN;
+END_IF
+a := ipTool.GetIdentity();
+IF a.nComponentId = 0 THEN RETURN;
+END_IF
+FOR idx := 1 TO 16 DO
+    IF _registeredTools[idx] <> 0 THEN
+        b := _registeredTools[idx].GetIdentity();
+        IF b.nComponentId = a.nComponentId THEN RETURN;
+        END_IF
+    END_IF
+END_FOR
+FOR idx := 1 TO 16 DO
+    IF _registeredTools[idx] = 0 THEN _registeredTools[idx] := ipTool;
+        RegisterTool := TRUE;
+        RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation></Method>
+    <Method Name="GetRegisteredTool" Id="{e42dbeab-9125-4e98-b630-000000000002}"><Declaration><![CDATA[METHOD PUBLIC GetRegisteredTool : I_Tool
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= 16) THEN GetRegisteredTool := _registeredTools[nIndex];
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="SynchronizeTCP" Id="{e42dbeab-9125-4e98-b630-000000000003}"><Declaration><![CDATA[METHOD PUBLIC SynchronizeTCP : BOOL
+VAR_INPUT
+    nCommandId   : UINT;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd        : ST_CommandRequest;
+    pose       : ST_Pose;
+    identity   : ST_ComponentIdentity;
+    registered : BOOL;
+    idx        : UINT;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF _tcpPending OR NOT bPhysicalToolConfirmed OR NOT HasMotionLease(nMotionToken) OR (nCommandId
+    = 0) THEN RETURN;
+END_IF
+IF TOOL <> 0 THEN
+    FOR idx := 1 TO 16 DO IF _registeredTools[idx] = TOOL THEN registered := TRUE;
+            EXIT;
+        END_IF END_FOR
+    IF NOT registered THEN RETURN;
+    END_IF
+    identity := TOOL.GetIdentity();
+    IF identity.nComponentId = 0 THEN RETURN;
+    END_IF
+    pose := TOOL.GetTCPOffset();
+END_IF
+IF NOT F_IsFinitePose(pose) THEN RETURN;
+END_IF
+_tcpSynchronized                       := FALSE;
+_tcpPending                            := TRUE;
+_tcpTool                               := TOOL;
+_tcpCommandId                          := nCommandId;
+_tcpPose                               := pose;
+cmd.eCommand                           := E_Commands.SetTCP;
+cmd.stSettings.ID                      := nCommandId;
+cmd.stSettings.Pose                    := pose;
+cmd.nMotionToken                       := nMotionToken;
+SynchronizeTCP                         := SubmitCommand(cmd);
+IF NOT SynchronizeTCP THEN _tcpPending := FALSE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="ServiceCycle" Id="{e42dbeab-9125-4e98-b630-000000000004}"><Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    currentPose : ST_Pose;
+    identity    : ST_ComponentIdentity;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[identity := GetIdentity();
+IF (identity.nComponentId = 0) OR (stContext.nHostId <> identity.nComponentId) OR (stContext.nCycleId = 0)
+    OR (stContext.nCycleId = _tcpLastCycle) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
+END_IF
+_tcpLastCycle := stContext.nCycleId;
+SUPER^.ServiceCycle(stContext);
+IF _tcpPending THEN
+    _tcpResult := GetCommandResult(_tcpCommandId);
+    IF _tcpResult.bValid AND (_tcpResult.nCommandId = _tcpCommandId) AND ((_tcpResult.eProgress
+        = E_Progress.FINALIZED) OR (_tcpResult.eProgress = E_Progress.ABORTED)) THEN
+        _tcpPending := FALSE;
+        IF (_tcpResult.eResult = E_Result.SUCCESS) AND (_tcpResult.eProgress = E_Progress.FINALIZED)
+            AND bPhysicalToolConfirmed AND (TOOL = _tcpTool) THEN
+            _activeTool      := _tcpTool;
+            _tcpSynchronized := TRUE;
+        ELSE _tcpSynchronized := FALSE;
+        END_IF
+    END_IF
+END_IF
+IF (TOOL <> _activeTool) OR (GetState() = E_ComponentState.FAULTED) OR (GetState()
+    = E_ComponentState.RECOVERY_REQUIRED) THEN _tcpSynchronized := FALSE;
+END_IF
+IF _tcpSynchronized AND (_activeTool <> 0) THEN
+    currentPose := _activeTool.GetTCPOffset();
+    IF _tcpCommandId <> 0 THEN
+        IF (ABS(currentPose.x - _tcpPose.x) > 1.0E-8) OR (ABS(currentPose.y - _tcpPose.y) > 1.0E-8)
+            OR (ABS(currentPose.z - _tcpPose.z) > 1.0E-8) OR (ABS(currentPose.roll - _tcpPose.roll) > 1.0E-8)
+            OR (ABS(currentPose.pitch - _tcpPose.pitch) > 1.0E-8) OR (ABS(currentPose.yaw - _tcpPose.yaw)
+            > 1.0E-8) THEN _tcpSynchronized := FALSE;
+        END_IF
+    END_IF
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="TCPIsSynchronized" Id="{e42dbeab-9125-4e98-b630-000000000005}"><Declaration><![CDATA[METHOD PUBLIC TCPIsSynchronized : BOOL
+]]></Declaration><Implementation><ST><![CDATA[TCPIsSynchronized := _tcpSynchronized AND NOT _tcpPending AND (TOOL = _activeTool);
+]]></ST></Implementation></Method>
+    <Method Name="TCPCommandPending" Id="{e42dbeab-9125-4e98-b630-000000000006}"><Declaration><![CDATA[METHOD PUBLIC TCPCommandPending : BOOL
+]]></Declaration><Implementation><ST><![CDATA[TCPCommandPending := _tcpPending;
+]]></ST></Implementation></Method>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,358 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Camera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a9}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Camera EXTENDS FB_Device IMPLEMENTS I_OperationCamera
+
+VAR_INPUT
+    COMM             : I_Communication;
+    stNativeResponse : ST_CameraResponse;
+    tResponseTimeout : TIME := T#5S;
+END_VAR
+
+VAR
+    _boundComm        : I_Communication;
+    _bound            : BOOL;
+    _pending          : BOOL;
+    _skillCameraOwner : UDINT;
+    _lastId           : UINT;
+    _response         : ST_CameraResponse;
+    _capturePending   : BOOL;
+    _measurePending   : BOOL;
+    _responseElapsed  : TIME;
+    _captureElapsed   : TIME;
+    _stopRequestId    : UDINT;
+    _internalRequest  : UDINT := 16#90000000;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
+]]></ST>
+    </Implementation>
+    <Method Name="Setup" Id="{f39b82d1-70a4-4a9e-8d63-0000000000aa}">
+      <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
+VAR_INPUT
+    stContext : ST_SetupContext;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF COMM = 0 THEN Setup.sReason := 'Camera communication required';
+    RETURN;
+END_IF
+IF _bound AND (COMM <> _boundComm) THEN Setup.sReason := 'Rebinding not supported';
+    RETURN;
+END_IF
+Setup                        := SUPER^.Setup(stContext);
+IF Setup.bPassed THEN _bound := TRUE;
+    _boundComm := COMM;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ab}">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+VAR
+    status     : ST_ControllerStatus;
+    commStatus : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT bEnabled THEN RETURN;
+END_IF
+status       := _boundComm.GetControllerStatus();
+commStatus   := _boundComm.GetCommunicationStatus();
+OnReadyCheck := (status.bConnected AND status.bOperational AND status.bControllerReady)
+                AND (_boundComm.GetState() = E_ComponentState.EXECUTING)
+                AND commStatus.bFeedbackFresh AND (commStatus.eSynchronization = E_SynchronizationState.Synchronized)
+                AND (commStatus.eAuthority = E_ControlAuthority.Remote) AND NOT commStatus.bNativeFaultActive
+                AND (commStatus.nPendingErrorPlans = 0) AND NOT commStatus.bErrorPlanOverflow;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Measure" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ac}">
+      <Declaration><![CDATA[METHOD PUBLIC Measure : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd          := stCommand;
+cmd.eCommand := E_Commands.Measure;
+Measure      := SubmitCamera(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SwitchScene" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ad}">
+      <Declaration><![CDATA[METHOD PUBLIC SwitchScene : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[cmd          := stCommand;
+cmd.eCommand := E_Commands.SwitchScene;
+SwitchScene  := SubmitCamera(cmd);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SubmitCamera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ae}">
+      <Declaration><![CDATA[METHOD PRIVATE SubmitCamera : BOOL
+VAR_INPUT
+    cmd      : ST_CommandRequest;
+    nOwnerId : UDINT := 0;
+END_VAR
+
+VAR
+    empty : ST_CameraResponse;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (_skillCameraOwner <> 0) AND (nOwnerId <> _skillCameraOwner) THEN RETURN;
+END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending OR _capturePending
+    OR (cmd.stSettings.ID = 0) OR (cmd.stSettings.ID <= _lastId) THEN RETURN;
+END_IF
+IF NOT _boundComm.CanAcceptCommand(cmd) THEN RETURN;
+END_IF
+SubmitCamera                 := _boundComm.SubmitCommand(cmd);
+IF SubmitCamera THEN _lastId := cmd.stSettings.ID;
+    _pending         := TRUE;
+    _measurePending  := cmd.eCommand = E_Commands.Measure;
+    _responseElapsed := T#0S;
+    _response        := empty;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000af}">
+      <Declaration><![CDATA[METHOD PUBLIC TakePicture : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending
+    OR _capturePending THEN RETURN;
+END_IF
+IF _skillCameraOwner <> 0 THEN RETURN;
+END_IF
+TakePicture                         := HW_TakePicture();
+IF TakePicture THEN _capturePending := TRUE;
+    _captureElapsed := T#0S;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="HW_TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b0}">
+      <Declaration><![CDATA[METHOD PROTECTED HW_TakePicture : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[HW_TakePicture := FALSE; // Native acquisition implementation required.
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="HW_CaptureComplete" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b1}">
+      <Declaration><![CDATA[METHOD PROTECTED HW_CaptureComplete : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[HW_CaptureComplete := FALSE; // Native feedback required.
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetCommandResult" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b2}">
+      <Declaration><![CDATA[METHOD PUBLIC GetCommandResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetCameraResponse" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b3}">
+      <Declaration><![CDATA[METHOD PUBLIC GetCameraResponse : ST_CameraResponse
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _response.bValid AND (_response.CommandID = nCommandId) THEN GetCameraResponse := _response;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b4}">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    result  : ST_CommandResult;
+    req     : ST_Request;
+    ident   : ST_ComponentIdentity;
+    receipt : ST_RequestReceipt;
+    rr      : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
+END_IF
+IF _bound AND (COMM = _boundComm) THEN
+    IF _pending THEN
+        _responseElapsed := _responseElapsed + stContext.tCycleTime;
+        result           := _boundComm.GetCommandResult(_lastId);
+        IF result.bValid AND (result.nCommandId = _lastId) THEN
+            IF (result.eProgress = E_Progress.FINALIZED) AND (result.eResult = E_Result.SUCCESS) THEN
+                IF NOT _measurePending THEN _pending := FALSE;
+                ELSIF stNativeResponse.bValid AND (stNativeResponse.CommandID
+                    = _lastId) THEN _response := stNativeResponse;
+                    _pending                  := FALSE;
+                ELSIF (_responseElapsed >= tResponseTimeout) OR (tResponseTimeout <= T#0S) THEN
+                    _pending := FALSE;
+                    ReportFault(333, 'Camera response timeout');
+                END_IF
+            ELSIF result.eProgress = E_Progress.ABORTED THEN _pending := FALSE;
+                ReportFault(330, 'Camera command aborted');
+            END_IF
+        END_IF
+    END_IF
+    IF _capturePending THEN
+        _captureElapsed                              := _captureElapsed + stContext.tCycleTime;
+        IF HW_CaptureComplete() THEN _capturePending := FALSE;
+        ELSIF (_captureElapsed >= tResponseTimeout) OR (tResponseTimeout <= T#0S) THEN ReportFault(334,
+                                                                                                   'Camera acquisition unconfirmed');
+        END_IF
+    END_IF
+END_IF
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT OnReadyCheck() THEN ReportFault(331,
+                                                                                     'Camera communication unavailable');
+END_IF
+SUPER^.Cyclic(stContext);
+IF ((GetState() = E_ComponentState.STOPPING) OR (GetState() = E_ComponentState.FAULTED)) AND (_pending
+    OR _capturePending) AND (_stopRequestId = 0) AND _bound AND (COMM = _boundComm) THEN
+    IF _internalRequest < 16#FFFFFFFF THEN
+        _internalRequest := _internalRequest + 1;
+        req.nRequestId   := _internalRequest;
+        ident            := GetIdentity();
+        req.nCallerId    := ident.nComponentId;
+        receipt          := _boundComm.Stop(req);
+        _stopRequestId   := req.nRequestId;
+        IF NOT receipt.bAccepted THEN ReportFault(332, 'Camera stop rejected');
+        END_IF
+    END_IF
+END_IF
+IF (_stopRequestId <> 0) AND _bound AND (COMM = _boundComm) THEN
+    rr := _boundComm.GetRequestResult(_stopRequestId);
+    IF rr.bValid AND (rr.eState = E_RequestState.Completed) THEN _pending := FALSE;
+        _stopRequestId := 0;
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b5}">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmStopped := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b6}">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND OnReadyCheck();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CameraAvailable" Id="{c8bc3c7b-095e-4b72-ae38-000000000114}">
+      <Declaration><![CDATA[METHOD PUBLIC CameraAvailable : BOOL
+VAR_INPUT
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CameraAvailable := (nOwnerId <> 0) AND ((_skillCameraOwner = 0) OR (_skillCameraOwner = nOwnerId))
+                   AND NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND (GetState()
+                   = E_ComponentState.EXECUTING) AND OnReadyCheck();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReserveCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000115}">
+      <Declaration><![CDATA[METHOD PUBLIC ReserveCamera : BOOL
+VAR_INPUT
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT CameraAvailable(nOwnerId) THEN RETURN;
+END_IF
+_skillCameraOwner := nOwnerId;
+ReserveCamera     := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CameraSettled" Id="{c8bc3c7b-095e-4b72-ae38-000000000116}">
+      <Declaration><![CDATA[METHOD PUBLIC CameraSettled : BOOL
+VAR_INPUT
+    nOwnerId : UDINT;
+END_VAR
+
+VAR
+    cs : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (nOwnerId = 0) OR (_skillCameraOwner <> nOwnerId) OR NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+END_IF
+cs            := _boundComm.GetCommunicationStatus();
+CameraSettled := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND cs.bFeedbackFresh
+                 AND NOT cs.bCommandOutcomeUnknown;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000117}">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseCamera : BOOL
+VAR_INPUT
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT CameraSettled(nOwnerId) THEN RETURN;
+END_IF
+_skillCameraOwner := 0;
+ReleaseCamera     := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitSkillCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000118}">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitSkillCamera : UINT
+VAR_INPUT
+    nOwnerId   : UDINT;
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+
+VAR
+    native : ST_CommandStatus;
+    last   : UINT;
+    cmd    : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_skillCameraOwner <> nOwnerId) OR NOT CameraAvailable(nOwnerId) THEN RETURN;
+END_IF
+IF (eCommand <> E_Commands.Measure) AND (eCommand <> E_Commands.SwitchScene) THEN RETURN;
+END_IF
+native := _boundComm.GetCommandStatus();
+last   := MAX(_lastId, native.nCommandID);
+IF last = 65535 THEN RETURN;
+END_IF
+cmd.eCommand                                          := eCommand;
+cmd.stSettings                                        := stSettings;
+cmd.stSettings.ID                                     := last + 1;
+IF SubmitCamera(cmd, nOwnerId) THEN SubmitSkillCamera := cmd.stSettings.ID;
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

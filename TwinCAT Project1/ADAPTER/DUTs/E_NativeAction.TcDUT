@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_NativeAction" Id="{af64b3c9-82d1-4e95-a731-000000000001}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_NativeAction : (None := 0, Connect := 1, Disconnect := 2, Command := 3, Abort := 4, Stop := 5, Reset := 6, Recovery := 7, Pause := 8, Resume := 9);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

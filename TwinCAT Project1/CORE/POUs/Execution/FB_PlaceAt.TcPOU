@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_PlaceAt" Id="{d945c19c-c4df-4b31-93d2-000000000092}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_PlaceAt EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation><ST><![CDATA[// No local variables, device pointers or command handling.
+]]></ST></Implementation>
+    <Method Name="InitialGrip" Id="{d945c19c-c4df-4b31-93d2-000000000090}">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation><ST><![CDATA[InitialGrip := E_SkillGripExpectation.Gripped;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{d945c19c-c4df-4b31-93d2-000000000091}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
+    0  : MoveJ(Approach(), 10);
+    10 : MoveL(Target(), 20);
+    20 : Release(30);
+    30 : MoveJ(Approach(), 40);
+    40 : CompleteSkill();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

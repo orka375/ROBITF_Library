@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_SkillStepKind" Id="{d945c19c-c4df-4b31-93d2-000000000001}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_SkillStepKind : (None := 0, MoveJ := 1, MoveL := 2, Grip := 3, Release := 4, WaitPressed := 5, WaitRetract := 6, NativeMotion := 7, SelectScene := 8, Measure := 9, ClassifyColor := 10, PrepareSearch := 11, SearchLinear := 12, SaveSearchPoint := 13, RetractSearch := 14);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

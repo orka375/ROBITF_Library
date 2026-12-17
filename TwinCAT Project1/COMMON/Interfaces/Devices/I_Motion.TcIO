@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Motion" Id="{d2d34f01-2c80-4bea-ae42-000000000053}">
+    <Declaration><![CDATA[// Shared motion-device contract extracted from FB_1_UNIT.
+INTERFACE I_Motion EXTENDS I_Component
+]]></Declaration>
+    <Method Name="GetUnitStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000054}">
+      <Declaration><![CDATA[METHOD GetUnitStatus : ST_UnitStatus
+]]></Declaration>
+    </Method>
+    <Method Name="GetMotionStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000055}">
+      <Declaration><![CDATA[METHOD GetMotionStatus : ST_MotionStatus
+]]></Declaration>
+    </Method>
+    <Method Name="GetMotionEvidence" Id="{d2d34f01-2c80-4bea-ae42-000000000056}">
+      <Declaration><![CDATA[METHOD GetMotionEvidence : ST_MotionEvidence
+]]></Declaration>
+    </Method>
+    <Method Name="GetMotionLease" Id="{d2d34f01-2c80-4bea-ae42-000000000057}">
+      <Declaration><![CDATA[METHOD GetMotionLease : ST_MotionLease
+]]></Declaration>
+    </Method>
+    <Method Name="AcquireMotion" Id="{d2d34f01-2c80-4bea-ae42-000000000058}">
+      <Declaration><![CDATA[// Return nonzero token on grant, zero on rejection.
+METHOD AcquireMotion : UDINT
+VAR_INPUT
+    eOwnerType : E_MotionOwnerType;
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="HasMotionLease" Id="{d2d34f01-2c80-4bea-ae42-000000000059}">
+      <Declaration><![CDATA[METHOD HasMotionLease : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReleaseMotion" Id="{d2d34f01-2c80-4bea-ae42-00000000005a}">
+      <Declaration><![CDATA[// Release only after verified termination and valid feedback; NONE while pending.
+METHOD ReleaseMotion : E_Result
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SubmitCommand" Id="{d2d34f01-2c80-4bea-ae42-00000000005b}">
+      <Declaration><![CDATA[METHOD SubmitCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCommandResult" Id="{d2d34f01-2c80-4bea-ae42-00000000005c}">
+      <Declaration><![CDATA[METHOD GetCommandResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="StopMotion" Id="{d2d34f01-2c80-4bea-ae42-00000000005d}">
+      <Declaration><![CDATA[METHOD StopMotion : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetStopStatus" Id="{d2d34f01-2c80-4bea-ae42-00000000005e}">
+      <Declaration><![CDATA[METHOD GetStopStatus : ST_StopStatus
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

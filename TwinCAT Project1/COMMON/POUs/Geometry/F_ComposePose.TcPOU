@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_ComposePose" Id="{5c91925a-78f2-4f81-9fb5-00000000000c}" SpecialFunc="None">
+    <Declaration><![CDATA[// Local delta applied in base pose axes; not component-wise Euler addition.
+FUNCTION F_ComposePose : ST_Pose
+
+VAR_INPUT
+    stBase, stLocal : ST_Pose;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_ComposePose := F_TransformToPose(F_TransformMultiply(F_PoseToTransform(stBase),
+                                                       F_PoseToTransform(stLocal)));
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

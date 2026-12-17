@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_UR_CommandFeedback" Id="{57daee18-9c1e-4eba-901f-000000000001}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_UR_CommandFeedback : E_NativeCommandState
+
+VAR_INPUT
+    bFresh          : BOOL;
+    bActive         : BOOL;
+    nExpectedToken  : DINT;
+    nExpectedOpcode : UDINT;
+    nActualToken    : DINT;
+    nActualOpcode   : DINT;
+    nActualStatus   : DINT;
+    bIdle           : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Only a fresh RTDE sample matching both wire token and opcode may advance the command.
+F_UR_CommandFeedback := E_NativeCommandState.eNone;
+IF NOT bFresh OR NOT bActive OR (nExpectedToken <= 0) OR (nActualToken <> nExpectedToken)
+    OR (nActualOpcode <> UDINT_TO_DINT(nExpectedOpcode)) THEN RETURN;
+END_IF
+CASE nActualStatus OF
+    1 : F_UR_CommandFeedback               := E_NativeCommandState.eAcknowledged;
+    2 : F_UR_CommandFeedback               := E_NativeCommandState.eRunning;
+    3 : IF bIdle THEN F_UR_CommandFeedback := E_NativeCommandState.eCompleted;
+    END_IF
+    4 : F_UR_CommandFeedback := E_NativeCommandState.eError;
+END_CASE
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

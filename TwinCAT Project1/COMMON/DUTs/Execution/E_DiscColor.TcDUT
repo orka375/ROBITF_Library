@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_DiscColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000001}"><Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_DiscColor : (Unknown := 0, Light := 1, Dark := 2);
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

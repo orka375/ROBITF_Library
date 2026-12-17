@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_Progress" Id="{d1a825b7-0b16-4bfe-bb2c-8862a9623c51}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates command progression values.
+</summary>
+*)
+(*
+Purpose:
+Enumerates command progression values.
+*)
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_Progress:
+(
+
+    INIT         := 0,
+    ACKNOWLEDGED := 1,
+    RUNNING      := 2,
+    FINALIZED    := 3,
+    ABORTED      := 4
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

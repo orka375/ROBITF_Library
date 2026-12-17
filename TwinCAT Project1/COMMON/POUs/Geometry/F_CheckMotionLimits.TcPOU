@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_CheckMotionLimits" Id="{e603e5a1-3cb1-48c1-9391-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_CheckMotionLimits : BOOL
+
+VAR_INPUT
+    limits   : ST_Settings_MotionLimits;
+    cmd      : ST_CommandRequest;
+    feedback : ST_MotionStatus;
+END_VAR
+
+VAR
+    target : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Validate resolved commands. Native controller safety remains independent.
+F_CheckMotionLimits := FALSE;
+CASE cmd.eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
+        IF limits.bEnforceAxis THEN
+            IF NOT limits.bAxis OR NOT feedback.bFeedbackValid OR NOT feedback.bMotionStopped THEN RETURN;
+            END_IF
+            CASE cmd.eCommand OF
+                E_Commands.MoveL, E_Commands.MoveJ               : target := cmd.stSettings.Target.pose.x;
+                E_Commands.MoveLRelativ, E_Commands.MoveJRelativ : target := feedback.stJointPosition.joint1
+                    + cmd.stSettings.Pose.x;
+                E_Commands.MoveJJoints : target := cmd.stSettings.Joints.joint1;
+            END_CASE
+            IF NOT (limits.fAxisMin < limits.fAxisMax AND target >= limits.fAxisMin AND target
+                <= limits.fAxisMax
+                AND cmd.stSettings.Velocity > 0.0 AND cmd.stSettings.Velocity <= limits.fMaxVelocity
+                AND cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration
+                <= limits.fMaxAcceleration
+                AND cmd.stSettings.Deceleration > 0.0 AND cmd.stSettings.Deceleration
+                <= limits.fMaxDeceleration
+                AND cmd.stSettings.Jerk > 0.0 AND cmd.stSettings.Jerk <= limits.fMaxJerk) THEN RETURN;
+            END_IF
+        END_IF
+        IF limits.bEnforceJoints AND (cmd.eCommand = E_Commands.MoveJJoints) THEN
+            IF NOT (limits.stJointMin.joint1 < limits.stJointMax.joint1 AND cmd.stSettings.Joints.joint1
+                >= limits.stJointMin.joint1 AND cmd.stSettings.Joints.joint1 <= limits.stJointMax.joint1
+                AND limits.stJointMin.joint2 < limits.stJointMax.joint2 AND cmd.stSettings.Joints.joint2
+                >= limits.stJointMin.joint2 AND cmd.stSettings.Joints.joint2 <= limits.stJointMax.joint2
+                AND limits.stJointMin.joint3 < limits.stJointMax.joint3 AND cmd.stSettings.Joints.joint3
+                >= limits.stJointMin.joint3 AND cmd.stSettings.Joints.joint3 <= limits.stJointMax.joint3
+                AND limits.stJointMin.joint4 < limits.stJointMax.joint4 AND cmd.stSettings.Joints.joint4
+                >= limits.stJointMin.joint4 AND cmd.stSettings.Joints.joint4 <= limits.stJointMax.joint4
+                AND limits.stJointMin.joint5 < limits.stJointMax.joint5 AND cmd.stSettings.Joints.joint5
+                >= limits.stJointMin.joint5 AND cmd.stSettings.Joints.joint5 <= limits.stJointMax.joint5
+                AND limits.stJointMin.joint6 < limits.stJointMax.joint6 AND cmd.stSettings.Joints.joint6
+                >= limits.stJointMin.joint6 AND cmd.stSettings.Joints.joint6
+                <= limits.stJointMax.joint6) THEN RETURN;
+            END_IF
+        END_IF
+        IF limits.bEnforceCartesian AND ((cmd.eCommand = E_Commands.MoveL) OR (cmd.eCommand
+            = E_Commands.MoveJ)) THEN
+            IF (cmd.stSettings.Target.ref_frame <> E_RefFrame.BRF) OR NOT (limits.stCartesianMin.x
+                < limits.stCartesianMax.x AND cmd.stSettings.Target.pose.x >= limits.stCartesianMin.x
+                AND cmd.stSettings.Target.pose.x <= limits.stCartesianMax.x
+                AND limits.stCartesianMin.y < limits.stCartesianMax.y AND cmd.stSettings.Target.pose.y
+                >= limits.stCartesianMin.y AND cmd.stSettings.Target.pose.y <= limits.stCartesianMax.y
+                AND limits.stCartesianMin.z < limits.stCartesianMax.z AND cmd.stSettings.Target.pose.z
+                >= limits.stCartesianMin.z AND cmd.stSettings.Target.pose.z
+                <= limits.stCartesianMax.z) THEN RETURN;
+            END_IF
+        END_IF
+END_CASE
+F_CheckMotionLimits := TRUE;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

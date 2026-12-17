@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_ConvertJointUnits" Id="{5c91925a-78f2-4f81-9fb5-000000000015}" SpecialFunc="None">
+    <Declaration><![CDATA[// Atomic checked conversion; matrix rotation coefficients are dimensionless.
+FUNCTION F_ConvertJointUnits : BOOL
+
+VAR_INPUT
+    stValue      : ST_Joint6;
+    stFrom, stTo : ST_StandardUnits;
+END_VAR
+
+VAR_IN_OUT
+    stResult : ST_Joint6;
+END_VAR
+
+VAR
+    stCandidate : ST_Joint6;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_ConvertJointUnits := FALSE;
+stCandidate         := stValue;
+IF NOT F_ConvertRealUnits(stValue.joint1, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint1) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.joint2, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint2) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.joint3, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint3) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.joint4, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint4) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.joint5, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint5) THEN RETURN;
+END_IF
+IF NOT F_ConvertRealUnits(stValue.joint6, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint6) THEN RETURN;
+END_IF
+stResult            := stCandidate;
+F_ConvertJointUnits := TRUE;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,117 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Comm_Mecademic" Id="{af64b3c9-82d1-4e95-a731-000000000029}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Comm_Mecademic EXTENDS FB_NativeUnitAdapter
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+]]></ST></Implementation>
+    <Method Name="HW_SupportsCommand" Id="{af64b3c9-82d1-4e95-a731-00000000002a}">
+      <Declaration><![CDATA[METHOD PUBLIC HW_SupportsCommand : BOOL
+VAR_INPUT
+    eCommand : E_Commands;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eCommand OF
+    E_Commands.MoveJJoints, E_Commands.MoveJ, E_Commands.MoveL, E_Commands.SetTCP, E_Commands.Homing : HW_SupportsCommand := TRUE;
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Encode" Id="{af64b3c9-82d1-4e95-a731-00000000002b}">
+      <Declaration><![CDATA[METHOD PROTECTED Encode : BOOL
+VAR_INPUT
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+
+VAR_IN_OUT
+    stEncoded : ST_NativeRequest;
+END_VAR
+
+VAR
+    i    : INT;
+    pose : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Native motion opcodes from V1: MoveJoints=1, MovePose=2, MoveLin=3, SetTRF=13.
+CASE eCommand OF
+    E_Commands.Homing:
+        stEncoded.nOpcode := 100;
+        Encode            := TRUE;
+        RETURN;
+    E_Commands.MoveJJoints:
+        stEncoded.nOpcode       := 1;
+        stEncoded.aArguments[1] := stSettings.Joints.joint1;
+        stEncoded.aArguments[2] := stSettings.Joints.joint2;
+        stEncoded.aArguments[3] := stSettings.Joints.joint3;
+        stEncoded.aArguments[4] := stSettings.Joints.joint4;
+        stEncoded.aArguments[5] := stSettings.Joints.joint5;
+        stEncoded.aArguments[6] := stSettings.Joints.joint6;
+        FOR i                   := 1 TO 6 DO
+            IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN RETURN;
+            END_IF
+            stEncoded.aArguments[i] := stEncoded.aArguments[i] * 57.29577951308232;
+        END_FOR
+    E_Commands.MoveJ, E_Commands.MoveL, E_Commands.SetTCP:
+        IF eCommand = E_Commands.SetTCP THEN
+            pose              := stSettings.Pose;
+            stEncoded.nOpcode := 13;
+        ELSE
+            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+            END_IF
+            pose                                                  := stSettings.Target.pose;
+            IF eCommand = E_Commands.MoveJ THEN stEncoded.nOpcode := 2;
+            ELSE stEncoded.nOpcode                                := 3;
+            END_IF
+        END_IF
+        IF NOT (ABS(pose.x) <= 1.0E6 AND ABS(pose.y) <= 1.0E6 AND ABS(pose.z) <= 1.0E6
+            AND ABS(pose.roll) <= 6.283185307179586 AND ABS(pose.pitch) <= 6.283185307179586 AND ABS(pose.yaw)
+            <= 6.283185307179586) THEN RETURN;
+        END_IF
+        pose                    := F_Meca_ConvertPose(pose, TRUE);
+        stEncoded.aArguments[1] := pose.x;
+        stEncoded.aArguments[2] := pose.y;
+        stEncoded.aArguments[3] := pose.z;
+        stEncoded.aArguments[4] := pose.roll;
+        stEncoded.aArguments[5] := pose.pitch;
+        stEncoded.aArguments[6] := pose.yaw;
+
+    ELSE RETURN;
+END_CASE
+IF eCommand <> E_Commands.SetTCP THEN
+    IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6) THEN RETURN;
+    END_IF
+    IF (eCommand = E_Commands.MoveL) AND NOT (stSettings.Velocity >= 0.001 AND stSettings.Velocity
+        <= 1000.0) THEN RETURN;
+    END_IF
+    stEncoded.fVelocity     := stSettings.Velocity;
+    stEncoded.fAcceleration := stSettings.Acceleration;
+END_IF
+Encode := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CategorizeError" Id="{ace376b4-d45f-4ada-981f-000000000005}">
+      <Declaration><![CDATA[METHOD PROTECTED CategorizeError : ST_ErrorClassification
+VAR_INPUT
+    stError : ST_NativeError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CategorizeError := SUPER^.CategorizeError(stError);
+IF stError.eSource <> E_ErrorSource.Controller THEN RETURN;
+END_IF
+CASE stError.nCode OF
+    1000, 1001, 1002, 1003, 1005, 1006, 1007, 1010, 1011, 1012, 1016:
+        CategorizeError.sDescription := 'Mecademic command rejection; correct command or robot state';
+    3005, 3029, 3041, 3049:
+        CategorizeError.sDescription := 'Mecademic motion fault; inspect workspace and robot';
+    3006, 3009, 3026, 3047:
+        CategorizeError.sDescription   := 'Mecademic controller or hardware fault; service required';
+        CategorizeError.aRecovery[1]   := E_ErrorRecovery.ServiceRequired;
+        CategorizeError.nRecoverySteps := 1;
+    3032, 3070, 3081, 3084:
+        CategorizeError.eCategory    := E_MessageCategories.Safety;
+        CategorizeError.sDescription := 'Mecademic safety event; external safety diagnosis';
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

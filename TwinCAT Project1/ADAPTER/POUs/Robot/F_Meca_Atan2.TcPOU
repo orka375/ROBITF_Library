@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_Meca_Atan2" Id="{0a7e0632-39a1-4ab5-826a-000000000001}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_Meca_Atan2 : LREAL
+
+VAR_INPUT
+    yy, xx : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Compatibility wrapper; use COMMON F_Atan2 for new code.
+F_Meca_Atan2 := F_Atan2(yy, xx);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,529 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_Transport_Mecademic" Id="{de8c83c2-ecfd-4f4e-b56d-000000000003}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Transport_Mecademic
+
+VAR_INPUT
+    stRequest : ST_NativeRequest;
+    bHardwareEnabled : BOOL;
+    bRemoteAuthority : BOOL;
+    bMotionPermitted : BOOL;
+    bResetPermitted : BOOL;
+    bActivateRequest : BOOL; // Explicit operator/application request, rising edge.
+    bDeactivateRequest : BOOL;
+    bResumeEmptyQueueRequest : BOOL;
+    bInProcessDataValid : BOOL;
+    nNativeSampleSequence : UDINT; // Real EtherCAT receive generation; never a PLC scan counter.
+    bInBusy, bInActivated, bInHomed, bInCollision, bInWorkZone, bInMonitoringMode : BOOL;
+    nInErrorCode, nInCheckpointReached, nInCheckpointDiscarded, nInMoveId, nInFifoSpace : UINT;
+    bInPaused, bInEob, bInEom, bInCleared, bInExcessiveTorque : BOOL;
+    bInEStop, bInPStop2, bInConnectionDropped, bInResetReady, bInVMotorOn : BOOL;
+    rInJoint1, rInJoint2, rInJoint3, rInJoint4, rInJoint5, rInJoint6 : REAL;
+    rInTcpX, rInTcpY, rInTcpZ, rInTcpRx, rInTcpRy, rInTcpRz : REAL;
+    nInDynamicType0, nInDynamicType1, nInDynamicType2, nInDynamicType3 : UDINT;
+    // Independent, synchronized native velocity sample. No fabricated zero velocities.
+    bVelocityFeedbackValid     : BOOL;
+    nVelocitySampleSequence    : UDINT;
+    stJointVelocity            : ST_Joint6; // rad/skillstep
+    fStopVelocityTolerance     : LREAL := 0.0001;
+    nFifoCapacity              : UINT; // Commission against exact ESI/firmware. Zero disables dispatch.
+    fJointVelocityLimitPct     : REAL  := 4.0;
+    fJointAccelerationPct      : REAL  := 10.0;
+    bUseExplicitVelocityMode   : BOOL  := TRUE;
+    bTCPConfigurationPermitted : BOOL; // Explicit commissioning permission for SetTRF.
+    fCartesianLinearLimit      : REAL  := 25.0; // mm/skillstep
+    fCartesianAngularLimitDegS : REAL  := 10.0;
+    fCartesianAccelerationPct  : REAL  := 10.0;
+    fCartesianCoordinateLimit  : LREAL := 1000.0; // mm, not a safety envelope.
+    tPDOWatchdog               : TIME  := T#500MS;
+END_VAR
+
+VAR_OUTPUT
+    stFeedback : ST_NativeFeedback;
+    // Link these outputs to the V1-equivalent EtherCAT PDOs in the application.
+    bOutDeactivate, bOutActivate, bOutHome, bOutResetError, bOutReservedControlBit           : BOOL;
+    bOutRecoveryMode, bOutDisableEtherCAT                                                    : BOOL;
+    nOutMoveId                                                                               : UINT;
+    bOutSetPoint, bOutPause, bOutClearMove, bOutResume, bOutUseVariables                     : BOOL;
+    nOutMotionCommand                                                                        : UDINT;
+    rOutArgument1, rOutArgument2, rOutArgument3, rOutArgument4, rOutArgument5, rOutArgument6 : REAL;
+    nOutHostTime                                                                             : UDINT;
+    bOutBrakesControlAllowed, bOutBrakesEngaged                                              : BOOL;
+    nOutDynamicType0                                                                         : UDINT := 42;
+    nOutDynamicType1                                                                         : UDINT := 44;
+    nOutDynamicType2                                                                         : UDINT := 40;
+    nOutDynamicType3                                                                         : UDINT := 41;
+END_VAR
+
+VAR
+    _connected, _valid, _fresh, _fault, _stationary, _queueEmpty, _nativeIdle, _motionAllowed : BOOL;
+    _lastSample, _lastRequest : UDINT;
+    _active : ST_NativeRequest;
+    _phase : UINT;
+    _wireId, _checkpoint : UINT;
+    _settingsCount, _settingIndex : UINT;
+    _settingsOp : ARRAY[1..4] OF UDINT;
+    _settingsValue : ARRAY[1..4] OF REAL;
+    _stopPending, _stopConfirmed, _clearOwned, _resetPending : BOOL;
+    _stopSequence, _resetSequence, _stopStartSample, _resetStartSample : UDINT;
+    _activatePending, _deactivatePending, _resumePending : BOOL;
+    _activateLast, _deactivateLast, _resumeLast : BOOL;
+    _activationEdge, _deactivationEdge, _resumeEdge : BOOL;
+    _targetValid, _dynamicsValid : BOOL;
+    _jointPct : LREAL;
+    _nativePose : ST_Pose;
+    _pdoWatch : TON;
+    _idx, _errorCount : UINT;
+    _blankError : ST_NativeError;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Application owns physical PDO mapping and supplies one coherent fresh receive image.
+_activationEdge := bActivateRequest AND NOT _activateLast;
+_deactivationEdge := bDeactivateRequest AND NOT _deactivateLast;
+_resumeEdge := bResumeEmptyQueueRequest AND NOT _resumeLast;
+_activateLast := bActivateRequest;
+_deactivateLast := bDeactivateRequest;
+_resumeLast := bResumeEmptyQueueRequest;
+_valid := bHardwareEnabled AND bInProcessDataValid AND NOT bInConnectionDropped AND (nNativeSampleSequence
+    <> 0)
+          AND (nInDynamicType0 = nOutDynamicType0) AND (nInDynamicType1 = nOutDynamicType1)
+          AND (nInDynamicType2 = nOutDynamicType2) AND (nInDynamicType3 = nOutDynamicType3)
+          AND (ABS(rInJoint1) <= 1.0E6) AND (ABS(rInJoint2) <= 1.0E6) AND (ABS(rInJoint3) <= 1.0E6)
+          AND (ABS(rInJoint4) <= 1.0E6) AND (ABS(rInJoint5) <= 1.0E6) AND (ABS(rInJoint6) <= 1.0E6)
+          AND (ABS(rInTcpX) <= 1.0E6) AND (ABS(rInTcpY) <= 1.0E6) AND (ABS(rInTcpZ) <= 1.0E6)
+          AND (ABS(rInTcpRx) <= 1.0E6) AND (ABS(rInTcpRy) <= 1.0E6) AND (ABS(rInTcpRz) <= 1.0E6);
+_fresh                     := _valid AND (nNativeSampleSequence <> _lastSample);
+IF _fresh THEN _lastSample := nNativeSampleSequence;
+END_IF
+_pdoWatch(IN := _valid AND NOT _fresh, PT := tPDOWatchdog);
+_valid      := _valid AND NOT _pdoWatch.Q AND (tPDOWatchdog > T#0S);
+_fresh      := _fresh AND _valid;
+_fault      := (nInErrorCode <> 0) OR bInEStop OR bInPStop2 OR bInCollision OR bInExcessiveTorque;
+_nativeIdle := _valid AND bInEom AND NOT bInBusy;
+_queueEmpty := _nativeIdle AND (nFifoCapacity > 0) AND (nInFifoSpace = nFifoCapacity);
+_stationary := _nativeIdle AND bVelocityFeedbackValid AND (nVelocitySampleSequence = nNativeSampleSequence)
+               AND (fStopVelocityTolerance > 0.0)
+               AND (ABS(stJointVelocity.joint1) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint2)
+               <= fStopVelocityTolerance)
+               AND (ABS(stJointVelocity.joint3) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint4)
+               <= fStopVelocityTolerance)
+               AND (ABS(stJointVelocity.joint5) <= fStopVelocityTolerance) AND (ABS(stJointVelocity.joint6)
+               <= fStopVelocityTolerance);
+_motionAllowed := _connected AND _valid AND bRemoteAuthority AND bMotionPermitted AND NOT bInMonitoringMode
+                  AND NOT _fault;
+IF NOT _valid THEN
+    _connected                                    := FALSE;
+    _phase                                        := 0;
+    _stopPending                                  := FALSE;
+    _stopConfirmed                                := FALSE;
+    _clearOwned                                   := FALSE;
+    _activatePending                              := FALSE;
+    _deactivatePending                            := FALSE;
+    _resumePending                                := FALSE;
+    _resetPending                                 := FALSE;
+    bOutSetPoint                                  := FALSE;
+    bOutHome                                      := FALSE;
+    stFeedback.stFeedback.bCommandOutcomeValid    := FALSE;
+    stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
+END_IF
+IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
+    _lastRequest                 := stRequest.nSequence;
+    stFeedback.nAcceptedSequence := _lastRequest;
+    CASE stRequest.eAction OF
+        E_NativeAction.Connect:
+            _connected := TRUE;
+        E_NativeAction.Disconnect:
+            IF _queueEmpty AND _stationary AND (_phase = 0) AND NOT _stopPending AND NOT _resetPending THEN
+                _connected       := FALSE;
+                _activatePending := FALSE;
+                _resumePending   := FALSE;
+                _clearOwned      := FALSE;
+            END_IF
+        E_NativeAction.Command:
+            _targetValid := TRUE;
+            FOR _idx     := 1 TO 6 DO
+                IF NOT (ABS(stRequest.aArguments[_idx]) <= 1.0E6) THEN _targetValid := FALSE;
+                END_IF
+            END_FOR
+            _dynamicsValid := FALSE;
+            _jointPct      := 0.0;
+            CASE stRequest.nOpcode OF
+                1, 2:
+                    IF (stRequest.fVelocity > 0.0) AND (stRequest.fVelocity <= 1.0E6)
+                        AND (fJointVelocityLimitPct >= 0.001) AND (fJointVelocityLimitPct <= 100.0)
+                        AND (fJointAccelerationPct >= 0.001) AND (fJointAccelerationPct <= 100.0) THEN
+                        _jointPct := MIN(REAL_TO_LREAL(fJointVelocityLimitPct),
+                                         stRequest.fVelocity * 57.29577951308232 / 5.0);
+                        _dynamicsValid := _jointPct >= 0.001;
+                    END_IF
+                3:
+                    _dynamicsValid := (stRequest.fVelocity >= 0.001) AND (stRequest.fVelocity <= 1000.0)
+                                      AND (fCartesianLinearLimit >= 0.001) AND (fCartesianLinearLimit <= 1000.0)
+                                      AND (fCartesianAngularLimitDegS >= 0.001) AND (fCartesianAngularLimitDegS <= 1000.0)
+                                      AND (fCartesianAccelerationPct >= 0.001) AND (fCartesianAccelerationPct <= 100.0);
+                    13  : _dynamicsValid := bTCPConfigurationPermitted;
+                    100 : _dynamicsValid := TRUE;
+            END_CASE
+            IF (stRequest.nOpcode = 2) OR (stRequest.nOpcode = 3) OR (stRequest.nOpcode = 13) THEN
+                FOR _idx := 1 TO 3 DO
+                    IF NOT (ABS(stRequest.aArguments[_idx])
+                        <= fCartesianCoordinateLimit) THEN _targetValid := FALSE;
+                    END_IF
+                END_FOR
+                FOR _idx := 4 TO 6 DO
+                    IF NOT (ABS(stRequest.aArguments[_idx]) <= 180.000001) THEN _targetValid := FALSE;
+                    END_IF
+                END_FOR
+            END_IF
+            IF _motionAllowed AND _queueEmpty AND _stationary AND (_phase = 0) AND NOT _stopPending
+                AND NOT _resetPending
+                AND NOT _activatePending AND NOT _deactivatePending AND NOT _resumePending AND NOT bInPaused
+                AND bInActivated AND (stRequest.nCommandId <> 0)
+                AND _dynamicsValid AND _targetValid
+                AND ((stRequest.nOpcode = 100) OR (stRequest.nOpcode = 13) OR (bInHomed
+                AND ((stRequest.nOpcode = 1) OR (stRequest.nOpcode = 2) OR (stRequest.nOpcode = 3)))) THEN
+                _active                                    := stRequest;
+                _stopConfirmed                             := FALSE;
+                stFeedback.stCommand.nCommandID            := _active.nCommandId;
+                stFeedback.stCommand.nErrorId              := 0;
+                stFeedback.stCommand.eState                := E_NativeCommandState.eAcknowledged;
+                stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+                IF _active.nOpcode = 100 THEN
+                    _phase   := 40;
+                    bOutHome := NOT bInHomed;
+                ELSE
+                    _settingsCount := 0;
+                    IF _active.nOpcode <> 13 THEN
+                        IF bUseExplicitVelocityMode THEN
+                            _settingsCount    := 1;
+                            _settingsOp[1]    := 49;
+                            _settingsValue[1] := 0.0;
+                        END_IF
+                        IF _active.nOpcode = 3 THEN
+                            _settingsCount                 := _settingsCount + 1;
+                            _settingsOp[_settingsCount]    := 11;
+                            _settingsValue[_settingsCount] := LREAL_TO_REAL(MIN(_active.fVelocity,
+                                                                                REAL_TO_LREAL(fCartesianLinearLimit)));
+                            _settingsCount                 := _settingsCount + 1;
+                            _settingsOp[_settingsCount]    := 10;
+                            _settingsValue[_settingsCount] := fCartesianAngularLimitDegS;
+                            _settingsCount                 := _settingsCount + 1;
+                            _settingsOp[_settingsCount]    := 12;
+                            _settingsValue[_settingsCount] := fCartesianAccelerationPct;
+                        ELSE
+                            _settingsCount                 := _settingsCount + 1;
+                            _settingsOp[_settingsCount]    := 8;
+                            _settingsValue[_settingsCount] := LREAL_TO_REAL(_jointPct);
+                            _settingsCount                 := _settingsCount + 1;
+                            _settingsOp[_settingsCount]    := 9;
+                            _settingsValue[_settingsCount] := fJointAccelerationPct;
+                        END_IF
+                    END_IF
+                    IF _settingsCount > 0 THEN
+                        _settingIndex := 1;
+                        _phase        := 5;
+                        QueueWire(_settingsOp[_settingIndex], _settingsValue[_settingIndex], FALSE);
+                    ELSE
+                        QueueWire(_active.nOpcode, 0.0, TRUE);
+                        _phase := 10;
+                    END_IF
+                END_IF
+            ELSIF _phase = 0 THEN
+                stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
+                stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
+                stFeedback.stFeedback.nOutcomeCommandId    := stRequest.nCommandId;
+                stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.NotExecuted;
+                stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+            END_IF
+        E_NativeAction.Stop, E_NativeAction.Abort:
+            IF _connected AND NOT _stopPending THEN
+                _stopPending                    := TRUE;
+                _stopConfirmed                  := FALSE;
+                _clearOwned                     := FALSE;
+                _stopSequence                   := stRequest.nStopSequence;
+                _stopStartSample                := nNativeSampleSequence;
+                stFeedback.stStop.nStopSequence := _stopSequence;
+                stFeedback.stStop.eProgress     := E_Progress.RUNNING;
+                _phase                          := 0;
+                bOutSetPoint                    := FALSE;
+                bOutHome                        := FALSE;
+                _resumePending                  := FALSE;
+                _activatePending                := FALSE;
+                _resetPending                   := FALSE;
+                IF stFeedback.stCommand.eState <> E_NativeCommandState.eCompleted THEN
+                    stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
+                    stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+                END_IF
+            END_IF
+        E_NativeAction.Reset:
+            IF bResetPermitted AND _connected AND bRemoteAuthority AND _stationary AND _queueEmpty AND (_phase
+                = 0)
+                AND NOT _stopPending AND NOT _resetPending AND NOT bInEStop AND NOT bInPStop2
+                AND NOT bInCollision
+                AND (stRequest.eRecoveryAction = E_ErrorRecovery.ResetError)
+                AND (stRequest.nRecoveryActionSequence <> 0) THEN
+                _resetPending                                 := TRUE;
+                _resetSequence                                := stRequest.nRecoveryActionSequence;
+                _resetStartSample                             := nNativeSampleSequence;
+                stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
+            END_IF
+    END_CASE
+END_IF
+// Authority and hardware conditions are checked continuously, not just at dispatch.
+IF (_phase <> 0) AND (NOT _motionAllowed OR NOT bInActivated OR bInPaused
+    OR ((_active.nOpcode = 13) AND NOT bTCPConfigurationPermitted)
+    OR ((_active.nOpcode <> 100) AND (_active.nOpcode <> 13) AND NOT bInHomed)) THEN
+    _phase                                     := 0;
+    bOutSetPoint                               := FALSE;
+    bOutHome                                   := FALSE;
+    stFeedback.stCommand.eState                := E_NativeCommandState.eError;
+    stFeedback.stCommand.nErrorId              := UINT_TO_UDINT(nInErrorCode);
+    stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+END_IF
+IF _fresh AND _motionAllowed AND (_phase <> 0) AND NOT _stopPending THEN
+    CASE _phase OF
+        5:
+            IF bOutSetPoint AND (nInMoveId = nOutMoveId) THEN
+                bOutSetPoint  := FALSE;
+                _settingIndex := _settingIndex + 1;
+                _phase        := 6;
+            END_IF
+        6: // One low SetPoint image between successive wire commands.
+            IF (nInFifoSpace > 0) AND (nInFifoSpace <= nFifoCapacity) THEN
+                IF _settingIndex <= _settingsCount THEN
+                    QueueWire(_settingsOp[_settingIndex], _settingsValue[_settingIndex], FALSE);
+                    _phase := 5;
+                ELSE QueueWire(_active.nOpcode, 0.0, TRUE);
+                    _phase := 10;
+                END_IF
+            END_IF
+        10:
+            IF bOutSetPoint AND (nInMoveId = nOutMoveId) THEN
+                bOutSetPoint                := FALSE;
+                _phase                      := 11;
+                stFeedback.stCommand.eState := E_NativeCommandState.eRunning;
+            END_IF
+        11:
+            IF (nInFifoSpace > 0) AND (nInFifoSpace <= nFifoCapacity) THEN
+                REPEAT
+                    _checkpoint := (_checkpoint MOD 1000) + 1;
+                UNTIL (_checkpoint <> nInCheckpointReached) AND (_checkpoint <> nInCheckpointDiscarded)
+                END_REPEAT
+                QueueWire(17, UINT_TO_REAL(_checkpoint), FALSE);
+                _phase := 20;
+            END_IF
+        20:
+            IF bOutSetPoint AND (nInMoveId = nOutMoveId) THEN bOutSetPoint := FALSE;
+                _phase := 30;
+            END_IF
+        30:
+            IF nInCheckpointDiscarded = _checkpoint THEN
+                _phase                      := 0;
+                stFeedback.stCommand.eState := E_NativeCommandState.eFailed;
+            ELSIF (nInCheckpointReached = _checkpoint) AND _queueEmpty AND _stationary THEN
+                CompleteCommand();
+            END_IF
+        40:
+            IF bInHomed AND _stationary THEN bOutHome := FALSE;
+                CompleteCommand();
+            ELSIF bInBusy THEN stFeedback.stCommand.eState := E_NativeCommandState.eRunning;
+            END_IF
+    END_CASE
+END_IF
+IF _stopPending AND _fresh AND (nNativeSampleSequence <> _stopStartSample) AND bInCleared AND bInPaused
+    AND _queueEmpty AND _stationary THEN
+    _stopPending                := FALSE;
+    _stopConfirmed              := TRUE;
+    _clearOwned                 := TRUE;
+    stFeedback.stStop.eProgress := E_Progress.FINALIZED;
+END_IF
+IF _resetPending THEN
+    IF NOT bResetPermitted OR NOT _valid OR bInEStop OR bInPStop2 OR bInCollision THEN _resetPending := FALSE;
+    ELSIF _fresh AND (nNativeSampleSequence <> _resetStartSample) AND NOT _fault THEN
+        _resetPending                                  := FALSE;
+        stFeedback.stFeedback.bRecoveryActionComplete  := TRUE;
+        stFeedback.stFeedback.eCompletedRecoveryAction := E_ErrorRecovery.ResetError;
+        stFeedback.stFeedback.nRecoveryActionSequence  := _resetSequence;
+    END_IF
+END_IF
+IF _deactivationEdge AND _connected AND _queueEmpty AND _stationary AND (_phase = 0) AND NOT _stopPending THEN
+    _deactivatePending := TRUE;
+    _activatePending   := FALSE;
+    _resumePending     := FALSE;
+END_IF
+IF _activationEdge AND _motionAllowed AND _queueEmpty AND _stationary AND NOT bInActivated
+    AND NOT _deactivatePending AND NOT _stopPending THEN
+    _activatePending := TRUE;
+END_IF
+IF _resumeEdge AND _motionAllowed AND _clearOwned AND bInPaused AND _queueEmpty AND _stationary
+    AND NOT _stopPending AND (_phase = 0) THEN
+    _resumePending := TRUE;
+    _clearOwned    := FALSE;
+END_IF
+IF NOT _motionAllowed OR bInActivated THEN _activatePending := FALSE;
+END_IF
+IF NOT _connected OR (NOT bInActivated AND _stationary) THEN _deactivatePending := FALSE;
+END_IF
+IF NOT _motionAllowed OR NOT bInPaused THEN _resumePending := FALSE;
+END_IF
+bOutActivate             := _activatePending AND _valid;
+bOutDeactivate           := _deactivatePending AND _valid;
+bOutResetError           := _resetPending AND _valid AND bInResetReady AND (nInErrorCode <> 0);
+bOutClearMove            := _stopPending AND _valid;
+bOutResume               := _resumePending AND _valid;
+bOutReservedControlBit   := FALSE;
+bOutRecoveryMode         := FALSE;
+bOutDisableEtherCAT      := FALSE;
+bOutBrakesControlAllowed := FALSE;
+bOutBrakesEngaged        := FALSE;
+bOutPause                := FALSE;
+bOutUseVariables         := FALSE;
+IF NOT bOutSetPoint THEN
+    nOutMoveId        := 0;
+    nOutMotionCommand := 0;
+    rOutArgument1     := 0;
+    rOutArgument2     := 0;
+    rOutArgument3     := 0;
+    rOutArgument4     := 0;
+    rOutArgument5     := 0;
+    rOutArgument6     := 0;
+END_IF
+// Map feedback without asserting safety-rated status or velocity from EOM alone.
+stFeedback.stController.bConnected       := _connected AND _valid;
+stFeedback.stController.bOperational     := stFeedback.stController.bConnected AND NOT bInMonitoringMode;
+stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _fault;
+stFeedback.stFeedback.bValid             := stFeedback.stController.bConnected;
+stFeedback.stFeedback.nSequence          := _lastSample;
+IF bRemoteAuthority
+    AND NOT bInMonitoringMode THEN stFeedback.stFeedback.eAuthority := E_ControlAuthority.Remote;
+ELSE stFeedback.stFeedback.eAuthority := E_ControlAuthority.Local;
+END_IF
+stFeedback.stFeedback.bNativeQueueEmpty := _queueEmpty AND (_phase = 0) AND NOT _stopPending;
+stFeedback.stFeedback.bFaultActive      := _fault;
+stFeedback.stFeedback.nNativeErrorCode  := UINT_TO_UDINT(nInErrorCode);
+_errorCount                             := 0;
+FOR _idx                                := 1 TO 8 DO stFeedback.stFeedback.aNativeErrors[_idx] := _blankError;
+END_FOR
+IF nInErrorCode <> 0 THEN AddError(E_ErrorSource.Controller, UINT_TO_UDINT(nInErrorCode), 0);
+END_IF
+IF bInEStop THEN AddError(E_ErrorSource.Safety, 0, 1);
+END_IF
+IF bInPStop2 THEN AddError(E_ErrorSource.Safety, 0, 2);
+END_IF
+IF bInCollision THEN AddError(E_ErrorSource.Safety, 0, 3);
+END_IF
+IF bInExcessiveTorque THEN AddError(E_ErrorSource.Controller, 0, 4);
+END_IF
+stFeedback.stFeedback.nNativeErrors  := _errorCount;
+stFeedback.stCommand.bValid          := stFeedback.stController.bConnected;
+stFeedback.stUnit.bPowered           := _valid AND bInActivated;
+stFeedback.stUnit.bHomed             := _valid AND bInHomed;
+stFeedback.stUnit.bError             := _fault;
+stFeedback.stUnit.bEmergencyStop     := bInEStop;
+stFeedback.stUnit.bProtectiveStop    := bInPStop2;
+stFeedback.stUnit.bInCollision       := bInCollision;
+stFeedback.stEvidence.bFeedbackValid := stFeedback.stController.bConnected;
+stFeedback.stEvidence.bVelocityValid := stFeedback.stEvidence.bFeedbackValid AND bVelocityFeedbackValid
+                                        AND (nVelocitySampleSequence = nNativeSampleSequence);
+stFeedback.stEvidence.bNativeMotionActive  := bInBusy OR NOT bInEom OR (_phase <> 0);
+stFeedback.stEvidence.bWithinStopTolerance := _stationary;
+stFeedback.stEvidence.eState               := E_MotionEvidence.eUnknown;
+IF stFeedback.stEvidence.bFeedbackValid THEN
+    IF _stationary THEN stFeedback.stEvidence.eState              := E_MotionEvidence.eStationary;
+    ELSIF bInBusy OR NOT bInEom THEN stFeedback.stEvidence.eState := E_MotionEvidence.eMoving;
+    END_IF
+END_IF
+stFeedback.stMotion.bFeedbackValid := stFeedback.stEvidence.bFeedbackValid;
+stFeedback.stMotion.bMotionStopped := stFeedback.stMotion.bFeedbackValid AND _stationary AND (_phase = 0);
+stFeedback.stMotion.bMoving        := stFeedback.stMotion.bFeedbackValid AND (stFeedback.stEvidence.eState
+    = E_MotionEvidence.eMoving);
+stFeedback.stMotion.bPaused                      := _valid AND bInPaused;
+stFeedback.stMotion.eMotionEvidence              := stFeedback.stEvidence.eState;
+stFeedback.stMotion.stJointPosition.joint1       := REAL_TO_LREAL(rInJoint1) / 57.29577951308232;
+stFeedback.stMotion.stJointPosition.joint2       := REAL_TO_LREAL(rInJoint2) / 57.29577951308232;
+stFeedback.stMotion.stJointPosition.joint3       := REAL_TO_LREAL(rInJoint3) / 57.29577951308232;
+stFeedback.stMotion.stJointPosition.joint4       := REAL_TO_LREAL(rInJoint4) / 57.29577951308232;
+stFeedback.stMotion.stJointPosition.joint5       := REAL_TO_LREAL(rInJoint5) / 57.29577951308232;
+stFeedback.stMotion.stJointPosition.joint6       := REAL_TO_LREAL(rInJoint6) / 57.29577951308232;
+stFeedback.stMotion.stJointVelocity              := stJointVelocity;
+_nativePose.x                                    := REAL_TO_LREAL(rInTcpX);
+_nativePose.y                                    := REAL_TO_LREAL(rInTcpY);
+_nativePose.z                                    := REAL_TO_LREAL(rInTcpZ);
+_nativePose.roll                                 := REAL_TO_LREAL(rInTcpRx);
+_nativePose.pitch                                := REAL_TO_LREAL(rInTcpRy);
+_nativePose.yaw                                  := REAL_TO_LREAL(rInTcpRz);
+IF _valid THEN stFeedback.stMotion.stTCPPosition := F_Meca_ConvertPose(_nativePose, FALSE);
+END_IF
+stFeedback.stStop.bFeedbackValid      := stFeedback.stEvidence.bFeedbackValid AND (_stopSequence <> 0);
+stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _stationary
+                                         AND _queueEmpty;
+]]></ST>
+    </Implementation>
+    <Method Name="AddError" Id="{de8c83c2-ecfd-4f4e-b56d-000000000067}">
+      <Declaration><![CDATA[METHOD PRIVATE AddError
+VAR_INPUT
+    eSource  : E_ErrorSource;
+    nCode    : UDINT;
+    nSubCode : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _errorCount >= 8 THEN stFeedback.stFeedback.bNativeErrorOverflow := TRUE;
+    RETURN;
+END_IF
+_errorCount                                               := _errorCount + 1;
+stFeedback.stFeedback.aNativeErrors[_errorCount].bActive  := TRUE;
+stFeedback.stFeedback.aNativeErrors[_errorCount].eSource  := eSource;
+stFeedback.stFeedback.aNativeErrors[_errorCount].nCode    := nCode;
+stFeedback.stFeedback.aNativeErrors[_errorCount].nSubCode := nSubCode;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CompleteCommand" Id="{de8c83c2-ecfd-4f4e-b56d-000000000066}">
+      <Declaration><![CDATA[METHOD PRIVATE CompleteCommand
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_phase                                     := 0;
+stFeedback.stCommand.eState                := E_NativeCommandState.eCompleted;
+stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+stFeedback.stFeedback.nOutcomeCommandId    := _active.nCommandId;
+stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.Completed;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="QueueWire" Id="{de8c83c2-ecfd-4f4e-b56d-000000000065}">
+      <Declaration><![CDATA[METHOD PRIVATE QueueWire
+VAR_INPUT
+    nOpcode    : UDINT;
+    fFirst     : REAL;
+    bUseTarget : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[REPEAT
+    _wireId := (_wireId MOD 1000) + 1;
+UNTIL _wireId <> nInMoveId
+END_REPEAT
+nOutMoveId        := _wireId;
+nOutMotionCommand := nOpcode;
+rOutArgument1     := fFirst;
+rOutArgument2     := 0;
+rOutArgument3     := 0;
+rOutArgument4     := 0;
+rOutArgument5     := 0;
+rOutArgument6     := 0;
+IF bUseTarget THEN
+    rOutArgument1 := LREAL_TO_REAL(_active.aArguments[1]);
+    rOutArgument2 := LREAL_TO_REAL(_active.aArguments[2]);
+    rOutArgument3 := LREAL_TO_REAL(_active.aArguments[3]);
+    rOutArgument4 := LREAL_TO_REAL(_active.aArguments[4]);
+    rOutArgument5 := LREAL_TO_REAL(_active.aArguments[5]);
+    rOutArgument6 := LREAL_TO_REAL(_active.aArguments[6]);
+END_IF
+bOutSetPoint := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

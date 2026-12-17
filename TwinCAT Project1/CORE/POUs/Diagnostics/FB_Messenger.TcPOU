@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Messenger" Id="{4e6478dd-bde0-4a16-9f8b-000000000014}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Messenger
+
+VAR
+    _entries  : ARRAY[1..16] OF ST_DiagnosticEntry;
+    _count    : UINT;
+    _overflow : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    <Method Name="SetFault" Id="{4e6478dd-bde0-4a16-9f8b-000000000015}">
+      <Declaration><![CDATA[METHOD PUBLIC SetFault
+VAR_INPUT
+    nSourceId     : UDINT;
+    nDiagnosticId : UDINT;
+    sMessage      : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Clear" Id="{4e6478dd-bde0-4a16-9f8b-000000000016}">
+      <Declaration><![CDATA[METHOD PUBLIC Clear
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Called only by verified lifecycle recovery. Preserve history.
+FOR i := 1 TO _count DO _entries[i].bActive := FALSE;
+END_FOR
+_overflow := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Count" Id="{4e6478dd-bde0-4a16-9f8b-000000000017}">
+      <Declaration><![CDATA[METHOD PUBLIC Count : UINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[Count := _count;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Get" Id="{4e6478dd-bde0-4a16-9f8b-000000000018}">
+      <Declaration><![CDATA[METHOD PUBLIC Get : ST_DiagnosticEntry
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+
+VAR
+    _empty : ST_DiagnosticEntry;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Get                                              := _empty;
+IF (nIndex >= 1) AND (nIndex <= _count) THEN Get := _entries[nIndex];
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Raise" Id="{c129fce7-2d84-4a09-8b63-000000000007}">
+      <Declaration><![CDATA[METHOD PUBLIC Raise
+VAR_INPUT
+    nSourceId        : UDINT;
+    nDiagnosticId    : UDINT;
+    eSeverity        : E_Severity;
+    eCategory        : E_MessageCategories;
+    nNativeErrorCode : UDINT;
+    sMessage         : STRING(255);
+END_VAR
+
+VAR
+    nativeError : ST_NativeError;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[nativeError.nCode := nNativeErrorCode;
+RaiseDetailed(nSourceId, nDiagnosticId, eSeverity, eCategory, nativeError, sMessage, 0, 0);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Resolve" Id="{c129fce7-2d84-4a09-8b63-000000000008}">
+      <Declaration><![CDATA[METHOD PUBLIC Resolve
+VAR_INPUT
+    nSourceId     : UDINT;
+    nDiagnosticId : UDINT;
+END_VAR
+
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[FOR i := 1 TO _count DO
+    IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId
+        = nDiagnosticId) THEN _entries[i].bActive := FALSE;
+    END_IF
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Acknowledge" Id="{c129fce7-2d84-4a09-8b63-000000000009}">
+      <Declaration><![CDATA[METHOD PUBLIC Acknowledge : BOOL
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) THEN _entries[nIndex].bAcknowledged := TRUE;
+    Acknowledge := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="HasActiveErrors" Id="{c129fce7-2d84-4a09-8b63-00000000000a}">
+      <Declaration><![CDATA[METHOD PUBLIC HasActiveErrors : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[HasActiveErrors := _overflow;
+FOR i           := 1 TO _count DO
+    IF _entries[i].bActive AND ((_entries[i].eSeverity = E_Severity.Error) OR (_entries[i].eSeverity
+        = E_Severity.Critical)) THEN HasActiveErrors := TRUE;
+        RETURN;
+    END_IF
+END_FOR
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RaiseDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000010}">
+      <Declaration><![CDATA[METHOD PUBLIC RaiseDetailed
+VAR_INPUT
+    nSourceId          : UDINT;
+    nDiagnosticId      : UDINT;
+    eSeverity          : E_Severity;
+    eCategory          : E_MessageCategories;
+    stNativeError      : ST_NativeError;
+    sMessage           : STRING(255);
+    nCauseSourceId     : UDINT;
+    nCauseDiagnosticId : UDINT;
+END_VAR
+
+VAR
+    idx, i : UINT;
+    empty  : ST_DiagnosticEntry;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[idx   := 0;
+FOR i := 1 TO _count DO
+    IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId = nDiagnosticId)
+        AND (_entries[i].stNativeError.eSource = stNativeError.eSource)
+        AND (_entries[i].stNativeError.nCode = stNativeError.nCode)
+        AND (_entries[i].stNativeError.nSubCode = stNativeError.nSubCode)
+        AND (_entries[i].stNativeError.nChannel = stNativeError.nChannel)
+        AND (_entries[i].nCauseSourceId = nCauseSourceId) AND (_entries[i].nCauseDiagnosticId
+        = nCauseDiagnosticId) THEN
+        IF _entries[i].bActive THEN RETURN;
+        END_IF
+        idx := i;
+        EXIT;
+    END_IF
+END_FOR
+IF idx = 0 THEN
+    IF _count < 16 THEN _count := _count + 1;
+        idx := _count;
+    ELSE
+        FOR i := 1 TO _count DO IF NOT _entries[i].bActive THEN idx := i;
+                EXIT;
+            END_IF END_FOR
+    END_IF
+    IF idx = 0 THEN _overflow := TRUE;
+        RETURN;
+    END_IF
+    _entries[idx] := empty;
+END_IF
+_entries[idx].bValid                                                        := TRUE;
+_entries[idx].bActive                                                       := TRUE;
+_entries[idx].bAcknowledged                                                 := FALSE;
+_entries[idx].nSourceId                                                     := nSourceId;
+_entries[idx].nDiagnosticId                                                 := nDiagnosticId;
+_entries[idx].stNativeError                                                 := stNativeError;
+_entries[idx].nNativeErrorCode                                              := stNativeError.nCode;
+_entries[idx].nCauseSourceId                                                := nCauseSourceId;
+_entries[idx].nCauseDiagnosticId                                            := nCauseDiagnosticId;
+_entries[idx].eSeverity                                                     := eSeverity;
+_entries[idx].eCategory                                                     := eCategory;
+_entries[idx].sMessage                                                      := sMessage;
+IF _entries[idx].nOccurrences < 16#FFFFFFFF THEN _entries[idx].nOccurrences := _entries[idx].nOccurrences + 1;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResolveDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000011}">
+      <Declaration><![CDATA[METHOD PUBLIC ResolveDetailed
+VAR_INPUT
+    nSourceId     : UDINT;
+    nDiagnosticId : UDINT;
+    stNativeError : ST_NativeError;
+END_VAR
+
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _count DO
+    IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId = nDiagnosticId)
+        AND (_entries[i].stNativeError.eSource = stNativeError.eSource)
+        AND (_entries[i].stNativeError.nCode = stNativeError.nCode)
+        AND (_entries[i].stNativeError.nSubCode = stNativeError.nSubCode)
+        AND (_entries[i].stNativeError.nChannel = stNativeError.nChannel) THEN _entries[i].bActive := FALSE;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

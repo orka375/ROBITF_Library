@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Communication" Id="{d2d34f01-2c80-4bea-ae42-00000000003f}">
+    <Declaration><![CDATA[INTERFACE I_Communication EXTENDS I_Feature
+]]></Declaration>
+    <Method Name="CheckConnectionConfig" Id="{d2d34f01-2c80-4bea-ae42-000000000040}">
+      <Declaration><![CDATA[METHOD CheckConnectionConfig : ST_CheckReport
+VAR_INPUT
+    stConfig : ST_Settings_Comm;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ConfigConnection" Id="{d2d34f01-2c80-4bea-ae42-000000000041}">
+      <Declaration><![CDATA[METHOD ConfigConnection : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+    stConfig : ST_Settings_Comm;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Connect" Id="{d2d34f01-2c80-4bea-ae42-000000000042}">
+      <Declaration><![CDATA[METHOD Connect : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Disconnect" Id="{d2d34f01-2c80-4bea-ae42-000000000043}">
+      <Declaration><![CDATA[METHOD Disconnect : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Reconnect" Id="{d2d34f01-2c80-4bea-ae42-000000000044}">
+      <Declaration><![CDATA[METHOD Reconnect : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetConnectionState" Id="{d2d34f01-2c80-4bea-ae42-000000000045}">
+      <Declaration><![CDATA[METHOD GetConnectionState : E_CommState
+]]></Declaration>
+    </Method>
+    <Method Name="GetControllerStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000046}">
+      <Declaration><![CDATA[METHOD GetControllerStatus : ST_ControllerStatus
+]]></Declaration>
+    </Method>
+    <Method Name="CanAcceptCommand" Id="{d2d34f01-2c80-4bea-ae42-000000000047}">
+      <Declaration><![CDATA[METHOD CanAcceptCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SubmitCommand" Id="{d2d34f01-2c80-4bea-ae42-000000000048}">
+      <Declaration><![CDATA[// TRUE means accepted, not completed. Copy accepted settings.
+METHOD SubmitCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCommandStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000049}">
+      <Declaration><![CDATA[METHOD GetCommandStatus : ST_CommandStatus
+]]></Declaration>
+    </Method>
+    <Method Name="GetCommandResult" Id="{d2d34f01-2c80-4bea-ae42-00000000004a}">
+      <Declaration><![CDATA[METHOD GetCommandResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ResetCommunication" Id="{d2d34f01-2c80-4bea-ae42-00000000004b}">
+      <Declaration><![CDATA[METHOD ResetCommunication : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCommunicationStatus" Id="{c129fce7-2d84-4a09-8b63-000000000005}">
+      <Declaration><![CDATA[METHOD GetCommunicationStatus : ST_CommunicationStatus
+]]></Declaration>
+    </Method>
+    <Method Name="SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000006}">
+      <Declaration><![CDATA[METHOD SupportsCommand : BOOL
+VAR_INPUT
+    eCommand : E_Commands;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SupportsRecoveryAction" Id="{2ca79764-10fb-44be-b5cb-000000000008}">
+      <Declaration><![CDATA[METHOD SupportsRecoveryAction : BOOL
+VAR_INPUT
+eAction : E_ErrorRecovery;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SupportsReaction" Id="{2ca79764-10fb-44be-b5cb-000000000009}">
+      <Declaration><![CDATA[METHOD SupportsReaction : BOOL
+VAR_INPUT
+eReaction : E_ErrorReaction;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetInterruptedCommand" Id="{2ca79764-10fb-44be-b5cb-00000000000a}">
+      <Declaration><![CDATA[METHOD GetInterruptedCommand : ST_InterruptedCommand
+]]></Declaration>
+    </Method>
+    <Method Name="CheckContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000000b}">
+      <Declaration><![CDATA[METHOD CheckContinuation : ST_CheckReport
+]]></Declaration>
+    </Method>
+    <Method Name="AuthorizeContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000000c}">
+      <Declaration><![CDATA[METHOD AuthorizeContinuation : ST_RequestReceipt
+VAR_INPUT
+stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ResumeInterrupted" Id="{2ca79764-10fb-44be-b5cb-00000000000d}">
+      <Declaration><![CDATA[METHOD ResumeInterrupted : ST_RequestReceipt
+VAR_INPUT
+stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ResendInterrupted" Id="{2ca79764-10fb-44be-b5cb-00000000000e}">
+      <Declaration><![CDATA[METHOD ResendInterrupted : ST_RequestReceipt
+VAR_INPUT
+stRequest : ST_Request;
+stReplacement : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetErrorPlan" Id="{2ca79764-10fb-44be-b5cb-00000000000f}">
+      <Declaration><![CDATA[METHOD GetErrorPlan : ST_ErrorPlan
+VAR_INPUT
+nIndex : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_StandardUnits" Id="{a8e5f521-c1b2-4a73-87a0-100000000003}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups standard engineering-unit selections for PLC and HMI values.
+</summary>
+*)
+(*
+Purpose:
+Groups standard engineering-unit selections for PLC and HMI values.
+*)
+TYPE ST_StandardUnits:
+STRUCT
+    // Spatial / angular / joint bases carry the ss^-1 and ss^-2 factors implicitly.
+    Position            : E_Unit;
+    Orientation         : E_Unit;
+    Joint               : E_Unit;
+    LinearVelocity      : E_Unit;
+    AngularVelocity     : E_Unit;
+    JointVelocity       : E_Unit;
+    LinearAcceleration  : E_Unit;
+    AngularAcceleration : E_Unit;
+    JointAcceleration   : E_Unit;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

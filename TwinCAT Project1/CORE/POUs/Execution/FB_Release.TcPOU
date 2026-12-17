@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Release" Id="{c8bc3c7b-095e-4b72-ae38-000000000093}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Release EXTENDS FB_DeviceOperation
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Standard standalone operation.
+]]></ST></Implementation>
+    <Method Name="Kind" Id="{c8bc3c7b-095e-4b72-ae38-000000000091}">
+      <Declaration><![CDATA[METHOD PROTECTED Kind : E_SkillStepKind
+]]></Declaration>
+      <Implementation><ST><![CDATA[Kind := E_SkillStepKind.Release;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="InitialGrip" Id="{c8bc3c7b-095e-4b72-ae38-000000000092}">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation><ST><![CDATA[InitialGrip := E_SkillGripExpectation.Gripped;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

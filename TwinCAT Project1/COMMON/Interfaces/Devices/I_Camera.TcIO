@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Camera" Id="{d2d34f01-2c80-4bea-ae42-00000000006f}">
+    <Declaration><![CDATA[INTERFACE I_Camera EXTENDS I_Component
+]]></Declaration>
+    <Method Name="TakePicture" Id="{d2d34f01-2c80-4bea-ae42-000000000070}">
+      <Declaration><![CDATA[// Acceptance of the existing capture trigger.
+METHOD TakePicture : BOOL
+]]></Declaration>
+    </Method>
+    <Method Name="Measure" Id="{d2d34f01-2c80-4bea-ae42-000000000071}">
+      <Declaration><![CDATA[METHOD Measure : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SwitchScene" Id="{d2d34f01-2c80-4bea-ae42-000000000072}">
+      <Declaration><![CDATA[METHOD SwitchScene : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCommandResult" Id="{d2d34f01-2c80-4bea-ae42-000000000073}">
+      <Declaration><![CDATA[METHOD GetCommandResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetCameraResponse" Id="{d2d34f01-2c80-4bea-ae42-000000000074}">
+      <Declaration><![CDATA[METHOD GetCameraResponse : ST_CameraResponse
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

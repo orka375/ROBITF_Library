@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_CombineResults" Id="{5c91925a-78f2-4f81-9fb5-000000000018}" SpecialFunc="None">
+    <Declaration><![CDATA[// V1 precedence: ERROR, FAILURE, both SUCCESS, otherwise NONE.
+FUNCTION F_CombineResults : E_Result
+
+VAR_INPUT
+    eFirst, eSecond : E_Result;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[IF (eFirst = E_Result.ERROR) OR (eSecond = E_Result.ERROR) THEN F_CombineResults         := E_Result.ERROR;
+ELSIF (eFirst = E_Result.FAILURE) OR (eSecond = E_Result.FAILURE) THEN F_CombineResults  := E_Result.FAILURE;
+ELSIF (eFirst = E_Result.SUCCESS) AND (eSecond = E_Result.SUCCESS) THEN F_CombineResults := E_Result.SUCCESS;
+ELSE F_CombineResults                                                                    := E_Result.NONE;
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_TransitionManager" Id="{4e6478dd-bde0-4a16-9f8b-000000000006}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_TransitionManager
+
+VAR
+    _participants : ARRAY[1..16] OF I_StateParticipant;
+    _count        : UINT;
+    _sealed       : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    <Method Name="Register" Id="{4e6478dd-bde0-4a16-9f8b-000000000007}">
+      <Declaration><![CDATA[METHOD PUBLIC Register : BOOL
+VAR_INPUT
+    ipParticipant : I_StateParticipant;
+END_VAR
+
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Register := FALSE;
+IF _sealed OR (ipParticipant = 0) OR (_count >= 16) THEN RETURN;
+END_IF
+FOR i := 1 TO _count DO
+    IF _participants[i] = ipParticipant THEN RETURN;
+    END_IF
+END_FOR
+_count                := _count + 1;
+_participants[_count] := ipParticipant;
+Register              := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Seal" Id="{4e6478dd-bde0-4a16-9f8b-000000000008}">
+      <Declaration><![CDATA[METHOD PUBLIC Seal
+]]></Declaration>
+      <Implementation><ST><![CDATA[_sealed := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Update" Id="{4e6478dd-bde0-4a16-9f8b-000000000009}">
+      <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    i : UINT;
+    e : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Update := E_Result.SUCCESS;
+FOR i  := 1 TO _count DO
+    e                                    := _participants[i].Update(stContext);
+    IF e <> E_Result.SUCCESS THEN Update := E_Result.ERROR;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Evaluate" Id="{4e6478dd-bde0-4a16-9f8b-00000000000a}">
+      <Declaration><![CDATA[METHOD PUBLIC Evaluate : ST_TransitionVote
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+
+VAR
+    i      : UINT;
+    stVote : ST_TransitionVote;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Evaluate.eDecision := E_TransitionDecision.Allow;
+FOR i              := 1 TO _count DO
+    stVote := _participants[i].EvaluateTransition(stContext);
+    IF stVote.eDecision = E_TransitionDecision.Deny THEN
+        IF Evaluate.eDecision <> E_TransitionDecision.Deny THEN Evaluate := stVote;
+        END_IF
+    ELSIF (stVote.eDecision = E_TransitionDecision.Wait) AND (Evaluate.eDecision
+        = E_TransitionDecision.Allow) THEN
+        Evaluate := stVote;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DispatchExit" Id="{4e6478dd-bde0-4a16-9f8b-00000000000b}">
+      <Declaration><![CDATA[METHOD PUBLIC DispatchExit : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+
+VAR
+    i : INT;
+    e : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[DispatchExit := E_Result.SUCCESS;
+FOR i        := UINT_TO_INT(_count) TO 1 BY - 1 DO
+    e                                          := _participants[i].On_StateExit(stContext);
+    IF e <> E_Result.SUCCESS THEN DispatchExit := E_Result.ERROR;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DispatchEnter" Id="{4e6478dd-bde0-4a16-9f8b-00000000000c}">
+      <Declaration><![CDATA[METHOD PUBLIC DispatchEnter : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+
+VAR
+    i : INT;
+    e : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[DispatchEnter := E_Result.SUCCESS;
+FOR i         := 1 TO UINT_TO_INT(_count) DO
+    e                                           := _participants[i].On_StateEnter(stContext);
+    IF e <> E_Result.SUCCESS THEN DispatchEnter := E_Result.ERROR;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DispatchExecute" Id="{4e6478dd-bde0-4a16-9f8b-00000000000d}">
+      <Declaration><![CDATA[METHOD PUBLIC DispatchExecute : E_Result
+VAR_INPUT
+    stContext : ST_StateContext;
+END_VAR
+
+VAR
+    i : INT;
+    e : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[DispatchExecute := E_Result.SUCCESS;
+FOR i           := 1 TO UINT_TO_INT(_count) DO
+    e                                             := _participants[i].On_StateExecute(stContext);
+    IF e <> E_Result.SUCCESS THEN DispatchExecute := E_Result.ERROR;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

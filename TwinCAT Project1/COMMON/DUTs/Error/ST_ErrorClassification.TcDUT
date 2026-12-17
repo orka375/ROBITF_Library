@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ErrorClassification" Id="{0b8e21fa-d942-4d72-9e18-000000000005}">
+    <Declaration><![CDATA[TYPE ST_ErrorClassification:
+STRUCT
+    nNativeErrorCode : UDINT;
+    stNativeError    : ST_NativeError;
+    eSeverity        : E_Severity;
+    eCategory        : E_MessageCategories;
+    eReaction        : E_ErrorReaction;
+    eRecoveryMode    : E_RecoveryMode := E_RecoveryMode.ManualActionRequired;
+    aRecovery        : ARRAY[1..8] OF E_ErrorRecovery;
+    nRecoverySteps   : UINT;
+    eContinuation    : E_ContinuationPolicy;
+    sDescription     : STRING(255);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

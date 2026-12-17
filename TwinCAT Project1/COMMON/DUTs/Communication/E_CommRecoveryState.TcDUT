@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CommRecoveryState" Id="{7e6f3c2a-9d41-4b8e-a1c5-2f8b0d6e4a13}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates the communication recovery states.
+</summary>
+*)
+(*
+Purpose:
+Enumerates the communication recovery states.
+*)
+// Staged communication recovery sequence driven by FB_1_COMM.ResetCommunication().
+// The sequence never skips the functional stop and never clears a latched
+// stop-unconfirmed condition; only verified standstill may do that.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_CommRecoveryState:
+(
+    eIdle         := 0, // No recovery in progress
+    eStopMotion   := 1, // Functional stop requested; waiting for verified standstill
+    eAbortCommand := 2, // Aborting/clearing the stale active command
+    eResetAdapter := 3, // HW_ResetCommunication(): clear adapter-side bookkeeping
+    eReconnect    := 4, // Re-establish the native connection
+    eFailed       := 5, // Recovery failed or timed out; operator action required
+    eSynchronize  := 6
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

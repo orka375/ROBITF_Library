@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_DiagnosticEntry" Id="{d2d34f01-2c80-4bea-ae42-00000000001c}">
+    <Declaration><![CDATA[// Public diagnostic snapshot; TwinCAT event objects and signal pointers stay in Core.
+TYPE ST_DiagnosticEntry:
+STRUCT
+    bValid             : BOOL;
+    bActive            : BOOL;
+    bAcknowledged      : BOOL;
+    nOccurrences       : UDINT;
+    nNativeErrorCode   : UDINT;
+    stNativeError      : ST_NativeError;
+    nCauseSourceId     : UDINT;
+    nCauseDiagnosticId : UDINT;
+    nDiagnosticId      : UDINT;
+    nSourceId          : UDINT;
+    eSeverity          : E_Severity;
+    eCategory          : E_MessageCategories;
+    sMessage           : STRING(255);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

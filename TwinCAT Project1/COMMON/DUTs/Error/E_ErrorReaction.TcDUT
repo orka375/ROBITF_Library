@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ErrorReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000001}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_ErrorReaction : (None := 0, InhibitCommands := 1, Pause := 2, Stop := 3, ProtectiveStop := 4, EmergencyStop := 5);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

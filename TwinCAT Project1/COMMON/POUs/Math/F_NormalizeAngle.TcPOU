@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_NormalizeAngle" Id="{5c91925a-78f2-4f81-9fb5-000000000003}" SpecialFunc="None">
+    <Declaration><![CDATA[// Finite angle in radians; returns principal angle in [-pi,pi).
+FUNCTION F_NormalizeAngle : LREAL
+
+VAR_INPUT
+    fAngle : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_NormalizeAngle                                               := F_Atan2(SIN(fAngle), COS(fAngle));
+IF F_NormalizeAngle >= 3.141592653589793 THEN F_NormalizeAngle := F_NormalizeAngle - 6.283185307179586;
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_RelativePose" Id="{5c91925a-78f2-4f81-9fb5-00000000000d}" SpecialFunc="None">
+    <Declaration><![CDATA[// Target expressed in reference pose axes.
+FUNCTION F_RelativePose : ST_Pose
+
+VAR_INPUT
+    stReference, stTarget : ST_Pose;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_RelativePose := F_TransformToPose(F_TransformMultiply(F_TransformInverse(F_PoseToTransform(stReference)),
+                                                        F_PoseToTransform(stTarget)));
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

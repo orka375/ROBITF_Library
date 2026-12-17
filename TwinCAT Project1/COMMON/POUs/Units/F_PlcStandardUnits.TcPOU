@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_PlcStandardUnits" Id="{5c91925a-78f2-4f81-9fb5-000000000016}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_PlcStandardUnits : ST_StandardUnits
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_PlcStandardUnits.Position            := E_Unit.mm;
+F_PlcStandardUnits.Orientation         := E_Unit.rad;
+F_PlcStandardUnits.Joint               := E_Unit.rad;
+F_PlcStandardUnits.LinearVelocity      := E_Unit.mm;
+F_PlcStandardUnits.AngularVelocity     := E_Unit.rad;
+F_PlcStandardUnits.JointVelocity       := E_Unit.rad;
+F_PlcStandardUnits.LinearAcceleration  := E_Unit.mm;
+F_PlcStandardUnits.AngularAcceleration := E_Unit.rad;
+F_PlcStandardUnits.JointAcceleration   := E_Unit.rad;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

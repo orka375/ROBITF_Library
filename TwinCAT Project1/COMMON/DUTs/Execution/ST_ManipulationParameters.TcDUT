@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ManipulationParameters" Id="{d945c19c-c4df-4b31-93d2-000000000004}">
+    <Declaration><![CDATA[// Draft inputs. The standard skill snapshots all parameters and targets at acceptance.
+TYPE ST_ManipulationParameters:
+STRUCT
+    sTargetPoint             : STRING(80);
+    bUseExplicitTarget       : BOOL;
+    stTarget                 : ST_Target;
+    stOffset                 : ST_Pose;
+    eApproachDirection       : E_Directions := E_Directions.Zplus;
+    fApproachDistance        : LREAL        := 50.0;
+    fFastVelocity            : LREAL        := 50.0;
+    fSlowVelocity            : LREAL        := 10.0;
+    fAcceleration            : LREAL        := 100.0;
+    tStepTimeout             : TIME         := T#30S;
+    bRequirePressFeedback    : BOOL         := TRUE;
+    bReturnHome              : BOOL         := TRUE;
+    sHomePoint               : STRING(80)   := 'HOME';
+    sSecondPoint             : STRING(80);
+    bUseExplicitSecond       : BOOL;
+    stSecondTarget           : ST_Target;
+    stSecondOffset           : ST_Pose;
+    eSecondApproachDirection : E_Directions := E_Directions.Zplus;
+    fSecondApproachDistance  : LREAL        := 50.0;
+    bUseMiddle               : BOOL;
+    sMiddlePoint             : STRING(80);
+    nScene                   : INT          := 1;
+    nSensorToolId            : UDINT;
+    eSearchDirection         : E_Directions := E_Directions.Zplus;
+    fSearchDistance          : LREAL        := 50.0;
+    fSensorOffset            : LREAL;
+    fRetractVelocity         : LREAL        := 4.0;
+    sSavePointName           : STRING(80)   := 'UNSTACK_FOUND';
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

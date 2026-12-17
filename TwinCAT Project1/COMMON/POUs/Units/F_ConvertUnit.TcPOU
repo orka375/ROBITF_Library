@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_ConvertUnit" Id="{5c91925a-78f2-4f81-9fb5-000000000010}" SpecialFunc="None">
+    <Declaration><![CDATA[// Checked conversion; output unchanged on failure. Time bases remain seconds.
+FUNCTION F_ConvertUnit : BOOL
+
+VAR_INPUT
+    fValue     : LREAL;
+    eFrom, eTo : E_Unit;
+END_VAR
+
+VAR_IN_OUT
+    fResult : LREAL;
+END_VAR
+
+VAR
+    fScale, fConverted : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_ConvertUnit := FALSE;
+IF NOT F_IsFinite(fValue) THEN RETURN;
+END_IF
+CASE eFrom OF
+    E_Unit.mm:
+        CASE eTo OF E_Unit.mm : fScale := 1.0;
+            E_Unit.m : fScale := 0.001;
+
+        ELSE RETURN;
+        END_CASE
+    E_Unit.m:
+        CASE eTo OF E_Unit.m : fScale := 1.0;
+            E_Unit.mm : fScale := 1000.0;
+
+        ELSE RETURN;
+        END_CASE
+    E_Unit.deg:
+        CASE eTo OF E_Unit.deg : fScale := 1.0;
+            E_Unit.rad : fScale := 0.017453292519943295;
+
+        ELSE RETURN;
+        END_CASE
+    E_Unit.rad:
+        CASE eTo OF E_Unit.rad : fScale := 1.0;
+            E_Unit.deg : fScale := 57.29577951308232;
+
+        ELSE RETURN;
+        END_CASE
+
+    ELSE RETURN;
+END_CASE
+IF fScale > 1.0 THEN
+    IF ABS(fValue) > 1.7976931348623157E308 / fScale THEN RETURN;
+    END_IF
+END_IF
+fConverted := fValue * fScale;
+IF NOT F_IsFinite(fConverted) THEN RETURN;
+END_IF
+fResult       := fConverted;
+F_ConvertUnit := TRUE;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

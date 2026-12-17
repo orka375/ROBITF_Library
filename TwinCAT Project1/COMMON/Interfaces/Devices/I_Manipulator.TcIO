@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Manipulator" Id="{d2d34f01-2c80-4bea-ae42-000000000060}">
+    <Declaration><![CDATA[INTERFACE I_Manipulator EXTENDS I_Robot
+]]></Declaration>
+    <Method Name="MoveLinear" Id="{d2d34f01-2c80-4bea-ae42-000000000061}">
+      <Declaration><![CDATA[METHOD MoveLinear : BOOL
+VAR_INPUT
+    stSettings : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="MoveJoint" Id="{d2d34f01-2c80-4bea-ae42-000000000062}">
+      <Declaration><![CDATA[METHOD MoveJoint : BOOL
+VAR_INPUT
+    stSettings : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="SetDO" Id="{d2d34f01-2c80-4bea-ae42-000000000063}">
+      <Declaration><![CDATA[METHOD SetDO : BOOL
+VAR_INPUT
+    stSettings : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReadDI" Id="{d2d34f01-2c80-4bea-ae42-000000000064}">
+      <Declaration><![CDATA[METHOD ReadDI : BOOL
+VAR_INPUT
+    stSettings : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetActiveToolId" Id="{d2d34f01-2c80-4bea-ae42-000000000065}">
+      <Declaration><![CDATA[// Zero means no active tool.
+METHOD GetActiveToolId : UDINT
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

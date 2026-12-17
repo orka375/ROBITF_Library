@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?><TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24"><DUT Name="ST_CameraResponse" Id="{b6cda713-08f0-4a1a-9c42-000000000001}"><Declaration><![CDATA[(*!
+<summary>
+Groups fields used to report camera responses.
+</summary>
+*)
+(*
+Purpose:
+Groups fields used to report camera responses.
+*)
+TYPE ST_CameraResponse : STRUCT
+    CommandID    : UINT;
+    bValid       : BOOL;
+    sRawResponse : STRING(4095);
+END_STRUCT END_TYPE
+]]></Declaration></DUT></TcPlcObject>

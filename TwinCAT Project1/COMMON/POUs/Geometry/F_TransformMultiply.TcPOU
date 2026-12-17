@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_TransformMultiply" Id="{5c91925a-78f2-4f81-9fb5-000000000006}" SpecialFunc="None">
+    <Declaration><![CDATA[// Compose A*B; B acts first on column vectors.
+FUNCTION F_TransformMultiply : ST_TransformMatrix
+
+VAR_INPUT
+    stA, stB : ST_TransformMatrix;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_TransformMultiply.r11 := stA.r11 * stB.r11 + stA.r12 * stB.r21 + stA.r13 * stB.r31;
+F_TransformMultiply.r12 := stA.r11 * stB.r12 + stA.r12 * stB.r22 + stA.r13 * stB.r32;
+F_TransformMultiply.r13 := stA.r11 * stB.r13 + stA.r12 * stB.r23 + stA.r13 * stB.r33;
+F_TransformMultiply.r21 := stA.r21 * stB.r11 + stA.r22 * stB.r21 + stA.r23 * stB.r31;
+F_TransformMultiply.r22 := stA.r21 * stB.r12 + stA.r22 * stB.r22 + stA.r23 * stB.r32;
+F_TransformMultiply.r23 := stA.r21 * stB.r13 + stA.r22 * stB.r23 + stA.r23 * stB.r33;
+F_TransformMultiply.r31 := stA.r31 * stB.r11 + stA.r32 * stB.r21 + stA.r33 * stB.r31;
+F_TransformMultiply.r32 := stA.r31 * stB.r12 + stA.r32 * stB.r22 + stA.r33 * stB.r32;
+F_TransformMultiply.r33 := stA.r31 * stB.r13 + stA.r32 * stB.r23 + stA.r33 * stB.r33;
+F_TransformMultiply.x   := stA.r11 * stB.x + stA.r12 * stB.y + stA.r13 * stB.z + stA.x;
+F_TransformMultiply.y   := stA.r21 * stB.x + stA.r22 * stB.y + stA.r23 * stB.z + stA.y;
+F_TransformMultiply.z   := stA.r31 * stB.x + stA.r32 * stB.y + stA.r33 * stB.z + stA.z;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

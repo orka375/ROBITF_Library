@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Target" Id="{c1b2c3d4-2222-2222-2222-222222222222}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups the target information consumed by motion skills.
+</summary>
+*)
+(*
+Purpose:
+Groups the target information consumed by motion skills.
+*)
+TYPE ST_Target:
+STRUCT
+    ref_frame : E_RefFrame;
+    pose      : ST_Pose;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

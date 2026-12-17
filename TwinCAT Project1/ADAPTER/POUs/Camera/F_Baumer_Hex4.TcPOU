@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_Baumer_Hex4" Id="{ab1ac73e-6f83-43c0-b95e-00000000000b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_Baumer_Hex4 : UDINT
+
+VAR_INPUT
+    sHex : STRING(4);
+END_VAR
+
+VAR
+    idx, pos : INT;
+    ch       : STRING(1);
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_Baumer_Hex4 := 16#FFFFFFFF;
+IF LEN(sHex) <> 4 THEN RETURN;
+END_IF
+F_Baumer_Hex4 := 0;
+FOR idx       := 1 TO 4 DO
+    ch                  := MID(sHex, 1, idx);
+    pos                 := FIND('0123456789ABCDEF', ch);
+    IF pos = 0 THEN pos := FIND('0123456789abcdef', ch);
+    END_IF
+    IF pos = 0 THEN F_Baumer_Hex4 := 16#FFFFFFFF;
+        RETURN;
+    END_IF
+    F_Baumer_Hex4 := F_Baumer_Hex4 * 16 + INT_TO_UDINT(pos - 1);
+END_FOR
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

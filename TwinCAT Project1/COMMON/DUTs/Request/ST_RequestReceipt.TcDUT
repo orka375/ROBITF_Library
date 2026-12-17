@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_RequestReceipt" Id="{d2d34f01-2c80-4bea-ae42-000000000016}">
+    <Declaration><![CDATA[// Acceptance is not completion.
+TYPE ST_RequestReceipt:
+STRUCT
+    bAccepted     : BOOL;
+    nRequestId    : UDINT;
+    nExecutionId  : UDINT;
+    nDiagnosticId : UDINT;
+    sReason       : STRING(255);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

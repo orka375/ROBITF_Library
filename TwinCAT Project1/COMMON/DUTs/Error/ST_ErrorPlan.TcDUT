@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ErrorPlan" Id="{2ca79764-10fb-44be-b5cb-000000000007}">
+    <Declaration><![CDATA[TYPE ST_ErrorPlan:
+STRUCT
+    bValid        : BOOL;
+    bComplete     : BOOL;
+    nDiagnosticId : UDINT;
+    stPolicy      : ST_ErrorClassification;
+    nNextStep     : UINT := 1;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

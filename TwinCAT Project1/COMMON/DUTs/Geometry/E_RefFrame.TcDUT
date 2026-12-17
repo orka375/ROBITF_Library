@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_RefFrame" Id="{015802db-eb77-4a35-81c5-7ee177f2912e}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates reference-frame selections used by geometry operations.
+</summary>
+*)
+(*
+Purpose:
+Enumerates reference-frame selections used by geometry operations.
+*)
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_RefFrame:
+(
+    BRF := 0, //robot base
+    WRF := 1, //machine/world, shared across robots
+    TRF := 2, //tool / current TCP
+    CRF := 3 //user-defined custom frame
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

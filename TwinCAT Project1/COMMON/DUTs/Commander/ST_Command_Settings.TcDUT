@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Command_Settings" Id="{8fac1be0-eb98-4b37-aae0-7d9ddbd25ee2}">
+    <Declaration><![CDATA[(*!
+<summary>
+Stores settings used by command processing.
+</summary>
+*)
+(*
+Purpose:
+Stores settings used by command processing.
+*)
+TYPE ST_Command_Settings:
+STRUCT
+    Name         : STRING;
+    Velocity     : LREAL;
+    Acceleration : LREAL;
+    Deceleration : LREAL;
+    Jerk         : LREAL;
+    Target       : ST_Target;
+    Joints       : ST_Joint6;
+    Pose         : ST_Pose;
+    Pin          : UINT;
+    bValue       : BOOL;
+    fValue       : REAL;
+    nValue       : INT;
+    ID           : UINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

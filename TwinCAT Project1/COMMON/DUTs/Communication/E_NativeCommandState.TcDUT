@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_NativeCommandState" Id="{b7e2f77b-22fd-4099-b817-ec33f6135558}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates native device command progression states.
+</summary>
+*)
+(*
+Purpose:
+Enumerates native device command progression states.
+*)
+// Native command event reported by a concrete COMM adapter through HW_ReadCommandFeedback().
+// FB_1_COMM translates these events into E_Progress/E_Result.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_NativeCommandState:
+(
+    eNone := 0, // No native evidence for the reported command ID yet
+    eAcknowledged := 1, // Controller accepted/queued the command
+    eRunning := 2, // Controller is executing the command
+    eCompleted := 3, // Controller confirmed successful completion
+    eFailed := 4, // Rejected, aborted or target not reached without a controller fault -> ABORTED/FAILURE
+    eError := 5 // Native error or fault -> ABORTED/ERROR
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

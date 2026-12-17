@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_InterruptedCommand" Id="{2ca79764-10fb-44be-b5cb-000000000006}">
+    <Declaration><![CDATA[TYPE ST_InterruptedCommand:
+STRUCT
+    bValid                : BOOL;
+    stCommand             : ST_CommandRequest;
+    nCommandId            : UINT;
+    eOutcome              : E_CommandOutcome;
+    eContinuation         : E_ContinuationPolicy;
+    bAuthorized           : BOOL;
+    nAuthorizationId      : UDINT;
+    nEvidenceSequence     : UDINT;
+    nReplacementCommandId : UINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

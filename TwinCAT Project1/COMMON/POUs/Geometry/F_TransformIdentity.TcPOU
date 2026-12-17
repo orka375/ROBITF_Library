@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_TransformIdentity" Id="{5c91925a-78f2-4f81-9fb5-000000000004}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_TransformIdentity : ST_TransformMatrix
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_TransformIdentity.r11 := 1.0;
+F_TransformIdentity.r12 := 0.0;
+F_TransformIdentity.r13 := 0.0;
+F_TransformIdentity.r21 := 0.0;
+F_TransformIdentity.r22 := 1.0;
+F_TransformIdentity.r23 := 0.0;
+F_TransformIdentity.r31 := 0.0;
+F_TransformIdentity.r32 := 0.0;
+F_TransformIdentity.r33 := 1.0;
+F_TransformIdentity.x   := 0.0;
+F_TransformIdentity.y   := 0.0;
+F_TransformIdentity.z   := 0.0;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

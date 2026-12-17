@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_IsRigidTransform" Id="{5c91925a-78f2-4f81-9fb5-00000000000e}" SpecialFunc="None">
+    <Declaration><![CDATA[// Validate finite proper rigid transform before using untrusted input.
+FUNCTION F_IsRigidTransform : BOOL
+
+VAR_INPUT
+    stTransform : ST_TransformMatrix;
+    fTolerance  : LREAL := 1.0E-6;
+END_VAR
+
+VAR
+    fDet : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_IsRigidTransform := FALSE;
+IF NOT (fTolerance > 0.0 AND fTolerance <= 0.001) THEN RETURN;
+END_IF
+IF NOT (F_IsFinite(stTransform.x) AND F_IsFinite(stTransform.y) AND F_IsFinite(stTransform.z)) THEN RETURN;
+END_IF
+IF NOT ((ABS(stTransform.r11) <= 1.001) AND (ABS(stTransform.r12) <= 1.001) AND (ABS(stTransform.r13)
+    <= 1.001) AND (ABS(stTransform.r21) <= 1.001) AND (ABS(stTransform.r22) <= 1.001)
+    AND (ABS(stTransform.r23) <= 1.001) AND (ABS(stTransform.r31) <= 1.001) AND (ABS(stTransform.r32)
+    <= 1.001) AND (ABS(stTransform.r33) <= 1.001)) THEN RETURN;
+END_IF
+IF ABS(stTransform.r11 * stTransform.r11 + stTransform.r21 * stTransform.r21 + stTransform.r31
+    * stTransform.r31 - 1.0) > fTolerance THEN RETURN;
+END_IF
+IF ABS(stTransform.r12 * stTransform.r12 + stTransform.r22 * stTransform.r22 + stTransform.r32
+    * stTransform.r32 - 1.0) > fTolerance THEN RETURN;
+END_IF
+IF ABS(stTransform.r13 * stTransform.r13 + stTransform.r23 * stTransform.r23 + stTransform.r33
+    * stTransform.r33 - 1.0) > fTolerance THEN RETURN;
+END_IF
+IF ABS(stTransform.r11 * stTransform.r12 + stTransform.r21 * stTransform.r22 + stTransform.r31
+    * stTransform.r32) > fTolerance THEN RETURN;
+END_IF
+IF ABS(stTransform.r11 * stTransform.r13 + stTransform.r21 * stTransform.r23 + stTransform.r31
+    * stTransform.r33) > fTolerance THEN RETURN;
+END_IF
+IF ABS(stTransform.r12 * stTransform.r13 + stTransform.r22 * stTransform.r23 + stTransform.r32
+    * stTransform.r33) > fTolerance THEN RETURN;
+END_IF
+fDet := stTransform.r11 * (stTransform.r22 * stTransform.r33 - stTransform.r23 * stTransform.r32)
+        - stTransform.r12 * (stTransform.r21 * stTransform.r33 - stTransform.r23 * stTransform.r31)
+        + stTransform.r13 * (stTransform.r21 * stTransform.r32 - stTransform.r22 * stTransform.r31);
+F_IsRigidTransform := ABS(fDet - 1.0) <= fTolerance;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

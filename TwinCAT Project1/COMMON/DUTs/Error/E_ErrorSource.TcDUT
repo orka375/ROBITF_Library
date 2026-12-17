@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ErrorSource" Id="{2ca79764-10fb-44be-b5cb-000000000001}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_ErrorSource : (Unknown := 0, Controller := 1, Drive := 2, Encoder := 3, Communication := 4, Safety := 5, Command := 6, Configuration := 7);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

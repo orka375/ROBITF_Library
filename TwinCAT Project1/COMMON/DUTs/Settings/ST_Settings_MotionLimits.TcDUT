@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_MotionLimits" Id="{e603e5a1-3cb1-48c1-9391-000000000001}"><Declaration><![CDATA[// Software commissioning envelope; never a safety-rated limit. Values are mm/rad.
+TYPE ST_Settings_MotionLimits:
+STRUCT
+    bAxis             : BOOL;
+    bEnforceAxis      : BOOL;
+    fAxisMin          : LREAL;
+    fAxisMax          : LREAL;
+    fMaxVelocity      : LREAL;
+    fMaxAcceleration  : LREAL;
+    fMaxDeceleration  : LREAL;
+    fMaxJerk          : LREAL;
+    bEnforceJoints    : BOOL;
+    stJointMin        : ST_Joint6;
+    stJointMax        : ST_Joint6;
+    bEnforceCartesian : BOOL;
+    stCartesianMin    : ST_Vector3;
+    stCartesianMax    : ST_Vector3;
+END_STRUCT
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

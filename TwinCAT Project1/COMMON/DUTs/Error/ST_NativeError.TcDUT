@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_NativeError" Id="{2ca79764-10fb-44be-b5cb-000000000002}">
+    <Declaration><![CDATA[TYPE ST_NativeError:
+STRUCT
+    bActive      : BOOL;
+    eSource      : E_ErrorSource;
+    nCode        : UDINT;
+    nSubCode     : UDINT;
+    nChannel     : UINT;
+    sDescription : STRING(255);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

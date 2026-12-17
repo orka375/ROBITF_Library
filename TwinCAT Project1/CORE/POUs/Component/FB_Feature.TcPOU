@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Feature" Id="{4e6478dd-bde0-4a16-9f8b-000000000030}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Feature EXTENDS FB_Component IMPLEMENTS I_Feature
+]]></Declaration>
+    <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    <Method Name="Update" Id="{4e6478dd-bde0-4a16-9f8b-000000000031}">
+      <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Host observation hook only. The assigned cycle owner calls Cyclic separately.
+Update := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EvaluateTransition" Id="{4e6478dd-bde0-4a16-9f8b-000000000032}">
+      <Declaration><![CDATA[METHOD PUBLIC EvaluateTransition : ST_TransitionVote
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[EvaluateTransition.eDecision := E_TransitionDecision.Allow;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="On_StateExit" Id="{4e6478dd-bde0-4a16-9f8b-000000000033}">
+      <Declaration><![CDATA[METHOD PUBLIC On_StateExit : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[On_StateExit := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="On_StateEnter" Id="{4e6478dd-bde0-4a16-9f8b-000000000034}">
+      <Declaration><![CDATA[METHOD PUBLIC On_StateEnter : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[On_StateEnter := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="On_StateExecute" Id="{4e6478dd-bde0-4a16-9f8b-000000000035}">
+      <Declaration><![CDATA[METHOD PUBLIC On_StateExecute : E_Result
+VAR_INPUT
+    stContext : ST_StateContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[On_StateExecute := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_ConvertRealUnits" Id="{5c91925a-78f2-4f81-9fb5-000000000011}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_ConvertRealUnits : BOOL
+
+VAR_INPUT
+    fValue       : LREAL;
+    eCategory    : E_UnitCategory;
+    stFrom, stTo : ST_StandardUnits;
+END_VAR
+
+VAR_IN_OUT
+    fResult : LREAL;
+END_VAR
+
+VAR
+    eFrom, eTo : E_Unit;
+    bLinear    : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_ConvertRealUnits := FALSE;
+CASE eCategory OF
+    E_UnitCategory.Position : eFrom := stFrom.Position;
+    eTo     := stTo.Position;
+    bLinear := TRUE;
+    E_UnitCategory.Orientation : eFrom := stFrom.Orientation;
+    eTo     := stTo.Orientation;
+    bLinear := FALSE;
+    E_UnitCategory.Joint : eFrom := stFrom.Joint;
+    eTo     := stTo.Joint;
+    bLinear := FALSE;
+    E_UnitCategory.LinearVelocity : eFrom := stFrom.LinearVelocity;
+    eTo     := stTo.LinearVelocity;
+    bLinear := TRUE;
+    E_UnitCategory.AngularVelocity : eFrom := stFrom.AngularVelocity;
+    eTo     := stTo.AngularVelocity;
+    bLinear := FALSE;
+    E_UnitCategory.JointVelocity : eFrom := stFrom.JointVelocity;
+    eTo     := stTo.JointVelocity;
+    bLinear := FALSE;
+    E_UnitCategory.LinearAcceleration : eFrom := stFrom.LinearAcceleration;
+    eTo     := stTo.LinearAcceleration;
+    bLinear := TRUE;
+    E_UnitCategory.AngularAcceleration : eFrom := stFrom.AngularAcceleration;
+    eTo     := stTo.AngularAcceleration;
+    bLinear := FALSE;
+    E_UnitCategory.JointAcceleration : eFrom := stFrom.JointAcceleration;
+    eTo     := stTo.JointAcceleration;
+    bLinear := FALSE;
+
+ELSE RETURN;
+END_CASE
+IF bLinear THEN
+    IF NOT ((eFrom = E_Unit.mm OR eFrom = E_Unit.m) AND (eTo = E_Unit.mm OR eTo = E_Unit.m)) THEN RETURN;
+    END_IF
+ELSE
+    IF NOT ((eFrom = E_Unit.rad OR eFrom = E_Unit.deg) AND (eTo = E_Unit.rad OR eTo
+        = E_Unit.deg)) THEN RETURN;
+    END_IF
+END_IF
+F_ConvertRealUnits := F_ConvertUnit(fValue, eFrom, eTo, fResult);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

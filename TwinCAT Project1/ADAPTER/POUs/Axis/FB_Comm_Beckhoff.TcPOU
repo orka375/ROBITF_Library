@@ -1,0 +1,80 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Comm_Beckhoff" Id="{af64b3c9-82d1-4e95-a731-000000000024}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Comm_Beckhoff EXTENDS FB_NativeUnitAdapter
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+]]></ST></Implementation>
+    <Method Name="HW_SupportsCommand" Id="{af64b3c9-82d1-4e95-a731-000000000025}">
+      <Declaration><![CDATA[METHOD PUBLIC HW_SupportsCommand : BOOL
+VAR_INPUT
+    eCommand : E_Commands;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveJJoints, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.Homing : HW_SupportsCommand := TRUE;
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Encode" Id="{af64b3c9-82d1-4e95-a731-000000000026}">
+      <Declaration><![CDATA[METHOD PROTECTED Encode : BOOL
+VAR_INPUT
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+
+VAR_IN_OUT
+    stEncoded : ST_NativeRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ : stEncoded.nOpcode := 1;
+    stEncoded.aArguments[1] := stSettings.Target.pose.x;
+    E_Commands.MoveJJoints : stEncoded.nOpcode := 1;
+    stEncoded.aArguments[1] := stSettings.Joints.joint1;
+    E_Commands.MoveLRelativ, E_Commands.MoveJRelativ : stEncoded.nOpcode := 2;
+    stEncoded.aArguments[1] := stSettings.Pose.x;
+    E_Commands.Homing : stEncoded.nOpcode := 3;
+
+ELSE RETURN;
+END_CASE
+IF stEncoded.nOpcode <> 3 THEN
+    IF NOT (ABS(stEncoded.aArguments[1]) <= 1.0E9) OR NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity
+        <= 1.0E6)
+        OR NOT (stSettings.Acceleration > 0.0 AND stSettings.Acceleration <= 1.0E9)
+        OR NOT (stSettings.Deceleration > 0.0 AND stSettings.Deceleration <= 1.0E9)
+        OR NOT (stSettings.Jerk > 0.0 AND stSettings.Jerk <= 1.0E12) THEN RETURN;
+    END_IF
+END_IF
+stEncoded.fVelocity     := stSettings.Velocity;
+stEncoded.fAcceleration := stSettings.Acceleration;
+stEncoded.fDeceleration := stSettings.Deceleration;
+stEncoded.fJerk         := stSettings.Jerk;
+Encode                  := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CategorizeError" Id="{ace376b4-d45f-4ada-981f-000000000003}">
+      <Declaration><![CDATA[METHOD PROTECTED CategorizeError : ST_ErrorClassification
+VAR_INPUT
+    stError : ST_NativeError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CategorizeError := SUPER^.CategorizeError(stError);
+IF stError.eSource = E_ErrorSource.Safety THEN
+    CategorizeError.eCategory    := E_MessageCategories.Safety;
+    CategorizeError.sDescription := 'Beckhoff safety fault; external correction required';
+    CategorizeError.aRecovery[1] := E_ErrorRecovery.ManualIntervention;
+    RETURN;
+END_IF
+IF (stError.eSource = E_ErrorSource.Controller) AND (stError.nCode >= 16#4000) AND (stError.nCode
+    <= 16#4CFF) THEN
+    CategorizeError.sDescription := 'Beckhoff NC fault; diagnose NC error and axis state';
+ELSIF stError.eSource = E_ErrorSource.Drive THEN
+    CategorizeError.sDescription := 'Beckhoff drive fault; drive-specific diagnosis required';
+ELSIF stError.eSource = E_ErrorSource.Encoder THEN
+    CategorizeError.sDescription := 'Beckhoff encoder fault; verify reference and feedback';
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

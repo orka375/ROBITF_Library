@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_Baumer_FrameLength" Id="{d9b6b5ac-9622-4e64-96cf-000000000001}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_Baumer_FrameLength : UDINT
+
+VAR_INPUT
+    nRxCount    : UDINT;
+    sTerminator : STRING(8);
+END_VAR
+
+VAR_IN_OUT
+    aRx : ARRAY[0..8191] OF BYTE;
+END_VAR
+
+VAR
+    header                      : STRING(4);
+    pHeader, pTerm              : POINTER TO BYTE;
+    nTerm, nWire, nData, idx, j : UDINT;
+    matched                     : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// 0 = incomplete, FFFFFFFF = malformed, otherwise exact wire bytes.
+// RD payload length is authoritative even when payload contains CR/LF.
+F_Baumer_FrameLength                                                 := 0;
+nTerm                                                                := INT_TO_UDINT(LEN(sTerminator));
+IF (nTerm = 0) OR (nRxCount > SIZEOF(aRx)) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+    RETURN;
+END_IF
+IF nRxCount < 2 THEN RETURN;
+END_IF
+pTerm := ADR(sTerminator);
+IF (aRx[0] = 82) AND (aRx[1] = 68) THEN
+    IF nRxCount < 6 THEN RETURN;
+    END_IF
+    pHeader := ADR(header);
+    FOR j   := 0 TO 3 DO pHeader[j] := aRx[j + 2];
+    END_FOR
+    pHeader[4]                                                                       := 0;
+    nData                                                                            := F_Baumer_Hex4(header);
+    IF (nData = 16#FFFFFFFF) OR (nData > 4095 - 6 - nTerm) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+        RETURN;
+    END_IF
+    nWire := 6 + nData + nTerm;
+    IF nRxCount < nWire THEN RETURN;
+    END_IF
+    FOR j := 0 TO nTerm - 1 DO
+        IF aRx[6 + nData + j] <> pTerm[j] THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+            RETURN;
+        END_IF
+    END_FOR
+ELSE
+    IF nRxCount < nTerm THEN RETURN;
+    END_IF
+    FOR idx := 0 TO nRxCount - nTerm DO
+        matched := TRUE;
+        FOR j   := 0 TO nTerm - 1 DO IF aRx[idx + j] <> pTerm[j] THEN matched := FALSE;
+            END_IF END_FOR
+        IF matched THEN nWire := idx + nTerm;
+            EXIT;
+        END_IF
+    END_FOR
+    IF nWire = 0 THEN
+        IF nRxCount >= 4095 THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+        END_IF
+        RETURN;
+    END_IF
+END_IF
+IF (nWire = 0) OR (nWire > 4095) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+    RETURN;
+END_IF
+FOR idx := 0 TO nWire - 1 DO IF aRx[idx] = 0 THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+        RETURN;
+    END_IF END_FOR
+F_Baumer_FrameLength := nWire;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

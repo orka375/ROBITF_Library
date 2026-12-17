@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_Commands" Id="{229201d8-2c42-4601-b776-bb44db293d9d}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates command identifiers used by the command handling system.
+</summary>
+*)
+(*
+Purpose:
+Enumerates command identifiers used by the command handling system.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_Commands:
+(
+    MoveL           := 0,
+    MoveJ           := 1,
+    MoveLRelativ    := 2,
+    MoveJRelativ    := 3,
+    SetDO           := 4,
+    ReadDI          := 5,
+    MoveJJoints     := 6,
+    NavigateToGoal  := 7,
+    NavigateToPoint := 8,
+    Dock            := 9,
+    Undock          := 10,
+    Homing          := 11,
+    StopMotion      := 12,
+
+    //Generic predefined Controls, no settings needed
+    MoveToHomePosition := 13,
+    MoveToSafePosition := 14,
+
+    //FOR PLC ONLY, NOT MEANT THAT THE USER USES THESE
+
+    // Tool configuration; called by FB_1_Tool during activation
+    SetTCP              := 15,
+    Measure             := 16,
+    SwitchScene         := 17,
+    SetToolDO           := 18,
+    ConfigureToolOutput := 19
+
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

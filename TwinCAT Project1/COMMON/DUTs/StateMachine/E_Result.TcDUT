@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_Result" Id="{99f9b0eb-e3b6-422c-9596-cf3bbef50d17}">
+    <Declaration><![CDATA[(*!
+<summary>
+Defines return values used by component commands and transitions.
+</summary>
+*)
+(*
+Purpose:
+Defines return values used by component commands and transitions.
+*)
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_Result:
+(
+    NONE    := 0,
+    SUCCESS := 1,
+    FAILURE := 2,
+    ERROR   := 3
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

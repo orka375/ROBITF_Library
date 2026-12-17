@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_Directions" Id="{4feca84c-5f5c-43c9-95e7-82d7183462bb}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates selectable directions for motion and approach offsets.
+</summary>
+*)
+(*
+Purpose:
+Enumerates selectable directions for motion and approach offsets.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_Directions:
+(
+    Zplus  := 0,
+    Zminus := 1,
+    Xplus  := 2,
+    Xminus := 3,
+    Yplus  := 4,
+    Yminus := 5
+
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

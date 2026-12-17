@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ComponentState" Id="{d2d34f01-2c80-4bea-ae42-000000000001}">
+    <Declaration><![CDATA[// Shared operational lifecycle; setup/configuration validity is reported separately.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_ComponentState:
+(
+    UNAVAILABLE       := 0,
+    INITIALIZING      := 1,
+    NOT_READY         := 2,
+    READY             := 3,
+    STARTING          := 4,
+    EXECUTING         := 5,
+    PAUSING           := 6,
+    PAUSED            := 7,
+    STOPPING          := 8,
+    STOPPED           := 9,
+    FAULTED           := 10,
+    RECOVERY_REQUIRED := 11,
+    RECOVERING        := 12
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_Comm" Id="{d2d34f01-2c80-4bea-ae42-000000000010}">
+    <Declaration><![CDATA[// V1 communication timeout configuration. Zero command execution timeout disables that timer.
+TYPE ST_Settings_Comm EXTENDS ST_Settings_Base:
+STRUCT
+    tConnectTimeout           : TIME := T#10S;
+    tDisconnectTimeout        : TIME := T#5S;
+    tReconnectDelay           : TIME := T#2S;
+    nMaxAutoReconnectAttempts : UINT := 3;
+    tCommandAckTimeout        : TIME := T#5S;
+    tCommandStartTimeout      : TIME := T#5S;
+    tCommandExecutionTimeout  : TIME := T#0S;
+    tRecoveryTimeout          : TIME := T#60S;
+    tControllerResetTimeout   : TIME := T#10S;
+    tFeedbackTimeout          : TIME := T#500MS;
+    tSynchronizationTimeout   : TIME := T#5S;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

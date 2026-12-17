@@ -1,0 +1,10 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_ErrorRecovery" Id="{0b8e21fa-d942-4d72-9e18-000000000002}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_ErrorRecovery : (None := 0, WaitForCondition := 1, ResetError := 2, Reconnect := 3, Deactivate := 4, Reactivate := 5, Home := 6, ExternalSafetyReset := 7, ManualIntervention := 8, Reboot := 9, ServiceRequired := 10, UnlockProtectiveStop := 11, RestartSafety := 12);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

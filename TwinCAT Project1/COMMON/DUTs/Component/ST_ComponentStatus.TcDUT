@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ComponentStatus" Id="{d2d34f01-2c80-4bea-ae42-00000000000e}">
+    <Declaration><![CDATA[TYPE ST_ComponentStatus:
+STRUCT
+    stIdentity       : ST_ComponentIdentity;
+    eState           : E_ComponentState;
+    ePreviousState   : E_ComponentState;
+    bSetupValid      : BOOL;
+    bConfigValid     : BOOL;
+    bRecoveryPending : BOOL;
+    eRecoveryMode    : E_RecoveryMode := E_RecoveryMode.AcknowledgeRequired;
+    nConfigRevision  : UDINT;
+    nActiveRequestId : UDINT;
+    nDiagnosticCount : UINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

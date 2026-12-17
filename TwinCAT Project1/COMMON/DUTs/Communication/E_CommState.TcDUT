@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CommState" Id="{454aae8e-62f1-43e1-a34f-404d20f80024}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumerates the communication connection states.
+</summary>
+*)
+(*
+Purpose:
+Enumerates the communication connection states.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_CommState:
+(
+    eDisconnected  := 0,
+    eConnecting    := 10,
+    eConnected     := 20,
+    eDisconnecting := 30
+
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

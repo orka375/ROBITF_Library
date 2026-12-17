@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_XYZRPYToTransform" Id="{5c91925a-78f2-4f81-9fb5-000000000007}" SpecialFunc="None">
+    <Declaration><![CDATA[// Finite mm and ZYX radians.
+FUNCTION F_XYZRPYToTransform : ST_TransformMatrix
+
+VAR_INPUT
+    x, y, z, roll, pitch, yaw : LREAL;
+END_VAR
+
+VAR
+    cr, sr, cp, sp, cy, sy : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[cr := COS(roll);
+sr := SIN(roll);
+cp := COS(pitch);
+sp := SIN(pitch);
+cy := COS(yaw);
+sy := SIN(yaw);
+// R = Rz(yaw)*Ry(pitch)*Rx(roll).
+F_XYZRPYToTransform.r11 := cy * cp;
+F_XYZRPYToTransform.r12 := cy * sp * sr - sy * cr;
+F_XYZRPYToTransform.r13 := cy * sp * cr + sy * sr;
+F_XYZRPYToTransform.r21 := sy * cp;
+F_XYZRPYToTransform.r22 := sy * sp * sr + cy * cr;
+F_XYZRPYToTransform.r23 := sy * sp * cr - cy * sr;
+F_XYZRPYToTransform.r31 := -sp;
+F_XYZRPYToTransform.r32 := cp * sr;
+F_XYZRPYToTransform.r33 := cp * cr;
+F_XYZRPYToTransform.x   := x;
+F_XYZRPYToTransform.y   := y;
+F_XYZRPYToTransform.z   := z;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

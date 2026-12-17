@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_OperationParameters" Id="{c8bc3c7b-095e-4b72-ae38-000000000003}"><Declaration><![CDATA[TYPE ST_OperationParameters:
+STRUCT
+    stSettings : ST_Command_Settings;
+    sPointName : STRING(80);
+    tTimeout   : TIME := T#30S;
+END_STRUCT
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

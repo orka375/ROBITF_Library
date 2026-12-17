@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_PoseToTransform" Id="{5c91925a-78f2-4f81-9fb5-000000000008}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_PoseToTransform : ST_TransformMatrix
+
+VAR_INPUT
+    stPose : ST_Pose;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_PoseToTransform := F_XYZRPYToTransform(stPose.x, stPose.y, stPose.z, stPose.roll, stPose.pitch, stPose.yaw);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

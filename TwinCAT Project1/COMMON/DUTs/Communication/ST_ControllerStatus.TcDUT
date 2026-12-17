@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_ControllerStatus" Id="{22fbfc41-dcb0-47b7-aedf-2bec18144f29}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups controller readiness and communication status fields.
+</summary>
+*)
+(*
+Purpose:
+Groups controller readiness and communication status fields.
+*)
+// Normalized native controller status returned by HW_ReadStatus().
+// Unknown values must stay FALSE/invalid; lost communication is never standstill evidence.
+TYPE ST_ControllerStatus:
+STRUCT
+    bConnected       : BOOL; // Transport/session to the controller is established
+    bOperational     : BOOL; // Transport fully initialized and usable
+    bControllerReady : BOOL; // Controller powered/referenced and free of faults
+
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_Meca_ConvertPose" Id="{0a7e0632-39a1-4ab5-826a-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_Meca_ConvertPose : ST_Pose
+
+VAR_INPUT
+    stPose    : ST_Pose;
+    bToNative : BOOL; // TRUE: PLC ZYX radians -> native XYZ degrees; FALSE: inverse.
+END_VAR
+
+VAR
+    aa, bb, cc, ca, sa, cb, sb, cy, sy, fCosBeta : LREAL;
+    stMatrix                                     : ST_TransformMatrix;
+    fAngleScale                                  : LREAL := 57.29577951308232;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Native mobile XYZ Euler convention stays at the adapter boundary.
+F_Meca_ConvertPose := stPose;
+IF bToNative THEN
+    stMatrix                 := F_PoseToTransform(stPose);
+    fCosBeta                 := SQRT(stMatrix.r11 * stMatrix.r11 + stMatrix.r12 * stMatrix.r12);
+    F_Meca_ConvertPose.pitch := F_Atan2(stMatrix.r13, fCosBeta);
+    IF fCosBeta > 1.0E-9 THEN
+        F_Meca_ConvertPose.roll := F_Atan2(-stMatrix.r23, stMatrix.r33);
+        F_Meca_ConvertPose.yaw  := F_Atan2(-stMatrix.r12, stMatrix.r11);
+    ELSE
+        F_Meca_ConvertPose.roll := 0.0;
+        F_Meca_ConvertPose.yaw  := F_Atan2(stMatrix.r21, stMatrix.r22);
+    END_IF
+    F_Meca_ConvertPose.roll  := F_Meca_ConvertPose.roll * fAngleScale;
+    F_Meca_ConvertPose.pitch := F_Meca_ConvertPose.pitch * fAngleScale;
+    F_Meca_ConvertPose.yaw   := F_Meca_ConvertPose.yaw * fAngleScale;
+ELSE
+    aa := stPose.roll / fAngleScale;
+    bb := stPose.pitch / fAngleScale;
+    cc := stPose.yaw / fAngleScale;
+    ca := COS(aa);
+    sa := SIN(aa);
+    cb := COS(bb);
+    sb := SIN(bb);
+    cy := COS(cc);
+    sy := SIN(cc);
+    // Rx(alpha)*Ry(beta)*Rz(gamma).
+    stMatrix.r11       := cb * cy;
+    stMatrix.r12       := -cb * sy;
+    stMatrix.r13       := sb;
+    stMatrix.r21       := ca * sy + sa * sb * cy;
+    stMatrix.r22       := ca * cy - sa * sb * sy;
+    stMatrix.r23       := -sa * cb;
+    stMatrix.r31       := sa * sy - ca * sb * cy;
+    stMatrix.r32       := sa * cy + ca * sb * sy;
+    stMatrix.r33       := ca * cb;
+    stMatrix.x         := stPose.x;
+    stMatrix.y         := stPose.y;
+    stMatrix.z         := stPose.z;
+    F_Meca_ConvertPose := F_TransformToPose(stMatrix);
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_MotionStatus" Id="{dcf8a4e6-7cd4-4911-ab51-d3771d864d44}">
+    <Declaration><![CDATA[(*!
+<summary>
+Groups the motion status information exchanged between components.
+</summary>
+*)
+(*
+Purpose:
+Groups the motion status information exchanged between components.
+*)
+TYPE ST_MotionStatus:
+STRUCT
+    bMoving         : BOOL;
+    bMotionStopped  : BOOL;
+    bPaused         : BOOL;
+    bFeedbackValid  : BOOL;
+    eMotionEvidence : E_MotionEvidence; // Unknown is not equivalent to stationary
+    stTCPPosition   : ST_Pose;
+    stTCPVelocity   : ST_Pose;
+    stJointPosition : ST_Joint6;
+    stJointVelocity : ST_Joint6;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

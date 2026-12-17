@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_StoredPoint" Id="{a7243acc-d673-45a5-b005-b943bbf6446b}">
+    <Declaration><![CDATA[(*!
+<summary>
+Defines a point record stored by point management.
+</summary>
+*)
+(*
+Purpose:
+Defines a point record stored by point management.
+*)
+TYPE ST_StoredPoint:
+STRUCT
+    id        : DINT;
+    name      : STRING(80);
+    pose_kind : STRING(16);
+    ref_frame : E_RefFrame;
+
+    x  : LREAL;
+    y  : LREAL;
+    z  : LREAL;
+    rx : LREAL;
+    ry : LREAL;
+    rz : LREAL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_TransformVector" Id="{5c91925a-78f2-4f81-9fb5-00000000000b}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_TransformVector : ST_Vector3
+
+VAR_INPUT
+    stTransform : ST_TransformMatrix;
+    stValue     : ST_Vector3;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_TransformVector.x := stTransform.r11 * stValue.x + stTransform.r12 * stValue.y + stTransform.r13
+                       * stValue.z;
+F_TransformVector.y := stTransform.r21 * stValue.x + stTransform.r22 * stValue.y + stTransform.r23
+                       * stValue.z;
+F_TransformVector.z := stTransform.r31 * stValue.x + stTransform.r32 * stValue.y + stTransform.r33
+                       * stValue.z;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Vector3" Id="{cb3d564d-c5ae-45eb-a7d2-908db1297cce}">
+    <Declaration><![CDATA[(*!
+<summary>
+Represents a three-dimensional vector used by transformation routines.
+</summary>
+*)
+(*
+Purpose:
+Represents a three-dimensional vector used by transformation routines.
+*)
+TYPE ST_Vector3:
+STRUCT
+    x : LREAL;
+    y : LREAL;
+    z : LREAL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

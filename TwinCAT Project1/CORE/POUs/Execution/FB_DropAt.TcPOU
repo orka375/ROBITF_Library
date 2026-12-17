@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_DropAt" Id="{c8bc3c7b-095e-4b72-ae38-000000000033}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_DropAt EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Sequence only. Resources, command correlation and continuation are inherited.
+]]></ST></Implementation>
+    <Method Name="InitialGrip" Id="{c8bc3c7b-095e-4b72-ae38-000000000031}">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation><ST><![CDATA[InitialGrip := E_SkillGripExpectation.Gripped;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000032}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
+    0  : MoveJ(Approach(), 10);
+    10 : MoveL(Target(), 20);
+    20 : Release(30);
+    30 : MoveL(Approach(), 40);
+    40 : CompleteSkill();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

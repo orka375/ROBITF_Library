@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_RequestState" Id="{d2d34f01-2c80-4bea-ae42-000000000014}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_RequestState:
+(
+    None       := 0,
+    Pending    := 1,
+    Completed  := 2,
+    Rejected   := 3,
+    Failed     := 4,
+    Cancelled  := 5,
+    Superseded := 6
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

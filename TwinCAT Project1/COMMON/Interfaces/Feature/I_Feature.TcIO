@@ -1,0 +1,8 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <Itf Name="I_Feature" Id="{d2d34f01-2c80-4bea-ae42-000000000034}">
+    <Declaration><![CDATA[// A composed feature has its own lifecycle and contributes to its host'skillstep transitions.
+INTERFACE I_Feature EXTENDS I_Component, I_StateParticipant
+]]></Declaration>
+  </Itf>
+</TcPlcObject>

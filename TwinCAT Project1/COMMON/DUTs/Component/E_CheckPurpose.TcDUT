@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CheckPurpose" Id="{d2d34f01-2c80-4bea-ae42-000000000009}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_CheckPurpose:
+(
+    Readiness := 0,
+    Start     := 1,
+    Execute   := 2,
+    Pause     := 3,
+    Resume    := 4,
+    Reset     := 5,
+    Recover   := 6
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

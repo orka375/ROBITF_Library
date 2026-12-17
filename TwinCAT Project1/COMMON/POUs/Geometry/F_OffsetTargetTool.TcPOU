@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_OffsetTargetTool" Id="{6e8ab725-c17f-4c61-a572-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_OffsetTargetTool : BOOL
+
+VAR_INPUT
+    stBase     : ST_Target;
+    eDirection : E_Directions;
+    fDistance  : LREAL;
+END_VAR
+
+VAR_OUTPUT
+    stTarget : ST_Target;
+END_VAR
+
+VAR
+    v, rotated : ST_Vector3;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[IF (stBase.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stBase.pose)
+    OR NOT F_IsFinite(fDistance) THEN RETURN;
+END_IF
+CASE eDirection OF
+    E_Directions.Xplus  : v.x := fDistance;
+    E_Directions.Xminus : v.x := -fDistance;
+    E_Directions.Yplus  : v.y := fDistance;
+    E_Directions.Yminus : v.y := -fDistance;
+    E_Directions.Zplus  : v.z := fDistance;
+    E_Directions.Zminus : v.z := -fDistance;
+
+ELSE RETURN;
+END_CASE
+rotated            := F_TransformVector(F_PoseToTransform(stBase.pose), v);
+stTarget           := stBase;
+stTarget.pose.x    := stTarget.pose.x + rotated.x;
+stTarget.pose.y    := stTarget.pose.y + rotated.y;
+stTarget.pose.z    := stTarget.pose.z + rotated.z;
+F_OffsetTargetTool := F_IsFinitePose(stTarget.pose);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

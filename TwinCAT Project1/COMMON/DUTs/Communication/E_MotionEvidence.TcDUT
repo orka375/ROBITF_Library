@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_MotionEvidence" Id="{62a79f18-24a8-45c8-b487-7181cc774001}">
+    <Declaration><![CDATA[(*!
+<summary>
+Enumeration of motion evidence states.
+</summary>
+*)
+// Operational motion evidence; never a safety-rated standstill decision.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_MotionEvidence:
+(
+    eUnknown    := 0, // Unavailable, stale or contradictory evidence
+    eMoving     := 1, // Device feedback positively indicates motion
+    eStationary := 2 // Current device feedback positively indicates standstill
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

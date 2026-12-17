@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_MotionEvidence" Id="{62a79f18-24a8-45c8-b487-7181cc774002}">
+    <Declaration><![CDATA[(*!
+<summary>
+Structure containing motion evidence reported by the communication adapter.
+</summary>
+*)
+// Snapshot derived from native device signals; no inference from activeCR.
+TYPE ST_MotionEvidence:
+STRUCT
+    eState               : E_MotionEvidence := E_MotionEvidence.eUnknown;
+    bFeedbackValid       : BOOL; // Live valid native communication and cyclic feedback
+    bVelocityValid       : BOOL; // TRUE only for a measured, current native velocity
+    bNativeMotionActive  : BOOL; // Device reports executing motion; not proof of measured speed
+    bWithinStopTolerance : BOOL; // Standstill evidence at adapter-defined tolerance
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

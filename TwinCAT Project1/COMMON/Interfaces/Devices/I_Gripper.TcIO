@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Gripper" Id="{d2d34f01-2c80-4bea-ae42-00000000006c}">
+    <Declaration><![CDATA[INTERFACE I_Gripper EXTENDS I_Tool
+]]></Declaration>
+    <Method Name="Grip" Id="{d2d34f01-2c80-4bea-ae42-00000000006d}">
+      <Declaration><![CDATA[METHOD Grip : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Release" Id="{d2d34f01-2c80-4bea-ae42-00000000006e}">
+      <Declaration><![CDATA[METHOD Release : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

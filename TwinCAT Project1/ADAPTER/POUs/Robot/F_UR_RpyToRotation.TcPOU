@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_UR_RpyToRotation" Id="{57daee18-9c1e-4eba-901f-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_UR_RpyToRotation : ST_Pose
+
+VAR_INPUT
+    stPose : ST_Pose; // PLC mm and ZYX RPY radians
+END_VAR
+
+VAR
+    cr, sr, cp, sp, cy, sy, qw, qx, qy, qz, normV, theta : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Quaternion for Rz(yaw)*Ry(pitch)*Rx(roll), then UR axis-angle in radians.
+cr                  := COS(stPose.roll * 0.5);
+sr                  := SIN(stPose.roll * 0.5);
+cp                  := COS(stPose.pitch * 0.5);
+sp                  := SIN(stPose.pitch * 0.5);
+cy                  := COS(stPose.yaw * 0.5);
+sy                  := SIN(stPose.yaw * 0.5);
+qw                  := cr * cp * cy + sr * sp * sy;
+qx                  := sr * cp * cy - cr * sp * sy;
+qy                  := cr * sp * cy + sr * cp * sy;
+qz                  := cr * cp * sy - sr * sp * cy;
+IF qw < 0.0 THEN qw := -qw;
+    qx := -qx;
+    qy := -qy;
+    qz := -qz;
+END_IF
+F_UR_RpyToRotation.x     := stPose.x / 1000.0;
+F_UR_RpyToRotation.y     := stPose.y / 1000.0;
+F_UR_RpyToRotation.z     := stPose.z / 1000.0;
+F_UR_RpyToRotation.roll  := 0.0;
+F_UR_RpyToRotation.pitch := 0.0;
+F_UR_RpyToRotation.yaw   := 0.0;
+normV                    := SQRT(qx * qx + qy * qy + qz * qz);
+IF normV > 1.0E-12 THEN
+    theta                    := 2.0 * F_Atan2(normV, qw);
+    F_UR_RpyToRotation.roll  := qx * theta / normV;
+    F_UR_RpyToRotation.pitch := qy * theta / normV;
+    F_UR_RpyToRotation.yaw   := qz * theta / normV;
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

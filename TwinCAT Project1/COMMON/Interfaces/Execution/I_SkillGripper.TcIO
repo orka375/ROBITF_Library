@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_SkillGripper" Id="{d945c19c-c4df-4b31-93d2-000000000025}">
+    <Declaration><![CDATA[INTERFACE I_SkillGripper EXTENDS I_Gripper
+]]></Declaration>
+    <Method Name="GetSkillGripperStatus" Id="{d945c19c-c4df-4b31-93d2-000000000023}">
+      <Declaration><![CDATA[METHOD GetSkillGripperStatus : ST_SkillGripperStatus
+]]></Declaration>
+    </Method>
+    <Method Name="SubmitSkillGrip" Id="{d945c19c-c4df-4b31-93d2-000000000024}">
+      <Declaration><![CDATA[METHOD SubmitSkillGrip : UDINT
+VAR_INPUT
+bGrip : BOOL;
+nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReserveSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000004}">
+      <Declaration><![CDATA[METHOD ReserveSkillGripper : BOOL
+VAR_INPUT
+nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReleaseSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000005}">
+      <Declaration><![CDATA[METHOD ReleaseSkillGripper : BOOL
+VAR_INPUT
+nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

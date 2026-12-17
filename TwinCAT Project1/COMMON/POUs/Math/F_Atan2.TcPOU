@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_Atan2" Id="{5c91925a-78f2-4f81-9fb5-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[// Finite inputs required; atan2(0,0) defined as zero.
+FUNCTION F_Atan2 : LREAL
+
+VAR_INPUT
+    yy, xx : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Divide by the larger magnitude to avoid overflow for near-zero denominators.
+IF ABS(xx) >= ABS(yy) THEN
+    IF xx = 0.0 THEN F_Atan2 := 0.0;
+        RETURN;
+    END_IF
+    F_Atan2 := ATAN(yy / xx);
+    IF xx < 0.0 THEN
+        IF yy >= 0.0 THEN F_Atan2 := F_Atan2 + 3.141592653589793;
+        ELSE F_Atan2              := F_Atan2 - 3.141592653589793;
+        END_IF
+    END_IF
+ELSIF yy > 0.0 THEN F_Atan2 := 1.5707963267948966 - ATAN(xx / yy);
+ELSE F_Atan2                := -1.5707963267948966 - ATAN(xx / yy);
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

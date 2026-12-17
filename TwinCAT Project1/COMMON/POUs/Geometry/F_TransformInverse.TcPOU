@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_TransformInverse" Id="{5c91925a-78f2-4f81-9fb5-000000000005}" SpecialFunc="None">
+    <Declaration><![CDATA[// Rigid transform only: orthonormal proper rotation required.
+FUNCTION F_TransformInverse : ST_TransformMatrix
+
+VAR_INPUT
+    stTransform : ST_TransformMatrix;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_TransformInverse.r11 := stTransform.r11;
+F_TransformInverse.r12 := stTransform.r21;
+F_TransformInverse.r13 := stTransform.r31;
+F_TransformInverse.r21 := stTransform.r12;
+F_TransformInverse.r22 := stTransform.r22;
+F_TransformInverse.r23 := stTransform.r32;
+F_TransformInverse.r31 := stTransform.r13;
+F_TransformInverse.r32 := stTransform.r23;
+F_TransformInverse.r33 := stTransform.r33;
+F_TransformInverse.x := - (stTransform.r11 * stTransform.x + stTransform.r21 * stTransform.y + stTransform.r31
+    * stTransform.z);
+F_TransformInverse.y := - (stTransform.r12 * stTransform.x + stTransform.r22 * stTransform.y + stTransform.r32
+    * stTransform.z);
+F_TransformInverse.z := - (stTransform.r13 * stTransform.x + stTransform.r23 * stTransform.y + stTransform.r33
+    * stTransform.z);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

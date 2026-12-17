@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Point" Id="{a8e5f521-c1b2-4a73-87a0-100000000004}">
+    <Declaration><![CDATA[(*!
+<summary>
+Represents point information used in geometry and coordinate calculations.
+</summary>
+*)
+(*
+Purpose:
+Represents point information used in geometry and coordinate calculations.
+*)
+TYPE ST_Point:
+STRUCT
+    x : LREAL;
+    y : LREAL;
+    z : LREAL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

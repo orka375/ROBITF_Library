@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_Component" Id="{d2d34f01-2c80-4bea-ae42-000000000021}">
+    <Declaration><![CDATA[INTERFACE I_Component EXTENDS I_Configurable
+]]></Declaration>
+    <Method Name="Setup" Id="{d2d34f01-2c80-4bea-ae42-000000000022}">
+      <Declaration><![CDATA[// Bind/validate structural context without starting equipment.
+METHOD Setup : ST_CheckReport
+VAR_INPUT
+    stContext : ST_SetupContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="CheckSetup" Id="{d2d34f01-2c80-4bea-ae42-000000000023}">
+      <Declaration><![CDATA[// Read-only structural validation.
+METHOD CheckSetup : ST_CheckReport
+]]></Declaration>
+    </Method>
+    <Method Name="Check" Id="{d2d34f01-2c80-4bea-ae42-000000000024}">
+      <Declaration><![CDATA[// Read-only current prerequisite check.
+METHOD Check : ST_CheckReport
+VAR_INPUT
+    stContext : ST_CheckContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetIdentity" Id="{d2d34f01-2c80-4bea-ae42-000000000025}">
+      <Declaration><![CDATA[METHOD GetIdentity : ST_ComponentIdentity
+]]></Declaration>
+    </Method>
+    <Method Name="GetState" Id="{d2d34f01-2c80-4bea-ae42-000000000026}">
+      <Declaration><![CDATA[METHOD GetState : E_ComponentState
+]]></Declaration>
+    </Method>
+    <Method Name="GetStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000027}">
+      <Declaration><![CDATA[METHOD GetStatus : ST_ComponentStatus
+]]></Declaration>
+    </Method>
+    <Method Name="Start" Id="{d2d34f01-2c80-4bea-ae42-000000000028}">
+      <Declaration><![CDATA[// Activate component behavior; does not dispatch an executable workload.
+METHOD Start : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Stop" Id="{d2d34f01-2c80-4bea-ae42-000000000029}">
+      <Declaration><![CDATA[// Request interruption. Completion requires current evidence.
+METHOD Stop : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Reset" Id="{d2d34f01-2c80-4bea-ae42-00000000002a}">
+      <Declaration><![CDATA[// Acknowledge/revalidate; never implicitly restart.
+METHOD Reset : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Recover" Id="{d2d34f01-2c80-4bea-ae42-00000000002b}">
+      <Declaration><![CDATA[// Explicit recovery request.
+METHOD Recover : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetRequestResult" Id="{d2d34f01-2c80-4bea-ae42-00000000002c}">
+      <Declaration><![CDATA[METHOD GetRequestResult : ST_RequestResult
+VAR_INPUT
+    nRequestId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetDiagnostic" Id="{d2d34f01-2c80-4bea-ae42-00000000002d}">
+      <Declaration><![CDATA[// One-based bounded diagnostic enumeration; invalid if out of range.
+METHOD GetDiagnostic : ST_DiagnosticEntry
+VAR_INPUT
+    nIndex : UINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

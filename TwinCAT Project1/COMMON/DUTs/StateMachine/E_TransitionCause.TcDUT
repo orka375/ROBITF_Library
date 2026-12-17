@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_TransitionCause" Id="{d2d34f01-2c80-4bea-ae42-000000000003}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_TransitionCause:
+(
+    None         := 0,
+    Request      := 1,
+    Completion   := 2,
+    Fault        := 3,
+    Availability := 4,
+    Resume       := 5,
+    Recovery     := 6
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

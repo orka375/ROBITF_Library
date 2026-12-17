@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_StateParticipant" Id="{d2d34f01-2c80-4bea-ae42-00000000002e}">
+    <Declaration><![CDATA[// Host invokes participants once per phase; only the engine commits state changes.
+INTERFACE I_StateParticipant
+]]></Declaration>
+    <Method Name="Update" Id="{d2d34f01-2c80-4bea-ae42-00000000002f}">
+      <Declaration><![CDATA[METHOD Update : E_Result
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="EvaluateTransition" Id="{d2d34f01-2c80-4bea-ae42-000000000030}">
+      <Declaration><![CDATA[// Read-only vote; never mutate the host state.
+METHOD EvaluateTransition : ST_TransitionVote
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="On_StateExit" Id="{d2d34f01-2c80-4bea-ae42-000000000031}">
+      <Declaration><![CDATA[METHOD On_StateExit : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="On_StateEnter" Id="{d2d34f01-2c80-4bea-ae42-000000000032}">
+      <Declaration><![CDATA[METHOD On_StateEnter : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="On_StateExecute" Id="{d2d34f01-2c80-4bea-ae42-000000000033}">
+      <Declaration><![CDATA[METHOD On_StateExecute : E_Result
+VAR_INPUT
+    stContext : ST_StateContext;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_MessageCategories" Id="{f686d474-7d27-4531-ac7a-80c2a5b3adc0}">
+    <Declaration><![CDATA[(*!
+<summary>
+Defines categories used to classify diagnostic messages.
+</summary>
+*)
+(*
+Purpose:
+Defines categories used to classify diagnostic messages.
+*)
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_MessageCategories:
+(
+    None            := 0,
+    TimeoutFailure  := 1,
+    MissingData     := 2,
+    LostConnection  := 3,
+    Undefined       := 4,
+    NotImplemented  := 5,
+    NotAllowed      := 6,
+    ParentFailed    := 7,
+    EXTERNAL        := 8,
+    Positiv         := 9,
+    StateMachine    := 10,
+    HardwareFailure := 11,
+    ChildFailed     := 12,
+    Safety          := 13
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

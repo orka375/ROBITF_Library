@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_TransformToPose" Id="{5c91925a-78f2-4f81-9fb5-000000000009}" SpecialFunc="None">
+    <Declaration><![CDATA[// Proper rotation required; canonical Euler solution, roll=0 at gimbal lock.
+FUNCTION F_TransformToPose : ST_Pose
+
+VAR_INPUT
+    stTransform : ST_TransformMatrix;
+END_VAR
+
+VAR
+    fCosPitch : LREAL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_TransformToPose.x     := stTransform.x;
+F_TransformToPose.y     := stTransform.y;
+F_TransformToPose.z     := stTransform.z;
+fCosPitch               := SQRT(stTransform.r11 * stTransform.r11 + stTransform.r21 * stTransform.r21);
+F_TransformToPose.pitch := F_Atan2(-stTransform.r31, fCosPitch);
+IF fCosPitch > 1.0E-9 THEN
+    F_TransformToPose.roll := F_Atan2(stTransform.r32, stTransform.r33);
+    F_TransformToPose.yaw  := F_Atan2(stTransform.r21, stTransform.r11);
+ELSE
+    F_TransformToPose.roll := 0.0;
+    F_TransformToPose.yaw  := F_Atan2(-stTransform.r12, stTransform.r22);
+END_IF
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

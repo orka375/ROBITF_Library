@@ -1,0 +1,29 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_CommunicationStatus" Id="{c129fce7-2d84-4a09-8b63-000000000004}">
+    <Declaration><![CDATA[TYPE ST_CommunicationStatus:
+STRUCT
+    eConnection                    : E_CommState;
+    eSynchronization               : E_SynchronizationState;
+    eRecovery                      : E_CommRecoveryState;
+    eAuthority                     : E_ControlAuthority;
+    bFeedbackFresh                 : BOOL;
+    bCommandOutcomeUnknown         : BOOL;
+    bNativeFaultActive             : BOOL;
+    bDispatchPermitted             : BOOL;
+    nFeedbackSequence              : UDINT;
+    tFeedbackAge                   : TIME;
+    stErrorPolicy                  : ST_ErrorClassification;
+    eErrorProcessing               : E_ErrorProcessingState;
+    nRecoveryStep                  : UINT;
+    eEffectiveContinuation         : E_ContinuationPolicy;
+    bContinuationAuthorized        : BOOL;
+    bRecoveryAuthorizationRequired : BOOL;
+    nPendingErrorPlans             : UINT;
+    bErrorPlanOverflow             : BOOL;
+    stInterrupted                  : ST_InterruptedCommand;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_CommandRequest" Id="{d2d34f01-2c80-4bea-ae42-000000000018}">
+    <Declaration><![CDATA[// stSettings.ID is the nonzero V1 device command correlation ID. Motion requires current authorization.
+TYPE ST_CommandRequest:
+STRUCT
+    eCommand     : E_Commands;
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

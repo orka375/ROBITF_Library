@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_TransitionDecision" Id="{d2d34f01-2c80-4bea-ae42-000000000004}">
+    <Declaration><![CDATA[// Fail closed by default; guards must not prevent entry into interruption/fault handling.
+{attribute 'qualified_only'}
+{attribute 'strict'}
+{attribute 'to_string'}
+TYPE E_TransitionDecision:
+(
+    Deny  := 0,
+    Wait  := 1,
+    Allow := 2
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

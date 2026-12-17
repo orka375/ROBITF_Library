@@ -1,0 +1,929 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_ManipulationRuntime" Id="{d945c19c-c4df-4b31-93d2-000000000116}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_ManipulationRuntime IMPLEMENTS I_SkillRuntime
+
+VAR_INPUT
+    // Application interlocks and current evidence, not safety-rated outputs.
+    bApplicationPermit      : BOOL;
+    bPartFeedbackValid      : BOOL;
+    bPartHeld               : BOOL;
+    bConditionFeedbackValid : BOOL;
+    bPressed                : BOOL;
+    bRetractPermitted       : BOOL;
+    // Fresh sensor and retract permission are application-provided, not safety-rated.
+    bSearchSensorValid      : BOOL;
+    bObjectDetected         : BOOL;
+    bSearchRetractPermitted : BOOL;
+END_VAR
+
+VAR
+    _robot               : I_ManipulationDevice;
+    _motion              : I_OperationMotion;
+    _lastResult          : ST_CommandResult;
+    _sensorToolId        : UDINT;
+    _search              : ST_SearchResult;
+    _contactCaptured     : BOOL;
+    _gripper             : I_SkillGripper;
+    _owner               : UDINT;
+    _boundOwner          : UDINT;
+    _runId               : UDINT;
+    _token               : UDINT;
+    _expectedGrip        : E_SkillGripExpectation;
+    _gripperReserved     : BOOL;
+    _stepId              : UDINT;
+    _step                : ST_SkillStep;
+    _stepDone            : BOOL;
+    _commandId           : UINT;
+    _gripId              : UDINT;
+    _hold                : BOOL;
+    _releasedForRecovery : BOOL;
+    _approvedStep        : UDINT;
+    _approvedCommand     : UINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Cycled by calls from the sole standard skill; device service cycles remain external.
+]]></ST>
+    </Implementation>
+    <Method Name="AuthorizeReplan" Id="{d945c19c-c4df-4b31-93d2-000000000109}">
+      <Declaration><![CDATA[METHOD PUBLIC AuthorizeReplan : BOOL
+VAR_INPUT
+    nExecutionId : UDINT;
+    nStepId      : UDINT;
+    nCommandId   : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// External path/part validation must precede this explicit correlated approval.
+IF NOT _hold OR NOT Held() OR (nExecutionId <> _runId) OR (nStepId <> _stepId)
+    OR (nCommandId = 0) OR (nCommandId <> _commandId) OR NOT IsMotion() OR _stepDone THEN RETURN;
+END_IF
+// Relative, joint-vector and IO commands must not be blindly replayed.
+IF (_step.eKind = E_SkillStepKind.NativeMotion) AND (_step.eCommand <> E_Commands.MoveL) AND (_step.eCommand
+    <> E_Commands.MoveJ) THEN RETURN;
+END_IF
+IF (_step.eKind = E_SkillStepKind.SearchLinear) AND (_contactCaptured OR _search.bLimitReached
+    OR NOT SensorReady() OR bObjectDetected) THEN RETURN;
+END_IF
+_approvedStep    := nStepId;
+_approvedCommand := nCommandId;
+AuthorizeReplan  := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BeginRun" Id="{d945c19c-c4df-4b31-93d2-000000000101}">
+      <Declaration><![CDATA[METHOD PUBLIC BeginRun : BOOL
+VAR_INPUT
+    nOwnerId     : UDINT;
+    nExecutionId : UDINT;
+    eGrip        : E_SkillGripExpectation;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nExecutionId = 0) OR (nOwnerId = 0) OR (nOwnerId <> _boundOwner) THEN RETURN;
+END_IF
+IF _runId <> 0 THEN BeginRun := (_runId = nExecutionId) AND (_owner = nOwnerId);
+    RETURN;
+END_IF
+IF NOT CheckReady(eGrip) THEN RETURN;
+END_IF
+IF eGrip <> E_SkillGripExpectation.Ignore THEN
+    IF _gripper = 0 THEN RETURN;
+    END_IF
+    IF NOT _gripper.ReserveSkillGripper(nOwnerId) THEN RETURN;
+    END_IF
+    _gripperReserved := TRUE;
+END_IF
+_token := DeviceAcquire(nOwnerId);
+IF _token = 0 THEN
+    IF _gripperReserved THEN
+        IF _gripper.ReleaseSkillGripper(nOwnerId) THEN _gripperReserved := FALSE;
+        END_IF
+    END_IF
+    RETURN;
+END_IF
+_owner                 := nOwnerId;
+_runId                 := nExecutionId;
+_expectedGrip          := eGrip;
+_stepId                := 0;
+_stepDone              := FALSE;
+_commandId             := 0;
+_gripId                := 0;
+_hold                  := FALSE;
+_releasedForRecovery   := FALSE;
+_approvedStep          := 0;
+_approvedCommand       := 0;
+_lastResult.bValid     := FALSE;
+_sensorToolId          := 0;
+_contactCaptured       := FALSE;
+_search.nExecutionId   := nExecutionId;
+_search.nCommandId     := 0;
+_search.bObjectFound   := FALSE;
+_search.bPositionValid := FALSE;
+_search.bLimitReached  := FALSE;
+_search.bPositionSaved := FALSE;
+BeginRun               := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Bind" Id="{d945c19c-c4df-4b31-93d2-000000000097}">
+      <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
+VAR_INPUT
+    ipRobot   : I_ManipulationDevice;
+    ipGripper : I_SkillGripper;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (ipRobot = 0) OR (_robot <> 0) OR (_motion <> 0) OR (_runId <> 0) THEN RETURN;
+END_IF
+_robot   := ipRobot;
+_gripper := ipGripper;
+Bind     := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BindMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000098}">
+      <Declaration><![CDATA[METHOD PUBLIC BindMotion : BOOL
+VAR_INPUT
+    ipMotion : I_OperationMotion;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (ipMotion = 0) OR (_robot <> 0) OR (_motion <> 0) OR (_runId <> 0) THEN RETURN;
+END_IF
+_motion    := ipMotion;
+BindMotion := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BindOwner" Id="{f9a4019a-6bf0-4bac-9fda-000000000002}">
+      <Declaration><![CDATA[METHOD PUBLIC BindOwner : BOOL
+VAR_INPUT
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nOwnerId = 0) OR ((_boundOwner <> 0) AND (_boundOwner <> nOwnerId)) THEN RETURN;
+END_IF
+_boundOwner := nOwnerId;
+BindOwner   := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CanContinue" Id="{d945c19c-c4df-4b31-93d2-000000000111}">
+      <Declaration><![CDATA[METHOD PUBLIC CanContinue : BOOL
+VAR
+    rr : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF ((_robot = 0) AND (_motion = 0)) OR NOT bApplicationPermit THEN RETURN;
+END_IF
+IF _runId = 0 THEN CanContinue := TRUE;
+    RETURN;
+END_IF
+IF NOT _hold THEN
+    IF _token <> 0 THEN CanContinue := DeviceHasLease(_token);
+    END_IF
+    RETURN;
+END_IF
+IF NOT Held() OR NOT DeviceCanContinue(_token) THEN RETURN;
+END_IF
+IF _sensorToolId <> 0 THEN
+    IF NOT SensorReady() OR _search.bLimitReached THEN RETURN;
+    END_IF
+    IF _contactCaptured AND NOT bSearchRetractPermitted THEN RETURN;
+    END_IF
+    IF (_step.eKind = E_SkillStepKind.SearchLinear) AND NOT _contactCaptured AND bObjectDetected THEN RETURN;
+    END_IF
+END_IF
+IF IsGrip() AND (_gripId <> 0) AND NOT _stepDone THEN
+    IF _gripper = 0 THEN RETURN;
+    END_IF
+    rr := _gripper.GetRequestResult(_gripId);
+    IF NOT rr.bValid OR (rr.nRequestId <> _gripId) OR (rr.eState = E_RequestState.Pending)
+        OR NOT GripperMatches(GripTarget(),
+                              TRUE) THEN RETURN;
+    END_IF
+ELSIF NOT GripperMatches(_expectedGrip, TRUE) THEN RETURN;
+END_IF
+IF IsMotion() AND (_commandId <> 0) AND NOT _stepDone AND NOT ((_step.eKind = E_SkillStepKind.SearchLinear)
+    AND _contactCaptured) THEN
+    IF (_approvedStep <> _stepId) OR (_approvedCommand <> _commandId) THEN RETURN;
+    END_IF
+    IF NOT DeviceCanReplan(_token, _commandId) THEN RETURN;
+    END_IF
+END_IF
+IF ((_step.eKind = E_SkillStepKind.WaitPressed) OR (_step.eKind = E_SkillStepKind.WaitRetract))
+    AND NOT bConditionFeedbackValid THEN RETURN;
+END_IF
+CanContinue := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckReady" Id="{d945c19c-c4df-4b31-93d2-000000000100}">
+      <Declaration><![CDATA[METHOD PUBLIC CheckReady : BOOL
+VAR_INPUT
+    eGrip : E_SkillGripExpectation;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF ((_robot = 0) AND (_motion = 0)) OR (_runId <> 0) OR NOT bApplicationPermit THEN RETURN;
+END_IF
+CheckReady := DeviceCanContinue(0) AND GripperMatches(eGrip, TRUE);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceAcquire" Id="{c8bc3c7b-095e-4b72-ae38-000000000102}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceAcquire : UDINT
+VAR_INPUT
+    nOwner : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceAcquire   := _motion.AcquireMotion(E_MotionOwnerType.Skill, nOwner);
+ELSIF _robot <> 0 THEN DeviceAcquire := _robot.AcquireMotion(E_MotionOwnerType.Skill, nOwner);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceCanContinue" Id="{c8bc3c7b-095e-4b72-ae38-000000000110}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceCanContinue : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceCanContinue   := _motion.CheckSkillContinuation(nToken);
+ELSIF _robot <> 0 THEN DeviceCanContinue := _robot.CheckSkillContinuation(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceCanReplan" Id="{c8bc3c7b-095e-4b72-ae38-000000000112}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceCanReplan : BOOL
+VAR_INPUT
+    nToken     : UDINT;
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceCanReplan   := _motion.CheckSkillReplan(nToken, nCommandId);
+ELSIF _robot <> 0 THEN DeviceCanReplan := _robot.CheckSkillReplan(nToken, nCommandId);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceHasLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000103}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceHasLease : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceHasLease   := _motion.HasMotionLease(nToken);
+ELSIF _robot <> 0 THEN DeviceHasLease := _robot.HasMotionLease(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000109}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceHeld : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceHeld   := _motion.SkillHoldConfirmed(nToken);
+ELSIF _robot <> 0 THEN DeviceHeld := _robot.SkillHoldConfirmed(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000108}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceHold : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceHold   := _motion.RequestSkillHold(nToken);
+ELSIF _robot <> 0 THEN DeviceHold := _robot.RequestSkillHold(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000101}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceLease : ST_MotionLease
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceLease   := _motion.GetMotionLease();
+ELSIF _robot <> 0 THEN DeviceLease := _robot.GetMotionLease();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceLoad" Id="{c8bc3c7b-095e-4b72-ae38-000000000105}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceLoad : E_Result
+VAR_INPUT
+    sName : STRING(80);
+END_VAR
+
+VAR_OUTPUT
+    stTarget : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceLoad   := _motion.LoadSkillPoint(sName, stTarget => stTarget);
+ELSIF _robot <> 0 THEN DeviceLoad := _robot.LoadSkillPoint(sName, stTarget => stTarget);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceMotionStatus" Id="{c8bc3c7b-095e-4b72-ae38-000000000100}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceMotionStatus : ST_MotionStatus
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceMotionStatus   := _motion.GetMotionStatus();
+ELSIF _robot <> 0 THEN DeviceMotionStatus := _robot.GetMotionStatus();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceRelease" Id="{c8bc3c7b-095e-4b72-ae38-000000000104}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceRelease : E_Result
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceRelease   := _motion.ReleaseMotion(nToken);
+ELSIF _robot <> 0 THEN DeviceRelease := _robot.ReleaseMotion(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000107}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceResult   := _motion.GetCommandResult(nCommandId);
+ELSIF _robot <> 0 THEN DeviceResult := _robot.GetCommandResult(nCommandId);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceResume" Id="{c8bc3c7b-095e-4b72-ae38-000000000111}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceResume : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceResume   := _motion.ResumeSkillMotion(nToken);
+ELSIF _robot <> 0 THEN DeviceResume := _robot.ResumeSkillMotion(nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceState" Id="{c8bc3c7b-095e-4b72-ae38-000000000099}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceState : E_ComponentState
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceState   := _motion.GetState();
+ELSIF _robot <> 0 THEN DeviceState := _robot.GetState();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="DeviceSubmit" Id="{c8bc3c7b-095e-4b72-ae38-000000000106}">
+      <Declaration><![CDATA[METHOD PRIVATE DeviceSubmit : UINT
+VAR_INPUT
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+    nToken     : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _motion <> 0 THEN DeviceSubmit   := _motion.SubmitSkillMove(eCommand, stSettings, nToken);
+ELSIF _robot <> 0 THEN DeviceSubmit := _robot.SubmitSkillMove(eCommand, stSettings, nToken);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="EndRun" Id="{d945c19c-c4df-4b31-93d2-000000000113}">
+      <Declaration><![CDATA[METHOD PUBLIC EndRun : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runId = 0 THEN EndRun := TRUE;
+    RETURN;
+END_IF
+IF NOT Held() THEN RETURN;
+END_IF
+// Normal completion requires retained application evidence; a stopped execution need not be successful.
+IF NOT _hold AND NOT GripperMatches(_expectedGrip, TRUE) THEN RETURN;
+END_IF
+IF _gripperReserved THEN
+    IF NOT _gripper.ReleaseSkillGripper(_owner) THEN RETURN;
+    END_IF
+    _gripperReserved := FALSE;
+END_IF
+IF _token <> 0 THEN
+    IF DeviceRelease(_token) <> E_Result.SUCCESS THEN
+        // Reacquire the gripper reservation before leaving the run held.
+        IF _expectedGrip
+            <> E_SkillGripExpectation.Ignore THEN _gripperReserved := _gripper.ReserveSkillGripper(_owner);
+        END_IF
+        RETURN;
+    END_IF
+END_IF
+_token               := 0;
+_runId               := 0;
+_stepId              := 0;
+_hold                := FALSE;
+_releasedForRecovery := FALSE;
+EndRun               := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetActiveCommandId" Id="{d945c19c-c4df-4b31-93d2-000000000115}">
+      <Declaration><![CDATA[METHOD PUBLIC GetActiveCommandId : UINT
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetActiveCommandId := _commandId;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetActiveStepId" Id="{d945c19c-c4df-4b31-93d2-000000000114}">
+      <Declaration><![CDATA[METHOD PUBLIC GetActiveStepId : UDINT
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetActiveStepId := _stepId;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetLastCommandResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000113}">
+      <Declaration><![CDATA[METHOD PUBLIC GetLastCommandResult : ST_CommandResult
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetLastCommandResult := _lastResult;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetSearchResult" Id="{6e8ab725-c17f-4c61-a572-000000000023}">
+      <Declaration><![CDATA[METHOD PUBLIC GetSearchResult : ST_SearchResult
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetSearchResult := _search;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GripperMatches" Id="{d945c19c-c4df-4b31-93d2-000000000099}">
+      <Declaration><![CDATA[METHOD PRIVATE GripperMatches : BOOL
+VAR_INPUT
+    eGrip         : E_SkillGripExpectation;
+    bRequireReady : BOOL;
+END_VAR
+
+VAR
+    skillstep : ST_SkillGripperStatus;
+    ident     : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF eGrip = E_SkillGripExpectation.Ignore THEN GripperMatches := TRUE;
+    RETURN;
+END_IF
+IF (_robot = 0) OR (_gripper = 0) THEN RETURN;
+END_IF
+ident := _gripper.GetIdentity();
+IF (ident.nComponentId = 0) OR (_robot.GetActiveToolId() <> ident.nComponentId) THEN RETURN;
+END_IF
+skillstep := _gripper.GetSkillGripperStatus();
+IF (skillstep.nReservedOwnerId <> 0) AND (skillstep.nReservedOwnerId <> _boundOwner) THEN RETURN;
+END_IF
+IF _gripperReserved AND (skillstep.nReservedOwnerId <> _boundOwner) THEN RETURN;
+END_IF
+IF NOT skillstep.bValid OR NOT skillstep.bStopped OR (bRequireReady AND NOT skillstep.bReady)
+    OR NOT bPartFeedbackValid THEN RETURN;
+END_IF
+IF eGrip = E_SkillGripExpectation.Gripped THEN GripperMatches := skillstep.bGrip AND bPartHeld;
+ELSE GripperMatches                                           := skillstep.bRelease AND NOT bPartHeld;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GripTarget" Id="{d945c19c-c4df-4b31-93d2-000000000102}">
+      <Declaration><![CDATA[METHOD PRIVATE GripTarget : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _step.eKind = E_SkillStepKind.Grip THEN GripTarget := E_SkillGripExpectation.Gripped;
+ELSE GripTarget                                       := E_SkillGripExpectation.Released;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Held" Id="{d945c19c-c4df-4b31-93d2-000000000108}">
+      <Declaration><![CDATA[METHOD PUBLIC Held : BOOL
+VAR
+    ms    : ST_MotionStatus;
+    lease : ST_MotionLease;
+    gs    : ST_SkillGripperStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runId = 0 THEN Held := TRUE;
+    RETURN;
+END_IF
+IF (_robot = 0) AND (_motion = 0) THEN RETURN;
+END_IF
+IF _token <> 0 THEN
+    IF NOT DeviceHeld(_token) THEN RETURN;
+    END_IF
+ELSE
+    IF NOT _releasedForRecovery THEN RETURN;
+    END_IF
+    lease := DeviceLease();
+    ms    := DeviceMotionStatus();
+    IF lease.bLocked OR NOT ms.bFeedbackValid OR NOT ms.bMotionStopped THEN RETURN;
+    END_IF
+END_IF
+IF _expectedGrip <> E_SkillGripExpectation.Ignore THEN
+    IF _gripper = 0 THEN RETURN;
+    END_IF
+    gs := _gripper.GetSkillGripperStatus();
+    IF NOT gs.bValid OR NOT gs.bStopped OR (gs.nReservedOwnerId <> _owner) THEN RETURN;
+    END_IF
+END_IF
+Held := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Hold" Id="{d945c19c-c4df-4b31-93d2-000000000107}">
+      <Declaration><![CDATA[METHOD PUBLIC Hold
+VAR
+    res : E_Result;
+    ms  : ST_MotionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runId = 0 THEN RETURN;
+END_IF
+_hold := TRUE;
+IF (_robot = 0) AND (_motion = 0) THEN RETURN;
+END_IF
+res := RefreshCompletion();
+IF _token <> 0 THEN
+    ms := DeviceMotionStatus();
+    IF (IsMotion() AND (_commandId <> 0) AND NOT _stepDone) OR NOT ms.bFeedbackValid
+        OR NOT ms.bMotionStopped THEN
+        DeviceHold(_token);
+    END_IF
+END_IF
+// A bounded gripper actuation is allowed to settle. Never command release on hold.
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="IsGrip" Id="{d945c19c-c4df-4b31-93d2-000000000104}">
+      <Declaration><![CDATA[METHOD PRIVATE IsGrip : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IsGrip := (_step.eKind = E_SkillStepKind.Grip) OR (_step.eKind = E_SkillStepKind.Release);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="IsMotion" Id="{d945c19c-c4df-4b31-93d2-000000000103}">
+      <Declaration><![CDATA[METHOD PRIVATE IsMotion : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IsMotion := (_step.eKind = E_SkillStepKind.MoveJ) OR (_step.eKind = E_SkillStepKind.MoveL) OR (_step.eKind
+    = E_SkillStepKind.NativeMotion) OR (_step.eKind = E_SkillStepKind.SearchLinear) OR (_step.eKind
+    = E_SkillStepKind.RetractSearch);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="LoadPoint" Id="{d945c19c-c4df-4b31-93d2-000000000098}">
+      <Declaration><![CDATA[METHOD PUBLIC LoadPoint : E_Result
+VAR_INPUT
+    sName : STRING(80);
+END_VAR
+
+VAR_OUTPUT
+    stTarget : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (_robot = 0) AND (_motion = 0) THEN LoadPoint := E_Result.FAILURE;
+    RETURN;
+END_IF
+LoadPoint := DeviceLoad(sName, stTarget => stTarget);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RefreshCompletion" Id="{d945c19c-c4df-4b31-93d2-000000000105}">
+      <Declaration><![CDATA[METHOD PRIVATE RefreshCompletion : E_Result
+VAR
+    cr : ST_CommandResult;
+    rr : ST_RequestResult;
+    ms : ST_MotionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RefreshCompletion                   := E_Result.NONE;
+IF _stepDone THEN RefreshCompletion := E_Result.SUCCESS;
+    RETURN;
+END_IF
+// A search only succeeds after the contact-stop handshake, never on reaching the limit.
+IF _step.eKind = E_SkillStepKind.SearchLinear THEN RETURN;
+END_IF
+IF IsMotion() AND (_commandId <> 0) THEN
+    cr := DeviceResult(_commandId);
+    IF cr.bValid AND (cr.nCommandId = _commandId) THEN
+        IF (cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult = E_Result.SUCCESS) THEN
+            ms                                                          := DeviceMotionStatus();
+            IF ms.bFeedbackValid AND ms.bMotionStopped THEN _lastResult := cr;
+                _stepDone := TRUE;
+            END_IF
+        ELSIF (cr.eProgress = E_Progress.ABORTED) OR ((cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult
+            <> E_Result.SUCCESS)) THEN RefreshCompletion := E_Result.ERROR;
+        END_IF
+    END_IF
+ELSIF IsGrip() AND (_gripId <> 0) THEN
+    IF _gripper = 0 THEN RefreshCompletion := E_Result.ERROR;
+        RETURN;
+    END_IF
+    rr := _gripper.GetRequestResult(_gripId);
+    IF rr.bValid AND (rr.nRequestId = _gripId) THEN
+        IF (rr.eState = E_RequestState.Completed) AND (rr.eResult = E_Result.SUCCESS) THEN
+            IF GripperMatches(GripTarget(), FALSE) THEN _expectedGrip := GripTarget();
+                _stepDone := TRUE;
+            END_IF
+        ELSIF rr.eState <> E_RequestState.Pending THEN RefreshCompletion := E_Result.ERROR;
+        END_IF
+    END_IF
+END_IF
+IF _stepDone THEN RefreshCompletion := E_Result.SUCCESS;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ReleaseForDeviceRecovery" Id="{d945c19c-c4df-4b31-93d2-000000000110}">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseForDeviceRecovery : BOOL
+VAR_INPUT
+    nExecutionId : UDINT;
+END_VAR
+
+VAR
+    e : E_ComponentState;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Only explicit recovery may release the held robot reservation. No automatic movement follows.
+IF NOT _hold OR (_runId = 0) OR (nExecutionId <> _runId) OR (_token = 0) OR NOT Held() THEN RETURN;
+END_IF
+e := DeviceState();
+IF (e <> E_ComponentState.FAULTED) AND (e <> E_ComponentState.RECOVERY_REQUIRED) AND (e
+    <> E_ComponentState.RECOVERING) AND (e <> E_ComponentState.STOPPED) THEN RETURN;
+END_IF
+IF DeviceRelease(_token) = E_Result.SUCCESS THEN _token := 0;
+    _releasedForRecovery     := TRUE;
+    ReleaseForDeviceRecovery := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Resume" Id="{d945c19c-c4df-4b31-93d2-000000000112}">
+      <Declaration><![CDATA[METHOD PUBLIC Resume : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT CanContinue() THEN RETURN;
+END_IF
+IF _runId = 0 OR NOT _hold THEN Resume := TRUE;
+    RETURN;
+END_IF
+IF _token = 0 THEN
+    _token := DeviceAcquire(_owner);
+    IF _token = 0 THEN RETURN;
+    END_IF
+    _releasedForRecovery := FALSE;
+END_IF
+IF NOT DeviceResume(_token) THEN RETURN;
+END_IF
+IF IsMotion() AND NOT _stepDone AND NOT ((_step.eKind = E_SkillStepKind.SearchLinear)
+    AND _contactCaptured) THEN _commandId := 0;
+END_IF
+IF IsGrip() AND (_gripId <> 0) AND NOT _stepDone THEN _expectedGrip := GripTarget();
+    _stepDone := TRUE;
+END_IF
+_approvedStep    := 0;
+_approvedCommand := 0;
+_hold            := FALSE;
+Resume           := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RunSearch" Id="{6e8ab725-c17f-4c61-a572-000000000022}">
+      <Declaration><![CDATA[METHOD PRIVATE RunSearch : E_Result
+VAR
+    ms       : ST_MotionStatus;
+    cr       : ST_CommandResult;
+    settings : ST_Command_Settings;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RunSearch := E_Result.ERROR;
+IF NOT SensorReady() OR _search.bLimitReached THEN RETURN;
+END_IF
+ms := DeviceMotionStatus();
+IF NOT ms.bFeedbackValid OR NOT F_IsFinitePose(ms.stTCPPosition) THEN RETURN;
+END_IF
+IF _contactCaptured THEN
+    // Capture is immutable. The stop can span multiple PLC scans.
+    IF NOT DeviceHeld(_token) THEN
+        DeviceHold(_token);
+        RunSearch := E_Result.NONE;
+        RETURN;
+    END_IF
+    _search.bPositionValid := TRUE;
+    // Clearing an expected functional stop is normal sequence progress, not a fault reset.
+    IF NOT bSearchRetractPermitted OR NOT DeviceCanContinue(_token) THEN RunSearch := E_Result.NONE;
+        RETURN;
+    END_IF
+    IF NOT DeviceResume(_token) THEN RunSearch := E_Result.NONE;
+        RETURN;
+    END_IF
+    _stepDone := TRUE;
+    RunSearch := E_Result.SUCCESS;
+    RETURN;
+END_IF
+IF NOT DeviceHasLease(_token) THEN RETURN;
+END_IF
+IF _commandId = 0 THEN
+    IF bObjectDetected OR NOT ms.bMotionStopped THEN RETURN;
+    END_IF
+    settings.Target       := _step.stTarget;
+    settings.Velocity     := _step.fVelocity;
+    settings.Acceleration := _step.fAcceleration;
+    _commandId            := DeviceSubmit(E_Commands.MoveL, settings, _token);
+    IF _commandId = 0 THEN RETURN;
+    END_IF
+    _search.nCommandId := _commandId;
+    RunSearch          := E_Result.NONE;
+    RETURN;
+END_IF
+// Prefer detection over correlated terminal success, but not over a failed or unknown command.
+cr := DeviceResult(_commandId);
+IF bObjectDetected THEN
+    IF NOT cr.bValid OR (cr.nCommandId <> _commandId) OR ((cr.eProgress <> E_Progress.RUNNING)
+        AND ((cr.eProgress <> E_Progress.FINALIZED) OR (cr.eResult <> E_Result.SUCCESS))) THEN
+        DeviceHold(_token);
+        RETURN;
+    END_IF
+    _search.stDetectedTCP.ref_frame := E_RefFrame.BRF;
+    _search.stDetectedTCP.pose      := ms.stTCPPosition;
+    IF NOT F_OffsetTargetTool(_search.stDetectedTCP,
+                              _step.eSearchDirection,
+                              _step.fSensorOffset,
+                              stTarget => _search.stObjectTarget) THEN
+        DeviceHold(_token);
+        RETURN;
+    END_IF
+    _contactCaptured     := TRUE;
+    _search.bObjectFound := TRUE;
+    // Stop immediately; do not overwrite the detection position with coast-down feedback.
+    IF DeviceHold(_token) THEN RunSearch := E_Result.NONE;
+    END_IF
+    RETURN;
+END_IF
+IF cr.bValid AND (cr.nCommandId = _commandId) THEN
+    IF (cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult
+        = E_Result.SUCCESS) THEN _search.bLimitReached := TRUE;
+        RETURN;
+    END_IF
+    IF (cr.eProgress = E_Progress.ABORTED) OR ((cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult
+        <> E_Result.SUCCESS)) THEN RETURN;
+    END_IF
+END_IF
+RunSearch := E_Result.NONE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RunStep" Id="{d945c19c-c4df-4b31-93d2-000000000106}">
+      <Declaration><![CDATA[METHOD PUBLIC RunStep : E_Result
+VAR_INPUT
+    nStepId : UDINT;
+    stStep  : ST_SkillStep;
+END_VAR
+
+VAR
+    skillstep : ST_Command_Settings;
+    e         : E_Commands;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RunStep := E_Result.ERROR;
+IF ((_robot = 0) AND (_motion = 0)) OR (_runId = 0) OR (_token = 0) OR _hold
+    OR NOT bApplicationPermit THEN RETURN;
+END_IF
+IF nStepId <> _stepId THEN
+    IF (nStepId = 0) OR (nStepId < _stepId) OR ((_stepId <> 0) AND NOT _stepDone) THEN RETURN;
+    END_IF
+    _stepId          := nStepId;
+    _step            := stStep;
+    _stepDone        := FALSE;
+    _commandId       := 0;
+    _gripId          := 0;
+    _approvedStep    := 0;
+    _approvedCommand := 0;
+END_IF
+IF _sensorToolId <> 0 THEN
+    IF NOT SensorReady() THEN RETURN;
+    END_IF
+    IF _contactCaptured AND (_step.eKind <> E_SkillStepKind.SearchLinear)
+        AND NOT bSearchRetractPermitted THEN RETURN;
+    END_IF
+END_IF
+IF _stepDone THEN RunStep := E_Result.SUCCESS;
+    RETURN;
+END_IF
+IF _step.eKind = E_SkillStepKind.SearchLinear THEN RunStep := RunSearch();
+    RETURN;
+END_IF
+IF NOT DeviceHasLease(_token) THEN RETURN;
+END_IF
+IF _step.eKind = E_SkillStepKind.PrepareSearch THEN
+    IF (_robot = 0) OR (_step.nSensorToolId = 0) OR (_robot.GetActiveToolId() <> _step.nSensorToolId)
+        OR NOT bSearchSensorValid OR bObjectDetected THEN RETURN;
+    END_IF
+    _sensorToolId := _step.nSensorToolId;
+    _stepDone     := TRUE;
+    RunStep       := E_Result.SUCCESS;
+    RETURN;
+ELSIF _step.eKind = E_SkillStepKind.SaveSearchPoint THEN
+    IF (_robot = 0) OR NOT _search.bPositionValid OR NOT bSearchRetractPermitted THEN RETURN;
+    END_IF
+    IF NOT _robot.SaveSkillPoint(_step.sSavePointName, _search.stObjectTarget, _token) THEN RETURN;
+    END_IF
+    _search.bPositionSaved := TRUE;
+    _stepDone              := TRUE;
+    RunStep                := E_Result.SUCCESS;
+    RETURN;
+ELSIF _step.eKind = E_SkillStepKind.RetractSearch THEN
+    IF NOT _search.bPositionValid OR NOT bSearchRetractPermitted THEN RETURN;
+    END_IF
+END_IF
+IF NOT (IsGrip() AND (_gripId <> 0)) AND NOT GripperMatches(_expectedGrip, TRUE) THEN RETURN;
+END_IF
+IF IsMotion() THEN
+    IF _commandId = 0 THEN
+        skillstep.Target       := _step.stTarget;
+        skillstep.Velocity     := _step.fVelocity;
+        skillstep.Acceleration := _step.fAcceleration;
+        IF _step.eKind = E_SkillStepKind.NativeMotion THEN
+            e         := _step.eCommand;
+            skillstep := _step.stSettings;
+        ELSIF _step.eKind = E_SkillStepKind.MoveJ THEN e := E_Commands.MoveJ;
+        ELSE e                                           := E_Commands.MoveL;
+        END_IF
+        _commandId := DeviceSubmit(e, skillstep, _token);
+        IF _commandId = 0 THEN RETURN;
+        END_IF
+    END_IF
+ELSIF IsGrip() THEN
+    IF (_gripper = 0) OR (_expectedGrip = E_SkillGripExpectation.Ignore) THEN RETURN;
+    END_IF
+    IF _gripId = 0 THEN
+        _gripId := _gripper.SubmitSkillGrip(_step.eKind = E_SkillStepKind.Grip, _owner);
+        IF _gripId = 0 THEN RETURN;
+        END_IF
+    END_IF
+ELSIF _step.eKind = E_SkillStepKind.WaitPressed THEN
+    IF NOT bConditionFeedbackValid THEN RETURN;
+    END_IF
+    _stepDone := bPressed;
+ELSIF _step.eKind = E_SkillStepKind.WaitRetract THEN
+    IF NOT bConditionFeedbackValid THEN RETURN;
+    END_IF
+    _stepDone := bRetractPermitted;
+ELSE RETURN;
+END_IF
+RunStep := RefreshCompletion();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SensorReady" Id="{6e8ab725-c17f-4c61-a572-000000000021}">
+      <Declaration><![CDATA[METHOD PRIVATE SensorReady : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (_robot = 0) OR (_sensorToolId = 0) OR NOT bSearchSensorValid THEN RETURN;
+END_IF
+SensorReady := _robot.GetActiveToolId() = _sensorToolId;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

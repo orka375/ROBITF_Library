@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_FindObjectZ" Id="{6e8ab725-c17f-4c61-a572-000000000015}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_FindObjectZ EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Search and contact stop are implemented in the shared runtime.
+]]></ST></Implementation>
+    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000013}">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[NeedsSearch := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{6e8ab725-c17f-4c61-a572-000000000014}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation><ST><![CDATA[CASE GetSequenceState() OF
+    0  : PrepareSearch(10);
+    10 : MoveJ(Target(), 20);
+    20 : SearchLinear(30);
+    30 : RetractSearch(40);
+    40 : CompleteSkill();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

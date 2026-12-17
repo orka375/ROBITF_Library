@@ -1,0 +1,70 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Robot" Id="{f39b82d1-70a4-4a9e-8d63-00000000001d}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Robot EXTENDS FB_MotionDevice IMPLEMENTS I_Robot
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+]]></ST>
+    </Implementation>
+  <Method Name="ResolveCommand" Id="{d421c9a3-376b-4f3a-9f12-000000000012}"><Declaration><![CDATA[METHOD PROTECTED ResolveCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+
+VAR_OUTPUT
+    resolved : ST_CommandRequest;
+END_VAR
+
+VAR
+    targetPose : ST_Pose;
+    status     : ST_MotionStatus;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT SUPER^.ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
+END_IF
+CASE resolved.eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ:
+        IF NOT ResolveAbsoluteTarget(resolved.stSettings.Target, stResult => targetPose) THEN RETURN;
+        END_IF
+        resolved.stSettings.Target.pose      := targetPose;
+        resolved.stSettings.Target.ref_frame := E_RefFrame.BRF;
+    E_Commands.MoveLRelativ, E_Commands.MoveJRelativ:
+        IF NOT ResolveRelativeTarget(resolved.stSettings.Pose,
+                                     resolved.stSettings.Target.ref_frame,
+                                     stResult => targetPose) THEN RETURN;
+        END_IF
+        IF resolved.eCommand = E_Commands.MoveLRelativ THEN resolved.eCommand := E_Commands.MoveL;
+        ELSE resolved.eCommand                                                := E_Commands.MoveJ;
+        END_IF
+        resolved.stSettings.Target.pose      := targetPose;
+        resolved.stSettings.Target.ref_frame := E_RefFrame.BRF;
+    E_Commands.MoveJJoints:
+        // Explicit joint-relative flag only; absolute remains default.
+        IF resolved.stSettings.bValue THEN
+            status := GetMotionStatus();
+            IF NOT status.bFeedbackValid OR NOT status.bMotionStopped THEN RETURN;
+            END_IF
+            resolved.stSettings.Joints.joint1 := status.stJointPosition.joint1
+                                                 + resolved.stSettings.Joints.joint1;
+            resolved.stSettings.Joints.joint2 := status.stJointPosition.joint2
+                                                 + resolved.stSettings.Joints.joint2;
+            resolved.stSettings.Joints.joint3 := status.stJointPosition.joint3
+                                                 + resolved.stSettings.Joints.joint3;
+            resolved.stSettings.Joints.joint4 := status.stJointPosition.joint4
+                                                 + resolved.stSettings.Joints.joint4;
+            resolved.stSettings.Joints.joint5 := status.stJointPosition.joint5
+                                                 + resolved.stSettings.Joints.joint5;
+            resolved.stSettings.Joints.joint6 := status.stJointPosition.joint6
+                                                 + resolved.stSettings.Joints.joint6;
+            resolved.stSettings.bValue := FALSE;
+        END_IF
+        IF NOT (ABS(resolved.stSettings.Joints.joint1) <= 1.0E4 AND ABS(resolved.stSettings.Joints.joint2)
+            <= 1.0E4 AND ABS(resolved.stSettings.Joints.joint3) <= 1.0E4
+            AND ABS(resolved.stSettings.Joints.joint4) <= 1.0E4 AND ABS(resolved.stSettings.Joints.joint5)
+            <= 1.0E4 AND ABS(resolved.stSettings.Joints.joint6) <= 1.0E4) THEN RETURN;
+        END_IF
+END_CASE
+ResolveCommand := TRUE;
+]]></ST></Implementation></Method>
+  </POU>
+</TcPlcObject>

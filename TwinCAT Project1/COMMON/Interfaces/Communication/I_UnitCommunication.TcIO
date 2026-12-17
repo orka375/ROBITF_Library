@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_UnitCommunication" Id="{d2d34f01-2c80-4bea-ae42-00000000004c}">
+    <Declaration><![CDATA[INTERFACE I_UnitCommunication EXTENDS I_Communication
+]]></Declaration>
+    <Method Name="GetUnitStatus" Id="{d2d34f01-2c80-4bea-ae42-00000000004d}">
+      <Declaration><![CDATA[METHOD GetUnitStatus : ST_UnitStatus
+]]></Declaration>
+    </Method>
+    <Method Name="GetMotionStatus" Id="{d2d34f01-2c80-4bea-ae42-00000000004e}">
+      <Declaration><![CDATA[METHOD GetMotionStatus : ST_MotionStatus
+]]></Declaration>
+    </Method>
+    <Method Name="GetMotionEvidence" Id="{d2d34f01-2c80-4bea-ae42-00000000004f}">
+      <Declaration><![CDATA[METHOD GetMotionEvidence : ST_MotionEvidence
+]]></Declaration>
+    </Method>
+    <Method Name="StopMotion" Id="{d2d34f01-2c80-4bea-ae42-000000000050}">
+      <Declaration><![CDATA[// Functional stop only. Acceptance is not verified standstill.
+METHOD StopMotion : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetStopStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000051}">
+      <Declaration><![CDATA[METHOD GetStopStatus : ST_StopStatus
+]]></Declaration>
+    </Method>
+    <Method Name="SafetyStopReported" Id="{d2d34f01-2c80-4bea-ae42-000000000052}">
+      <Declaration><![CDATA[METHOD SafetyStopReported : BOOL
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

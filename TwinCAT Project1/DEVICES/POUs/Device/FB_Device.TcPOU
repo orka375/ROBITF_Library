@@ -1,0 +1,63 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_Device" Id="{f39b82d1-70a4-4a9e-8d63-000000000001}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Device EXTENDS FB_Component
+
+VAR_INPUT
+    bEnabled : BOOL := TRUE;
+END_VAR
+
+VAR
+    _lastDeviceCycle : UDINT;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+]]></ST>
+    </Implementation>
+    <Method Name="BeginDeviceCycle" Id="{f39b82d1-70a4-4a9e-8d63-000000000002}">
+      <Declaration><![CDATA[METHOD PROTECTED BeginDeviceCycle : BOOL
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[identity := GetIdentity();
+IF (identity.nComponentId = 0) OR (stContext.nHostId <> identity.nComponentId) OR (stContext.nCycleId = 0)
+    OR (stContext.nCycleId = _lastDeviceCycle) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
+END_IF
+_lastDeviceCycle := stContext.nCycleId;
+BeginDeviceCycle := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-000000000003}">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
+END_IF
+IF NOT bEnabled AND (GetState() = E_ComponentState.EXECUTING) THEN ReportFault(300,
+                                                                               'Device disabled during operation');
+END_IF
+SUPER^.Cyclic(stContext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-000000000004}">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnReadyCheck := bEnabled;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
