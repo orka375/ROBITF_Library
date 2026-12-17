@@ -58,5 +58,17 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     </Method>
+    <Method Name="GetActiveTCPOffset" Id="{df151612-1646-49f6-ad26-a4eb29fcba09}">
+      <Declaration><![CDATA[METHOD GetActiveTCPOffset : ST_Pose
+]]></Declaration>
+    </Method>
+    <Method Name="SetToolTCPCommand" Id="{4c5fdfe0-657a-4a89-a2d8-904c7d5576ab}">
+      <Declaration><![CDATA[METHOD SetToolTCPCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    NewTool : I_Tool;
+END_VAR
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

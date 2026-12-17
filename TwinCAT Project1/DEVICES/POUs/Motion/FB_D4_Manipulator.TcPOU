@@ -450,5 +450,61 @@ FOR i := 1 TO 16 DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
+    <Method Name="GetActiveTCPOffset" Id="{e4cb565b-c882-4151-ad83-9c838b301544}">
+      <Declaration><![CDATA[METHOD PUBLIC GetActiveTCPOffset : ST_Pose
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _activeTool <> 0 THEN GetActiveTCPOffset := _activeTool.GetTCPOffset(); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="TCPCommandConfirmedForTool" Id="{8045fdcb-fe4e-4792-a4d2-5205b3d4699b}">
+      <Declaration><![CDATA[METHOD PUBLIC TCPCommandConfirmedForTool : BOOL
+VAR_INPUT
+    nToolId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[TCPCommandConfirmedForTool := (nToolId <> 0) AND (GetActiveToolId() = nToolId)
+    AND _tcpSynchronized AND NOT _tcpPending AND bPhysicalToolConfirmed AND (TOOL = _activeTool)
+    AND (_tcpCommandId <> 0) AND _tcpResult.bValid AND (_tcpResult.nCommandId = _tcpCommandId)
+    AND (_tcpResult.eProgress = E_Progress.FINALIZED) AND (_tcpResult.eResult = E_Result.SUCCESS);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetToolTCPCommand" Id="{3aeda278-cef0-4ceb-aaea-3ffc7ca691fc}">
+      <Declaration><![CDATA[METHOD PUBLIC SetToolTCPCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    NewTool : I_Tool;
+END_VAR
+VAR
+    grant : ST_ResourceRequest;
+    reservation : ST_ResourceReservation;
+    toolStatus : ST_ComponentStatus;
+    param : ST_CommandParam;
+    idx : UINT;
+    registered : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SetToolTCPCommand.nRequestId := stRequest.nRequestId;
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.sMessage := 'Tool change TCP preconditions not met';
+IF (NewTool = 0) OR _tcpPending OR NOT bPhysicalToolConfirmed OR NOT bApplicationMotionPermit THEN RETURN; END_IF
+reservation := GetReservation();
+grant.nResourceId := reservation.nResourceId; grant.nReservationId := reservation.nReservationId;
+grant.nCallerId := stRequest.nCallerId; grant.nExecutionId := stRequest.nCallerExecutionId; grant.nContextId := stRequest.nContextId;
+IF NOT ExecutionResourceAtStandstill(grant) THEN RETURN; END_IF
+FOR idx := 1 TO 16 DO
+    IF _registeredTools[idx] = NewTool THEN registered := TRUE; EXIT; END_IF
+END_FOR
+toolStatus := NewTool.GetStatus();
+IF NOT registered OR NOT toolStatus.bConfigValid OR (toolStatus.eState = E_ComponentState.FAULTED) THEN RETURN; END_IF
+param.stPose := NewTool.GetTCPOffset();
+IF NOT F_IsFinitePose(param.stPose) THEN RETURN; END_IF
+_tcpCommandId := NextDeviceCommandId();
+IF _tcpCommandId = 0 THEN RETURN; END_IF
+TOOL := NewTool; _tcpTool := NewTool; _tcpPose := param.stPose;
+_tcpPending := TRUE; _tcpSynchronized := FALSE;
+SetToolTCPCommand := SubmitExecutionCommand(E_Commands.SetTCP, stRequest, param, 0);
+IF NOT SetToolTCPCommand.bAccepted THEN _tcpPending := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

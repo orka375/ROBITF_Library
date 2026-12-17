@@ -12,23 +12,43 @@ VAR_INPUT
     fJointVelocity, fJointAcceleration : LREAL;
     tStepTimeout : TIME := T#120S;
     bApplicationPermit, bDocked, bCalibrationConfirmed : BOOL;
-    // Vision integration must validate geometry and return the exact measurement and context.
-    bObservationValid : BOOL;
-    nObservationExecutionId, nObservationContextId : ULINT;
-    stObservedBaseCRF : ST_Pose;
+    MANIPULATOR : I_Manipulator;
+    stFlangeCamera, stQRToCRF : ST_Pose;
+    fCameraDistanceMm : LREAL := 400.0;
+    fMinPlaneDistanceMm : LREAL := 80.0;
+    fMaxPlaneDistanceMm : LREAL := 1000.0;
+    fMaxOpticalTiltDeg : LREAL := 5.0;
+    tSettleTime : TIME := T#300MS;
+    sExpectedCode : STRING(255);
+    bApproachAfterMeasurement : BOOL;
+    fTargetHeightMm : LREAL := 30.0;
+    fLinearVelocity, fLinearAcceleration : LREAL;
 END_VAR
 VAR_OUTPUT
     nMeasurementExecutionId, nMeasurementContextId : ULINT;
     Measurement : ST_CameraResponse;
     stPhotoTCP, stBaseCRF : ST_Pose;
     bResultValid : BOOL;
+    sLandmarkId : STRING(255);
+    stBaseLandmark : ST_Pose;
+    fPlaneDistanceMm : LREAL;
 END_VAR
 VAR
+    _initialOffset : ST_Pose;
     _robot : I_MotionCommands;
     _feedback : I_OperationMotion;
     _rr, _cr : I_Resource;
     _camera : I_CameraCommands;
-    _move : ST_CommandParam;
+    _move, _finalMove : ST_CommandParam;
+    _manip : I_Manipulator;
+    _toolId : UDINT;
+    _flangeCamera, _flangeActive, _qrCRF, _baseFlange, _baseQR, _baseCRF : ST_TransformMatrix;
+    _distance, _minPlane, _maxPlane, _maxTilt, _height : LREAL;
+    _settle : TIME;
+    _expectedCode : STRING(255);
+    _approach : BOOL;
+    _measuredX, _measuredY, _theta : LREAL;
+    _decodedCode : STRING(255);
     _runScene : INT;
     _timeout : TIME;
     _id : ULINT;
@@ -44,20 +64,46 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed OR (ROBOT = 0) OR (ROBOT_FEEDBACK = 0)
-    OR (ROBOT_RESOURCE = 0) OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
+    OR (MANIPULATOR = 0) OR (ROBOT_RESOURCE = 0) OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
 a := ROBOT.GetIdentity(); b := ROBOT_FEEDBACK.GetIdentity(); c := CAMERA.GetIdentity();
 r1 := ROBOT_RESOURCE.GetReservation(); r2 := CAMERA_RESOURCE.GetReservation();
 OnValidateExecution := (a.nComponentId <> 0) AND (a.nComponentId = b.nComponentId)
     AND (a.nComponentId = r1.nResourceId) AND (c.nComponentId <> 0) AND (c.nComponentId = r2.nResourceId)
-    AND (sPhotoPoint <> '') AND (nScene >= 0) AND (fJointVelocity > 0.0) AND (fJointAcceleration > 0.0) AND (tStepTimeout > T#0S);
+    AND (sPhotoPoint <> '') AND (nScene >= 0) AND (fJointVelocity > 0.0) AND (fJointAcceleration > 0.0) AND (tStepTimeout > T#0S)
+    AND (MANIPULATOR.GetActiveToolId() <> 0) AND F_IsFinitePose(stFlangeCamera) AND F_IsFinitePose(stQRToCRF)
+    AND (fCameraDistanceMm > 0.0) AND (fMinPlaneDistanceMm > 0.0)
+    AND (fMaxPlaneDistanceMm > fMinPlaneDistanceMm) AND (fMaxOpticalTiltDeg > 0.0) AND (fMaxOpticalTiltDeg <= 15.0)
+    AND (tSettleTime >= T#0S) AND (NOT bApproachAfterMeasurement OR ((fTargetHeightMm > 0.0)
+    AND (fLinearVelocity > 0.0) AND (fLinearAcceleration > 0.0)));
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{fc2d0909-9feb-4242-ab8f-368f390fe528}">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+VAR
+    taughtCamera, targetActive : ST_TransformMatrix;
+    activeOffset : ST_Pose;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[_robot := ROBOT; _feedback := ROBOT_FEEDBACK; _rr := ROBOT_RESOURCE; _camera := CAMERA; _cr := CAMERA_RESOURCE;
+_manip := MANIPULATOR; _toolId := _manip.GetActiveToolId();
+activeOffset := _manip.GetActiveTCPOffset();
+IF NOT F_IsFinitePose(activeOffset) THEN RETURN; END_IF
+_initialOffset := activeOffset;
+_flangeCamera := F_PoseToTransform(stFlangeCamera); _flangeActive := F_PoseToTransform(activeOffset);
+_qrCRF := F_PoseToTransform(stQRToCRF);
+_distance := fCameraDistanceMm; _minPlane := fMinPlaneDistanceMm; _maxPlane := fMaxPlaneDistanceMm;
+_maxTilt := fMaxOpticalTiltDeg; _height := fTargetHeightMm; _settle := tSettleTime; _expectedCode := sExpectedCode;
+_approach := bApproachAfterMeasurement; _finalMove.fVelocity := fLinearVelocity; _finalMove.fAcceleration := fLinearAcceleration;
 _runScene := nScene; _timeout := tStepTimeout; _move.fVelocity := fJointVelocity; _move.fAcceleration := fJointAcceleration;
-OnAcceptParameters := _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget) = E_Result.SUCCESS;
+IF _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget) <> E_Result.SUCCESS THEN RETURN; END_IF
+// V1 PHOTO was taught with the camera TCP. Convert to the current mounted TCP
+// without changing the controller's TCP or physical tool.
+IF (_move.stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(_move.stTarget.pose) THEN RETURN; END_IF
+taughtCamera := F_PoseToTransform(_move.stTarget.pose);
+targetActive := F_TransformMultiply(F_TransformMultiply(taughtCamera, F_TransformInverse(_flangeCamera)), _flangeActive);
+IF NOT F_IsRigidTransform(targetActive) THEN RETURN; END_IF
+_move.stTarget.pose := F_TransformToPose(targetActive);
+OnAcceptParameters := F_IsFinitePose(_move.stTarget.pose);
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{1d963904-522e-429a-a632-00ccda388c04}">
@@ -69,7 +115,7 @@ OnAcceptParameters := _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.st
     <Method Name="OnStart" Id="{78f545fc-2e8b-427e-a004-611599907465}">
       <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[bResultValid := FALSE; nMeasurementExecutionId := 0; nMeasurementContextId := 0; _id := 0;
+      <Implementation><ST><![CDATA[bResultValid := FALSE; sLandmarkId := ''; nMeasurementExecutionId := 0; nMeasurementContextId := 0; _id := 0;
 OnStart := bApplicationPermit AND bDocked AND bCalibrationConfirmed AND SetStep(0, 'Move to photo point');
 ]]></ST></Implementation>
     </Method>
@@ -81,19 +127,40 @@ VAR
     param : ST_CommandParam;
     status : ST_ExecutionControlStatus;
     motion : ST_MotionStatus;
+    actualTCP, actualFlange : ST_TransformMatrix;
+    activeOffset : ST_Pose;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed THEN Fail('Landmark permit or docking lost'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed OR (_manip.GetActiveToolId() <> _toolId) THEN
+    bResultValid := FALSE; Fail('Landmark permit, docking or tool lost'); RETURN;
+END_IF
+activeOffset := _manip.GetActiveTCPOffset();
+IF NOT F_IsFinitePose(activeOffset) OR (ABS(activeOffset.x - _initialOffset.x) > 1.0E-8)
+    OR (ABS(activeOffset.y - _initialOffset.y) > 1.0E-8) OR (ABS(activeOffset.z - _initialOffset.z) > 1.0E-8)
+    OR (ABS(activeOffset.roll - _initialOffset.roll) > 1.0E-8) OR (ABS(activeOffset.pitch - _initialOffset.pitch) > 1.0E-8)
+    OR (ABS(activeOffset.yaw - _initialOffset.yaw) > 1.0E-8) THEN Fail('Active TCP changed'); RETURN; END_IF
 IF GetStepTime() >= _timeout THEN Fail('Landmark step timeout'); RETURN; END_IF
 CASE GetStep() OF
 0:
     IF IsFirstScan() THEN
         req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Photo move request unavailable'); RETURN; END_IF
         rec := _robot.MoveJ(req, _move, 0); _id := rec.nExecutionId; RegisterExecution(_robot, rec);
-    ELSIF WaitForExecution(_robot, _id) THEN SetStep(10, 'Select camera scene'); END_IF
+    ELSIF WaitForExecution(_robot, _id) THEN SetStep(5, 'Settle at photo point'); END_IF
+5:
+    motion := _feedback.GetMotionStatus();
+    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    IF GetStepTime() >= _settle THEN
+        IF NOT F_IsFinitePose(motion.stTCPPosition) THEN Fail('Photo TCP feedback invalid'); RETURN; END_IF
+        stPhotoTCP := motion.stTCPPosition; actualTCP := F_PoseToTransform(stPhotoTCP);
+        _baseFlange := F_TransformMultiply(actualTCP, F_TransformInverse(_flangeActive));
+        IF NOT F_IsRigidTransform(_baseFlange) THEN Fail('Photo flange pose invalid'); RETURN; END_IF
+        SetStep(10, 'Select camera scene');
+    END_IF
 10, 20:
     motion := _feedback.GetMotionStatus();
     IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    actualFlange := F_TransformMultiply(F_PoseToTransform(motion.stTCPPosition), F_TransformInverse(_flangeActive));
+    IF NOT SamePhotoPose(actualFlange) THEN Fail('Photo pose changed during acquisition'); RETURN; END_IF
     IF IsFirstScan() THEN
         req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Camera request unavailable'); RETURN; END_IF
         param.nValue := _runScene;
@@ -105,21 +172,20 @@ CASE GetStep() OF
             status := GetRegisteredExecutionStatus(_camera, _id);
             Measurement := _camera.GetCameraExecutionResponse(_id);
             IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN Fail('Camera response not correlated'); RETURN; END_IF
-            stPhotoTCP := motion.stTCPPosition;
             nMeasurementExecutionId := _id;
             status := GetExecutionContext(); nMeasurementContextId := status.nContextId;
-            SetStep(30, 'Wait for calibrated landmark result');
+            IF NOT DecodeResult() OR NOT ComputeFrame() THEN Fail('Landmark telegram or geometry invalid'); RETURN; END_IF
+            IF _approach THEN SetStep(30, 'Approach measured landmark'); ELSE SetStep(40, 'Publish custom frame'); END_IF
         END_IF
     END_IF
 30:
-    motion := _feedback.GetMotionStatus();
-    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
-    IF bObservationValid AND (nObservationExecutionId = nMeasurementExecutionId)
-        AND (nObservationContextId = nMeasurementContextId) AND (nMeasurementExecutionId <> 0) THEN
-        IF NOT F_IsFinitePose(stObservedBaseCRF) THEN Fail('Invalid landmark frame'); RETURN; END_IF
-        IF NOT _robot.SetExecutionCustomFrame(GetResourceGrant(_rr), stObservedBaseCRF) THEN Fail('Custom frame rejected'); RETURN; END_IF
-        stBaseCRF := stObservedBaseCRF; bResultValid := TRUE; Complete();
-    END_IF
+    IF IsFirstScan() THEN
+        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Landmark approach unavailable'); RETURN; END_IF
+        rec := _robot.MoveL(req, _finalMove, 0); _id := rec.nExecutionId; RegisterExecution(_robot, rec);
+    ELSIF WaitForExecution(_robot, _id) THEN SetStep(40, 'Publish custom frame'); END_IF
+40:
+    IF NOT _robot.SetExecutionCustomFrame(GetResourceGrant(_rr), stBaseCRF) THEN Fail('Custom frame rejected'); RETURN; END_IF
+    sLandmarkId := _decodedCode; bResultValid := TRUE; Complete();
 ELSE Fail('Unknown landmark step');
 END_CASE
 ]]></ST></Implementation>
@@ -128,6 +194,167 @@ END_CASE
       <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE; // Fresh acquisition required after interruption.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DecodeResult" Id="{b55fe198-3582-4e73-a8ef-4ba107659e01}">
+      <Declaration><![CDATA[METHOD PRIVATE DecodeResult : BOOL
+VAR
+    telegram     : STRING(4095);
+    payload      : STRING(4095);
+    remaining    : STRING(4095);
+    fields       : ARRAY[1..6] OF STRING(255);
+    hexChars     : STRING(16) := '0123456789ABCDEF';
+    digit        : STRING(1);
+    nPayload     : UDINT;
+    sep          : INT;
+    i            : INT;
+    j            : INT;
+    digitCount   : INT;
+    dotCount     : INT;
+    numericValid : BOOL;
+END_VAR
+
+]]></Declaration>
+      <Implementation><ST><![CDATA[DecodeResult := FALSE;
+telegram     := Measurement.sRawResponse;
+// VeriSens job 5 output:
+// RD + four ASCII hex bytes of payload length +
+// PartResult;CenterX_mm;CenterY_mm;Angle_deg;CodeResult;Code + CR.
+// Example: RD001BP;82.42;-69.99;179.88;P;113$R
+IF (LEFT(telegram, 2) <> 'RD') OR (LEN(telegram) < 10) THEN RETURN;
+END_IF;
+IF RIGHT(telegram, 1) <> '$R' THEN RETURN;
+END_IF;
+nPayload := 0;
+FOR i := 3 TO 6 DO
+    digit := MID(telegram, 1, i);
+    sep := FIND(hexChars, digit);
+    IF sep = 0 THEN
+        sep := FIND('0123456789abcdef', digit);
+    END_IF;
+    IF sep = 0 THEN RETURN;
+    END_IF;
+    nPayload := nPayload * 16 + INT_TO_UDINT(sep - 1);
+END_FOR;
+IF (nPayload = 0) OR (nPayload > 4088) THEN RETURN;
+END_IF;
+IF LEN(telegram) <> TO_INT(nPayload) + 7 THEN RETURN;
+END_IF;
+payload := MID(telegram, TO_INT(nPayload), 7);
+remaining := payload;
+// Five separators create six fields. Reject missing/extra fields.
+FOR i := 1 TO 5 DO
+    sep := FIND(remaining, ';');
+    IF (sep < 2) OR (sep > 255) THEN RETURN;
+    END_IF;
+    fields[i] := LEFT(remaining, sep - 1);
+    remaining := DELETE(remaining, sep, 1);
+END_FOR;
+IF (remaining = '') OR (LEN(remaining) > 255) OR (FIND(remaining, ';') <> 0) THEN RETURN;
+END_IF;
+fields[6] := remaining;
+
+// Both features must have passed for the pose to be valid.
+// 'P' denotes the Pass result as configured in the VeriSens job.
+IF (fields[1] <> 'P') OR (fields[5] <> 'P') THEN RETURN;
+END_IF;
+
+// X, Y and angle are fields 2-4 (not fields 1-3 anymore).
+FOR i := 2 TO 4 DO
+    numericValid := (LEN(fields[i]) > 0) AND (LEN(fields[i]) < 24);
+    digitCount := 0;
+    dotCount := 0;
+    FOR j := 1 TO LEN(fields[i]) DO
+        digit := MID(fields[i], 1, j);
+        IF FIND('0123456789', digit) > 0 THEN
+            digitCount := digitCount + 1;
+        ELSIF digit = '.' THEN
+            dotCount := dotCount + 1;
+            IF dotCount > 1 THEN numericValid := FALSE;
+            END_IF;
+        ELSIF (digit = '-') OR (digit = '+') THEN
+            IF j <> 1 THEN numericValid := FALSE;
+            END_IF;
+        ELSE
+            numericValid := FALSE;
+        END_IF;
+    END_FOR;
+    IF (digitCount = 0) OR NOT numericValid THEN RETURN;
+    END_IF;
+END_FOR;
+_measuredX := STRING_TO_LREAL(fields[2]);
+_measuredY := STRING_TO_LREAL(fields[3]);
+_theta := STRING_TO_LREAL(fields[4]) * 3.14159265358979 / 180.0;
+IF (ABS(_measuredX) > 10000.0) OR (ABS(_measuredY) > 10000.0)
+    OR (ABS(_theta) > 6.28318530717959) THEN RETURN;
+END_IF;
+_decodedCode := fields[6];
+IF (_expectedCode <> '') AND (_decodedCode <> _expectedCode) THEN RETURN; END_IF;
+DecodeResult := TRUE;
+
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SamePhotoPose" Id="{b55fe198-3582-4e73-a8ef-4ba107659e02}">
+      <Declaration><![CDATA[METHOD PRIVATE SamePhotoPose : BOOL
+VAR_INPUT
+    actual : ST_TransformMatrix;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT F_IsRigidTransform(actual) THEN RETURN; END_IF
+SamePhotoPose := (ABS(actual.x - _baseFlange.x) <= 0.5) AND (ABS(actual.y - _baseFlange.y) <= 0.5)
+    AND (ABS(actual.z - _baseFlange.z) <= 0.5)
+    AND (ABS(actual.r11 - _baseFlange.r11) <= 0.002) AND (ABS(actual.r12 - _baseFlange.r12) <= 0.002)
+    AND (ABS(actual.r13 - _baseFlange.r13) <= 0.002) AND (ABS(actual.r21 - _baseFlange.r21) <= 0.002)
+    AND (ABS(actual.r22 - _baseFlange.r22) <= 0.002) AND (ABS(actual.r23 - _baseFlange.r23) <= 0.002)
+    AND (ABS(actual.r31 - _baseFlange.r31) <= 0.002) AND (ABS(actual.r32 - _baseFlange.r32) <= 0.002)
+    AND (ABS(actual.r33 - _baseFlange.r33) <= 0.002);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ComputeFrame" Id="{b55fe198-3582-4e73-a8ef-4ba107659e03}">
+      <Declaration><![CDATA[METHOD PRIVATE ComputeFrame : BOOL
+VAR
+    flangeQR, baseCamera, downward, targetQR, targetBase, alignedTool : ST_TransformMatrix;
+    targetOffset, finalPose : ST_Pose;
+    planeZ, expectedZ : LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// V1 VeriSens X/Y are flange-relative, not camera-offset-relative.
+IF _baseFlange.r33 > -COS(_maxTilt * 3.14159265358979 / 180.0) THEN RETURN; END_IF
+baseCamera := F_TransformMultiply(_baseFlange, _flangeCamera);
+expectedZ := baseCamera.z - _distance;
+planeZ := (expectedZ - _baseFlange.z - _baseFlange.r31 * _measuredX - _baseFlange.r32 * _measuredY) / _baseFlange.r33;
+IF (planeZ < _minPlane) OR (planeZ > _maxPlane) THEN RETURN; END_IF
+flangeQR := F_TransformIdentity();
+flangeQR.r11 := COS(_theta); flangeQR.r12 := -SIN(_theta);
+flangeQR.r21 := -SIN(_theta); flangeQR.r22 := -COS(_theta); flangeQR.r33 := -1.0;
+flangeQR.x := _measuredX; flangeQR.y := _measuredY; flangeQR.z := planeZ;
+_baseQR := F_TransformMultiply(_baseFlange, flangeQR); _baseCRF := F_TransformMultiply(_baseQR, _qrCRF);
+IF NOT F_IsRigidTransform(_baseQR) OR NOT F_IsRigidTransform(_baseCRF) THEN RETURN; END_IF
+stBaseLandmark := F_TransformToPose(_baseQR); stBaseCRF := F_TransformToPose(_baseCRF); fPlaneDistanceMm := planeZ;
+IF _approach THEN
+    targetOffset.z := _height;
+    targetQR := F_PoseToTransform(targetOffset); targetBase := F_TransformMultiply(_baseQR, targetQR);
+    downward := F_TransformIdentity(); downward.r22 := -1.0; downward.r33 := -1.0;
+    alignedTool := F_TransformMultiply(_baseCRF, downward);
+    finalPose := F_TransformToPose(alignedTool);
+    finalPose.x := targetBase.x; finalPose.y := targetBase.y; finalPose.z := targetBase.z;
+    IF NOT F_IsFinitePose(finalPose) THEN RETURN; END_IF
+    _finalMove.stTarget.ref_frame := E_RefFrame.BRF; _finalMove.stTarget.pose := finalPose;
+END_IF
+ComputeFrame := F_IsFinitePose(stBaseLandmark) AND F_IsFinitePose(stBaseCRF);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnLifecycleObserved" Id="{b55fe198-3582-4e73-a8ef-4ba107659e04}">
+      <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
+VAR
+    exStatus : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.OnLifecycleObserved();
+exStatus := GetExecutionContext();
+IF NOT bDocked OR NOT bCalibrationConfirmed OR (exStatus.eState = E_ExecutionState.FAILED)
+    OR (exStatus.eState = E_ExecutionState.ABORTED) OR (exStatus.eState = E_ExecutionState.FAILING)
+    OR (exStatus.eState = E_ExecutionState.ABORTING) THEN bResultValid := FALSE; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>
