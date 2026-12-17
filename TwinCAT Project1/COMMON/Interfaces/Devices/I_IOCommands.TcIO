@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_IOCommands" Id="{8f9c530a-2ff4-4a51-be99-497e16c6cfa7}">
+    <Declaration><![CDATA[INTERFACE I_IOCommands EXTENDS I_ExecutionControl
+]]></Declaration>
+    <Method Name="SetDOCommand" Id="{6ad4507b-1e7a-4e5e-998f-793402a252a9}">
+      <Declaration><![CDATA[METHOD SetDOCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="ReadDICommand" Id="{e828e047-4278-4c03-b0e7-1d9a8c6e3c63}">
+      <Declaration><![CDATA[METHOD ReadDICommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="GetIOExecutionResult" Id="{cd109a4c-23b0-4ef4-b023-818c19fdf0ea}">
+      <Declaration><![CDATA[METHOD GetIOExecutionResult : ST_CommandResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>
