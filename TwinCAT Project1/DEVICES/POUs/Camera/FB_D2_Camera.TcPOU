@@ -1,9 +1,21 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Camera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a9}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_OperationCamera
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_OperationCamera, I_ReservedCamera, I_CameraCommands
 VAR_INPUT
     SET_CAM : POINTER TO ST_Settings_Camera;
+END_VAR
+VAR
+    _resource : FB_U_Resource;
+    _resourceBridge : BOOL;
+    _commandExecution : FB_U_AtomicCommand;
+    _commandGrant : ST_ResourceRequest;
+    _commandOwnGrant, _commandReleasing, _commandRollback : BOOL;
+    _commandFinal : E_ExecutionState;
+    _commandKind : USINT;
+    _cameraResponseIds : ARRAY[1..16] OF ULINT;
+    _cameraResponses : ARRAY[1..16] OF ST_CameraResponse;
+    _cameraResponseCursor : UINT;
 END_VAR
 
 VAR_INPUT
@@ -132,9 +144,10 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (_skillCameraOwner <> 0) AND (nOwnerId <> _skillCameraOwner) THEN RETURN;
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF (_skillCameraOwner <> 0) AND (nOwnerId <> _skillCameraOwner) THEN RETURN;
 END_IF
-IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending OR _capturePending
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending OR _capturePending OR (_stopRequestId <> 0)
     OR (cmd.stSettings.ID = 0) OR (cmd.stSettings.ID <= _lastId) THEN RETURN;
 END_IF
 IF NOT _boundComm.CanAcceptCommand(cmd) THEN RETURN;
@@ -153,10 +166,11 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC TakePicture : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending
     OR _capturePending THEN RETURN;
 END_IF
-IF _skillCameraOwner <> 0 THEN RETURN;
+IF (_skillCameraOwner <> 0) AND NOT _resourceBridge THEN RETURN;
 END_IF
 TakePicture                         := HW_TakePicture();
 IF TakePicture THEN _capturePending := TRUE;
@@ -236,7 +250,7 @@ IF _bound AND (COMM = _boundComm) THEN
                     _pending := FALSE;
                     ReportFault(333, 'Camera response timeout');
                 END_IF
-            ELSIF result.eProgress = E_Progress.ABORTED THEN _pending := FALSE;
+            ELSIF (result.eProgress = E_Progress.ABORTED) OR (result.eProgress = E_Progress.FINALIZED) THEN _pending := FALSE;
                 ReportFault(330, 'Camera command aborted');
             END_IF
         END_IF
@@ -273,6 +287,7 @@ IF (_stopRequestId <> 0) AND _bound AND (COMM = _boundComm) THEN
     END_IF
 END_IF
 
+PollDeviceExecution(stContext.tCycleTime);
 HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
@@ -310,7 +325,8 @@ VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CameraAvailable(nOwnerId) THEN RETURN;
+      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF NOT CameraAvailable(nOwnerId) THEN RETURN;
 END_IF
 _skillCameraOwner := nOwnerId;
 ReserveCamera     := TRUE;
@@ -339,7 +355,8 @@ VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CameraSettled(nOwnerId) THEN RETURN;
+      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF NOT CameraSettled(nOwnerId) THEN RETURN;
 END_IF
 _skillCameraOwner := 0;
 ReleaseCamera     := TRUE;
@@ -425,6 +442,424 @@ SUPER^.BindSettings();
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF SET_CAM <> 0 THEN ResponseTimeout := SET_CAM^.tResponseTimeout;
 ELSE ResponseTimeout := tResponseTimeout; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="10_Resources" Id="{7b125499-d0c1-4817-b1c1-998dba9a68bf}" />
+    <Method Name="GetReservation" Id="{59b6b68b-9bef-4c2f-ae07-fb66dcb0c1f1}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC GetReservation : ST_ResourceReservation
+VAR
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+IF GetReservation.nResourceId = 0 THEN
+    id := GetIdentity();
+    GetReservation.nResourceId := id.nComponentId;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanUseResource" Id="{6c695a00-dd55-482b-aad2-3fc038470b6c}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC CanUseResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (_skillCameraOwner <> 0);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReserveResource" Id="{362b16c3-2da8-412f-a4ab-8aa620c11e60}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReserveResource : ST_ResourceReservation
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    id : ST_ComponentIdentity;
+    current, candidate : ST_ResourceReservation;
+    rollback : ST_ResourceRequest;
+    ok : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+id := GetIdentity();
+IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
+current := _resource.GetReservation();
+IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
+IF NOT (NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND _bound AND (COMM = _boundComm)) THEN RETURN; END_IF
+IF _skillCameraOwner <> 0 THEN RETURN; END_IF
+candidate := _resource.ReserveResource(stRequest);
+IF candidate.nReservationId = 0 THEN RETURN; END_IF
+_resourceBridge := TRUE;
+ok := ReserveCamera(stRequest.nCallerId);
+_resourceBridge := FALSE;
+IF ok THEN
+    ReserveResource := candidate;
+ELSE
+    // Native acquisition was not granted; no actuation was submitted.
+    rollback := stRequest;
+    rollback.nReservationId := candidate.nReservationId;
+    _resource.ReleaseResource(rollback);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseResource" Id="{bc8b9783-3a92-49b2-8551-881771b4b5a6}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseResource : E_Result
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    nativeResult : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+ReleaseResource := E_Result.FAILURE;
+IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+IF NOT CameraSettled(_skillCameraOwner) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+IF NOT _resource.IsRootGrant() THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+    RETURN;
+END_IF
+_resource.MarkReleasing(stRequest);
+_resourceBridge := TRUE;
+IF ReleaseCamera(stRequest.nCallerId) THEN nativeResult := E_Result.SUCCESS; ELSE nativeResult := E_Result.NONE; END_IF
+_resourceBridge := FALSE;
+IF nativeResult = E_Result.SUCCESS THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+ELSE
+    // Keep grant and resource unavailable until native release is confirmed.
+    ReleaseResource := E_Result.NONE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateResource" Id="{b727ec84-5338-4cf0-bff2-128fd80ac1f4}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC DelegateResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+IF NOT CameraSettled(_skillCameraOwner) THEN RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RevokeResource" Id="{590b60bc-4c3e-4625-b8d5-db895d8d485a}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC RevokeResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+IF NOT CameraSettled(_skillCameraOwner) THEN RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ManagedResourceActive" Id="{096a4bae-ecc5-464c-813c-6ce4a419f7e4}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
+VAR
+    r : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[r := _resource.GetReservation();
+ManagedResourceActive := r.nReservationId <> 0;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitReservedCamera" Id="{61a458f3-8e1f-47de-ac89-76e100620e7c}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitReservedCamera : UINT
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    eCommand : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() THEN RETURN; END_IF
+IF NOT CanUseResource(stRequest) THEN RETURN; END_IF
+_resourceBridge := TRUE;
+SubmitReservedCamera := SubmitSkillCamera(_skillCameraOwner, eCommand, stSettings);
+_resourceBridge := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="11_Commands" Id="{7e6cec29-6fff-4cb2-977a-b5c4dbc12597}" />
+    <Method Name="AcquireExecutionGrant" Id="{ae3349df-9dc4-4765-96dc-cebdaeef08e2}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE AcquireExecutionGrant : ST_ExecutionError
+VAR_INPUT
+    request : ST_ExecutionRequest;
+END_VAR
+VAR
+    reservation : ST_ResourceReservation;
+    identity : ST_ComponentIdentity;
+    grant : ST_ResourceRequest;
+    empty : ST_ExecutionError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[AcquireExecutionGrant := empty;
+IF ((request.nCallerExecutionId = 0) <> (request.nContextId = 0)) THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; RETURN;
+END_IF
+IF _commandExecution.Active() OR _commandRollback THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; RETURN;
+END_IF
+IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; RETURN; END_IF
+IF NOT (CameraAvailable(request.nCallerId) OR (ManagedResourceActive() AND CameraAvailable(_skillCameraOwner))) THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; RETURN;
+END_IF
+reservation := GetReservation();
+identity := GetIdentity();
+grant.nResourceId := identity.nComponentId;
+grant.nCallerId := request.nCallerId;
+grant.nExecutionId := request.nCallerExecutionId;
+grant.nContextId := request.nContextId;
+_commandOwnGrant := FALSE;
+IF reservation.nReservationId <> 0 THEN
+    grant.nReservationId := reservation.nReservationId;
+    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+ELSE
+    IF _skillCameraOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF grant.nContextId = 0 THEN
+        grant.nExecutionId := _commandExecution.NextId();
+        grant.nContextId := UDINT_TO_ULINT(identity.nComponentId) * ULINT#4294967296 + grant.nExecutionId;
+    END_IF
+    reservation := ReserveResource(grant);
+    IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    grant.nReservationId := reservation.nReservationId;
+    _commandOwnGrant := TRUE;
+END_IF
+_commandGrant := grant;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseExecutionGrant" Id="{3f8e66a0-7dec-401f-bbd8-d64dc6108e1e}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE ReleaseExecutionGrant : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _commandOwnGrant THEN ReleaseExecutionGrant := TRUE; RETURN; END_IF
+_commandReleasing := TRUE;
+ReleaseExecutionGrant := ReleaseResource(_commandGrant) = E_Result.SUCCESS;
+_commandReleasing := FALSE;
+IF ReleaseExecutionGrant THEN _commandOwnGrant := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FinishDeviceExecution" Id="{922cfba8-60e4-4891-8c25-ca507d35a557}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE FinishDeviceExecution
+VAR_INPUT
+    state : E_ExecutionState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_commandFinal := state;
+IF NOT ReleaseExecutionGrant() THEN RETURN; END_IF
+_commandExecution.Finish(state);
+_commandFinal := E_ExecutionState.IDLE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitDeviceExecution" Id="{1d6af68b-e8db-4f64-8544-d54a33999926}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE SubmitDeviceExecution : ST_ExecutionReceipt
+VAR_INPUT
+    request : ST_ExecutionRequest;
+    kind : USINT;
+    Param : ST_CommandParam;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    nativeId : UINT;
+    accepted : BOOL;
+    settings : ST_Command_Settings;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _commandExecution.BeginCommandRequest(request.nCallerId, request.nCallerExecutionId, request.nContextId,
+    request.nRequestId, 0, USINT_TO_ULINT(kind), receipt => receipt) THEN SubmitDeviceExecution := receipt; RETURN; END_IF
+receipt.stError := AcquireExecutionGrant(request);
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    CASE kind OF
+        1:
+            settings.Name := Param.sName;
+            nativeId := SubmitReservedCamera(_commandGrant, E_Commands.Measure, settings);
+            accepted := nativeId <> 0;
+        2:
+            IF (Param.nValue >= -32768) AND (Param.nValue <= 32767) THEN
+                settings.Name := Param.sName;
+                settings.nValue := DINT_TO_INT(Param.nValue);
+                nativeId := SubmitReservedCamera(_commandGrant, E_Commands.SwitchScene, settings);
+                accepted := nativeId <> 0;
+            END_IF
+        3:
+            _resourceBridge := TRUE;
+            accepted := TakePicture();
+            _resourceBridge := FALSE;
+    END_CASE
+    IF accepted THEN
+        _commandKind := kind;
+        _commandFinal := E_ExecutionState.IDLE;
+        receipt.nExecutionId := _commandExecution.Start(request, _commandGrant.nContextId, nativeId);
+        receipt.bAccepted := receipt.nExecutionId <> 0;
+    ELSE
+        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+        receipt.stError.sMessage := 'Native command rejected';
+        IF NOT ReleaseExecutionGrant() THEN
+            _commandRollback := TRUE;
+            receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+            receipt.stError.sMessage := 'Rejected command resource cleanup pending';
+        END_IF
+    END_IF
+END_IF
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (receipt.stError.sMessage = '') THEN
+    receipt.stError.sMessage := TO_STRING(receipt.stError.eCode);
+END_IF
+_commandExecution.RetainCommandReceipt(request.nCallerId, request.nCallerExecutionId, request.nContextId, 0, USINT_TO_ULINT(kind), receipt);
+SubmitDeviceExecution := receipt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="MeasureCommand" Id="{b6f04529-6c5d-41c0-a777-72946c5476de}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC MeasureCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[MeasureCommand := SubmitDeviceExecution(stRequest, 1, Param);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SwitchSceneCommand" Id="{12863921-d1ab-4d08-919a-05c3861e9dc3}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC SwitchSceneCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SwitchSceneCommand := SubmitDeviceExecution(stRequest, 2, Param);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="TakePictureCommand" Id="{ffad647a-8f96-4edf-ba7b-3711095e9c82}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC TakePictureCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+VAR
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[TakePictureCommand := SubmitDeviceExecution(stRequest, 3, Param);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionControlStatus" Id="{2aa946ef-9149-4dc5-87b0-dcba281f8c88}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionControlStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionControlStatus := _commandExecution.GetStatus(nExecutionId);
+IF _commandExecution.Active() AND (GetExecutionControlStatus.eState = E_ExecutionState.ACCEPTED)
+    AND (_commandFinal = E_ExecutionState.IDLE) THEN
+    GetExecutionControlStatus.bCanAbort := FALSE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionResultById" Id="{e86f18f1-2225-4b60-b605-00d08e40cb0d}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionResultById : ST_ExecutionResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Control" Id="{c2867eeb-f63f-4283-87ed-b47436ab57eb}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Control : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionControlRequest;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    kind : USINT;
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[kind := TO_USINT(stRequest.eControl) + 1;
+IF NOT _commandExecution.BeginCommandRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
+    stRequest.nRequestId, kind, stRequest.nExecutionId, receipt => receipt) THEN Control := receipt; RETURN; END_IF
+receipt.nExecutionId := stRequest.nExecutionId;
+status := _commandExecution.GetStatus(stRequest.nExecutionId);
+IF NOT status.bValid OR NOT _commandExecution.Active() THEN
+    receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+ELSIF NOT _commandExecution.OwnsControl(stRequest) OR NOT CanUseResource(_commandGrant) THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+ELSIF _commandFinal <> E_ExecutionState.IDLE THEN receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+ELSE
+    // Camera commands already submitted to the transport are atomic. No generic cancellation guarantee.
+    receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+END_IF
+IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NOT_SUPPORTED) THEN
+    receipt.stError.sMessage := 'Control cannot be confirmed by this device command';
+END_IF
+_commandExecution.RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
+    kind, stRequest.nExecutionId, receipt);
+Control := receipt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetCameraExecutionResponse" Id="{7ec6cb56-6c46-4069-8e03-a0306a568fb5}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetCameraExecutionResponse : ST_CameraResponse
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _cameraResponseIds[i] = nExecutionId THEN GetCameraExecutionResponse := _cameraResponses[i]; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PollDeviceExecution" Id="{0f889bdf-da3a-4977-8ad3-9220d30aaab9}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE PollDeviceExecution
+VAR_INPUT
+    tCycle : TIME;
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+    native : ST_CommandResult;
+    response : ST_CameraResponse;
+    success, terminal : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandRollback THEN IF ReleaseExecutionGrant() THEN _commandRollback := FALSE; END_IF END_IF
+IF NOT _commandExecution.Active() THEN RETURN; END_IF
+_commandExecution.Tick(tCycle);
+IF _commandFinal <> E_ExecutionState.IDLE THEN FinishDeviceExecution(_commandFinal); RETURN; END_IF
+status := _commandExecution.Current();
+IF status.eState = E_ExecutionState.ACCEPTED THEN _commandExecution.ChangeState(E_ExecutionState.EXECUTING); END_IF
+IF NOT _bound OR (COMM <> _boundComm) OR (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() THEN
+    _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Camera communication or device state lost');
+END_IF
+IF _commandKind = 3 THEN
+    terminal := NOT _capturePending;
+    success := terminal;
+ELSE
+    native := GetCommandResult(status.nNativeCommandId);
+    terminal := native.bValid AND (native.nCommandId = status.nNativeCommandId)
+        AND ((native.eProgress = E_Progress.FINALIZED) OR (native.eProgress = E_Progress.ABORTED));
+    success := terminal AND (native.eProgress = E_Progress.FINALIZED) AND (native.eResult = E_Result.SUCCESS);
+    IF terminal AND NOT success THEN
+        _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Camera native command failed', native.nErrorId);
+    END_IF
+    IF _commandKind = 1 AND success THEN
+        response := GetCameraResponse(status.nNativeCommandId);
+        success := response.bValid AND (response.CommandID = status.nNativeCommandId);
+        IF NOT success AND NOT _pending THEN _commandExecution.Fail(E_ExecutionError.TIMEOUT, 'Camera response missing'); END_IF
+    END_IF
+END_IF
+status := _commandExecution.Current();
+IF status.eState = E_ExecutionState.FAILING THEN
+    IF terminal AND CameraSettled(_skillCameraOwner) THEN FinishDeviceExecution(E_ExecutionState.FAILED); END_IF
+ELSIF success AND CameraSettled(_skillCameraOwner) THEN
+    IF _commandKind = 1 THEN
+        _cameraResponseCursor := (_cameraResponseCursor MOD 16) + 1;
+        _cameraResponseIds[_cameraResponseCursor] := status.nExecutionId;
+        _cameraResponses[_cameraResponseCursor] := response;
+    END_IF
+    FinishDeviceExecution(E_ExecutionState.COMPLETED);
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

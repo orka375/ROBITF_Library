@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E3_Process" Id="{0934a542-1ce2-45fa-9ca6-2d2693c9af1f}" SpecialFunc="None">
+    <Declaration><![CDATA[// Top-level production workflow. Concrete processes define their own sequence.
+// Execution control and the I_Sequence contract are inherited from FB_E2_Sequence.
+FUNCTION_BLOCK FB_E3_Process EXTENDS FB_E2_Sequence
+]]></Declaration>
+    <Implementation><ST><![CDATA[// No additional cyclic logic; use the inherited lifecycle and sequence hooks.
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

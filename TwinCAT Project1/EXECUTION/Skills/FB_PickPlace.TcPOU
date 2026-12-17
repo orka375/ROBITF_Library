@@ -1,0 +1,52 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_PickPlace" Id="{2284a898-0367-4e1b-889f-f5111b5e57b9}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_PickPlace EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Sequence only. Resources, command correlation and continuation are inherited.
+]]></ST>
+    </Implementation>
+    <Folder Name="02_Lifecycle" Id="{5b01725a-48b8-5060-ad6f-d0510c857cc7}" />
+    <Folder Name="04_DeviceOperations" Id="{ba83120b-210c-5d18-85d9-477311312d87}" />
+    <Folder Name="09_Status" Id="{9a5fc36e-b1ef-5646-8cb2-d981f4a64744}" />
+    <Method Name="InitialGrip" Id="{73de4743-ea5d-443c-8a5f-e1d23db88cb8}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[InitialGrip := E_SkillGripExpectation.Released;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NeedsSecond" Id="{54559317-7b1a-44e8-8fcb-21d15261429b}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsSecond : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsSecond := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{10584002-4cc9-4b51-aafe-c859dd194363}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE GetSequenceState() OF
+    0  : MoveJ(Approach(), 10);
+    10 : MoveL(Target(), 20);
+    20 : Grip(30);
+    30 : MoveJ(Approach(), 40);
+    40:
+        IF UseMiddle() THEN MoveJ(MiddleTarget(), 50);
+        ELSE AdvanceSequence(50);
+        END_IF
+        50 : MoveJ(SecondApproach(), 60);
+        60 : MoveL(SecondTarget(), 70);
+        70 : Release(80);
+        80 : MoveJ(SecondApproach(), 90);
+        90 : CompleteSkill();
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

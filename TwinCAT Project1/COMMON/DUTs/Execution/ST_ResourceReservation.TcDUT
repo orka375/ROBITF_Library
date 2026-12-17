@@ -8,6 +8,8 @@ STRUCT
     nContextId : ULINT;
     nOwnerId : UDINT;
     nOwnerExecutionId : ULINT;
+    nGrantedCallerId : UDINT;
+    nGrantedExecutionId : ULINT;
     eState : E_ResourceState;
 END_STRUCT
 END_TYPE

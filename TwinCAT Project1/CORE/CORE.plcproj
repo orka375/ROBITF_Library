@@ -24,6 +24,27 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="POUs\Execution\FB_U_AtomicCommand.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Execution\FB_E3_Process.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Execution\FB_E3_Procedure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Execution\FB_E3_Skill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Execution\FB_E2_Sequence.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Execution\FB_E1_LegacyExecutable.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Resource\FB_U_Resource.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\Execution\FB_E5_MoveHome.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -137,6 +158,7 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <Folder Include="POUs\Resource" />
     <Folder Include="POUs\Execution" />
     <Folder Include="POUs" />
     <Folder Include="POUs\StateMachine" />

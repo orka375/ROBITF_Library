@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_Settings_Executable" Id="{0f7790da-bf93-4e23-9f4d-e2a26c9e4164}">
+    <Declaration><![CDATA[TYPE ST_Settings_Executable EXTENDS ST_Settings_Base :
+STRUCT
+    EXECUTION : ST_Settings_Execution;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

@@ -1,0 +1,1006 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_StandardSkill" Id="{7fb522c9-574e-4c1e-8ab4-bff9afe8aa1e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_StandardSkill EXTENDS FB_Skill
+
+VAR_INPUT
+    Param : ST_ManipulationParameters;
+END_VAR
+
+VAR
+    _runtime          : I_SkillRuntime;
+    _operation        : FB_StandardOperation;
+    _operationId      : UDINT;
+    _childConfigured  : BOOL;
+    _childEnabled     : BOOL;
+    _lastSkillCycle   : UDINT;
+    _startId          : UDINT;
+    _nextRequest      : UDINT;
+    _nextExecution    : UDINT;
+    _maintenanceState : E_ComponentState;
+    _activeChildId    : UDINT;
+    _runId            : UDINT;
+    _runBegun         : BOOL;
+    _finishElapsed    : TIME;
+    _targetsValid     : BOOL;
+    _runParam         : ST_ManipulationParameters;
+    _target           : ST_Target;
+    _approach         : ST_Target;
+    _home             : ST_Target;
+    _second           : ST_Target;
+    _secondApproach   : ST_Target;
+    _middle           : ST_Target;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Concrete skills only implement their application sequence.
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Configuration" Id="{bec94081-ff71-5c7e-9e9e-244d7d380b16}" />
+    <Folder Name="02_Lifecycle" Id="{463feb64-a1e0-5477-a236-7ff818c3421c}" />
+    <Folder Name="03_Commands" Id="{f7b42d45-c7c8-5889-98db-6d13c6553c25}" />
+    <Folder Name="04_DeviceOperations" Id="{cc53f7ab-8d90-585c-91b9-0e1da5f046ea}" />
+    <Folder Name="05_PointsAndFrames" Id="{4d61a1c3-9cf9-5125-bff5-cf99423e0e40}" />
+    <Folder Name="09_Status" Id="{0dca6f18-d752-5106-8d5f-bd086156608a}" />
+    <Folder Name="99_Internal" Id="{88254015-283b-526e-b3eb-fb5cf04aa550}" />
+    <Method Name="Approach" Id="{7f3ade0c-f63a-4f3b-a159-ed76131c3054}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED Approach : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Approach := _approach;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BindRuntime" Id="{c9650aac-b879-4f18-a77c-8061190e0328}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC BindRuntime : BOOL
+VAR_INPUT
+    ipRuntime    : I_SkillRuntime;
+    nOperationId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (ipRuntime = 0) OR (nOperationId = 0) OR (GetState() <> E_ComponentState.UNAVAILABLE) THEN RETURN;
+END_IF
+IF (_runtime <> 0) AND ((_runtime <> ipRuntime) OR (_operationId <> nOperationId)) THEN RETURN;
+END_IF
+IF NOT _operation.BindRuntime(ipRuntime) THEN RETURN;
+END_IF
+_runtime     := ipRuntime;
+_operationId := nOperationId;
+BindRuntime  := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BuildAllTargets" Id="{79756a0e-4b13-45db-a13b-4649c518502e}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PRIVATE BuildAllTargets : BOOL
+VAR_INPUT
+    p : ST_ManipulationParameters;
+END_VAR
+
+VAR_OUTPUT
+    nDiagnosticId : UDINT;
+    target, approach, home, second, secondApproach, middle : ST_Target;
+END_VAR
+
+VAR
+    q      : ST_ManipulationParameters;
+    unused : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT BuildTargets(p, target => target, approach => approach, home => home) THEN RETURN;
+END_IF
+IF NeedsSecond() THEN
+    q                    := p;
+    q.sTargetPoint       := p.sSecondPoint;
+    q.bUseExplicitTarget := p.bUseExplicitSecond;
+    q.stTarget           := p.stSecondTarget;
+    q.stOffset           := p.stSecondOffset;
+    q.eApproachDirection := p.eSecondApproachDirection;
+    q.fApproachDistance  := p.fSecondApproachDistance;
+    IF NOT BuildTargets(q, target => second, approach => secondApproach, home => unused) THEN RETURN;
+    END_IF
+    IF p.bUseMiddle THEN
+        IF p.sMiddlePoint = '' THEN RETURN;
+        END_IF
+        IF _runtime.LoadPoint(p.sMiddlePoint, stTarget => middle) <> E_Result.SUCCESS THEN RETURN;
+        END_IF
+        IF (middle.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(middle.pose) THEN RETURN;
+        END_IF
+    END_IF
+END_IF
+IF NeedsSearch() THEN
+    IF (p.nSensorToolId = 0) OR NOT (p.fSearchDistance > 0.0 AND p.fSearchDistance <= 1.0E6
+        AND ABS(p.fSensorOffset) <= 1.0E6 AND p.fRetractVelocity > 0.0 AND p.fRetractVelocity
+        <= p.fFastVelocity) THEN RETURN;
+    END_IF
+    IF PositiveZOnly() AND (p.eSearchDirection <> E_Directions.Zplus) THEN RETURN;
+    END_IF
+    IF SavesSearch() AND (p.sSavePointName = '') THEN RETURN;
+    END_IF
+    IF NOT F_OffsetTargetTool(target, p.eSearchDirection, p.fSearchDistance, stTarget => second) THEN
+        // Search endpoint cannot be constructed; reject the run before creating a child operation.
+        nDiagnosticId := GVL_ExecutionDiagnostics.DIAG_SKILL_SEARCH_TARGET_REJECTED;
+        RETURN;
+    END_IF
+    IF NOT ValidPose(second.pose) THEN RETURN;
+    END_IF
+END_IF
+IF NOT NeedsTarget() AND (p.nScene < 0) THEN RETURN;
+END_IF
+BuildAllTargets := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BuildTargets" Id="{04780682-4b41-42d3-b7bd-ade1727203ea}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PRIVATE BuildTargets : BOOL
+VAR_INPUT
+    p : ST_ManipulationParameters;
+END_VAR
+
+VAR_OUTPUT
+    target   : ST_Target;
+    approach : ST_Target;
+    home     : ST_Target;
+END_VAR
+
+VAR
+    dx, dy, dz, cr, sr, cp, sp, cy, sy : LREAL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6 AND p.fSlowVelocity > 0.0 AND p.fSlowVelocity
+    <= p.fFastVelocity
+    AND p.fAcceleration > 0.0 AND p.fAcceleration <= 1.0E6 AND p.fApproachDistance >= 0.0
+    AND p.fApproachDistance <= 1.0E6 AND p.tStepTimeout > T#0S) THEN RETURN;
+END_IF
+IF NOT NeedsTarget() THEN BuildTargets := TRUE;
+    RETURN;
+END_IF
+IF p.bUseExplicitTarget THEN target := p.stTarget;
+ELSIF (p.sTargetPoint = '') OR (_runtime.LoadPoint(p.sTargetPoint,
+                                                   stTarget => target) <> E_Result.SUCCESS) THEN RETURN;
+END_IF
+// V2 adapters consume BRF absolute targets. Reject unsupported frames rather than guessing transforms.
+IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose)
+    OR NOT ValidPose(p.stOffset) THEN RETURN;
+END_IF
+target.pose.x     := target.pose.x + p.stOffset.x;
+target.pose.y     := target.pose.y + p.stOffset.y;
+target.pose.z     := target.pose.z + p.stOffset.z;
+target.pose.roll  := target.pose.roll + p.stOffset.roll;
+target.pose.pitch := target.pose.pitch + p.stOffset.pitch;
+target.pose.yaw   := target.pose.yaw + p.stOffset.yaw;
+IF NOT ValidPose(target.pose) THEN RETURN;
+END_IF
+// V1 convention: direction describes travel FROM approach TO target in tool axes.
+CASE p.eApproachDirection OF
+    E_Directions.Xplus  : dx := -p.fApproachDistance;
+    E_Directions.Xminus : dx := p.fApproachDistance;
+    E_Directions.Yplus  : dy := -p.fApproachDistance;
+    E_Directions.Yminus : dy := p.fApproachDistance;
+    E_Directions.Zplus  : dz := -p.fApproachDistance;
+    E_Directions.Zminus : dz := p.fApproachDistance;
+
+ELSE RETURN;
+END_CASE
+cr              := COS(target.pose.roll);
+sr              := SIN(target.pose.roll);
+cp              := COS(target.pose.pitch);
+sp              := SIN(target.pose.pitch);
+cy              := COS(target.pose.yaw);
+sy              := SIN(target.pose.yaw);
+approach        := target;
+approach.pose.x := target.pose.x + cy * cp * dx + (cy * sp * sr - sy * cr) * dy + (cy * sp * cr + sy * sr)
+                   * dz;
+approach.pose.y := target.pose.y + sy * cp * dx + (sy * sp * sr + cy * cr) * dy + (sy * sp * cr - cy * sr)
+                   * dz;
+approach.pose.z := target.pose.z - sp * dx + cp * sr * dy + cp * cr * dz;
+IF NOT ValidPose(approach.pose) THEN RETURN;
+END_IF
+IF NeedsHome() AND p.bReturnHome THEN
+    IF p.sHomePoint = '' THEN RETURN;
+    END_IF
+    IF _runtime.LoadPoint(p.sHomePoint, stTarget => home) <> E_Result.SUCCESS THEN RETURN;
+    END_IF
+    IF (home.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(home.pose) THEN RETURN;
+    END_IF
+END_IF
+BuildTargets := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckContinuation" Id="{9398e557-0749-4ff0-89ec-f2a57d83c04f}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN CheckContinuation := _targetsValid AND _runtime.CanContinue();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckParameters" Id="{b6b8271d-3e52-4b5a-8b8d-1a21e049bcad}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
+VAR
+    target, approach, home, second, secondApproach, middle : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT OnReadyCheck() THEN RETURN;
+END_IF
+IF NOT _runtime.CheckReady(InitialGrip()) THEN RETURN;
+END_IF
+CheckParameters := BuildAllTargets(Param,
+                                   target         => target,
+                                   approach       => approach,
+                                   home           => home,
+                                   second         => second,
+                                   secondApproach => secondApproach,
+                                   middle         => middle);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ClassifyColor" Id="{9bad3f11-5aa2-4ae0-8e67-c43d8c4a1bde}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED ClassifyColor
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind             := E_SkillStepKind.ClassifyColor;
+stBuiltStep.tTimeout          := _runParam.tStepTimeout;
+stBuiltStep.stSettings.nValue := _runParam.nScene;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CompleteSkill" Id="{02bfd325-3080-4558-8c92-5b33af2cb18d}" FolderPath="03_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED CompleteSkill
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+IF _runBegun THEN
+    IF NOT _runtime.EndRun() THEN
+        IF _finishElapsed < _runParam.tStepTimeout THEN _finishElapsed := _finishElapsed + GetCycleTime();
+        END_IF
+        IF _finishElapsed >= _runParam.tStepTimeout THEN ReportExecutionError(967);
+        END_IF
+        RETURN;
+    END_IF
+    _runBegun := FALSE;
+END_IF
+CompleteExecution();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmHeld" Id="{7d3c1d7c-48ac-4091-8976-d4407c1ddc29}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN ConfirmHeld := _runtime.Held();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{78d036ab-dbad-48b3-9acd-d78b96f3ec57}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+VAR
+    stExecutionStatus : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+stExecutionStatus := GetExecutionStatus();
+IF stExecutionStatus.bActive THEN ConfirmRecovered := _runtime.CanContinue();
+ELSE ConfirmRecovered := _childEnabled AND (_operation.GetState() = E_ComponentState.READY)
+        AND _runtime.Held();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{db18cab5-f71b-4bee-8c22-5d020886a22e}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+VAR
+    stChildExecutionStatus : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+stChildExecutionStatus := _operation.GetExecutionStatus();
+IF stChildExecutionStatus.bActive THEN RETURN;
+END_IF
+IF _runBegun THEN
+    IF NOT _runtime.EndRun() THEN RETURN;
+    END_IF
+    _runBegun := FALSE;
+END_IF
+ConfirmStopped := _runtime.Held();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Cyclic" Id="{aa4c2198-346d-4e29-8072-5b316ad6fcb8}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC Cyclic
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    ctx                    : ST_CycleContext;
+    ident                  : ST_ComponentIdentity;
+    req                    : ST_Request;
+    receipt                : ST_RequestReceipt;
+    rr                     : ST_RequestResult;
+    e                      : E_ComponentState;
+    stChildExecutionStatus : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ident := GetIdentity();
+IF NOT _childConfigured OR (ident.nComponentId = 0) OR (stContext.nHostId <> ident.nComponentId)
+    OR (stContext.nCycleId = 0) OR (stContext.nCycleId = _lastSkillCycle) OR (stContext.tCycleTime
+    <= T#0S) THEN RETURN;
+END_IF
+_lastSkillCycle := stContext.nCycleId;
+SUPER^.Cyclic(stContext);
+ctx         := stContext;
+ctx.nHostId := _operationId;
+_operation.Cyclic(ctx);
+e                      := _operation.GetState();
+stChildExecutionStatus := _operation.GetExecutionStatus();
+IF _startId <> 0 THEN
+    rr := _operation.GetRequestResult(_startId);
+    IF rr.bValid AND (rr.eState = E_RequestState.Completed) THEN _childEnabled := TRUE;
+        _startId := 0;
+    ELSIF rr.bValid AND (rr.eState <> E_RequestState.Pending) THEN _startId := 0;
+    END_IF
+END_IF
+IF (e = E_ComponentState.STOPPED) OR (e = E_ComponentState.FAULTED) THEN _childEnabled := FALSE;
+END_IF
+// Only recover a terminal, inactive child in response to explicit parent recovery.
+IF NOT stChildExecutionStatus.bActive AND (GetState() = E_ComponentState.RECOVERING) AND ((e
+    = E_ComponentState.STOPPED) OR (e = E_ComponentState.FAULTED) OR (e
+    = E_ComponentState.RECOVERY_REQUIRED)) THEN
+    IF (_maintenanceState <> e) AND (_nextRequest < 16#7FFFFFFF) THEN
+        _nextRequest                                           := _nextRequest + 1;
+        req.nRequestId                                         := _nextRequest;
+        req.nCallerId                                          := ident.nComponentId;
+        IF e = E_ComponentState.RECOVERY_REQUIRED THEN receipt := _operation.Recover(req);
+        ELSE receipt                                           := _operation.Reset(req);
+        END_IF
+        IF receipt.bAccepted THEN _maintenanceState := e;
+        END_IF
+    END_IF
+ELSE
+    _maintenanceState := E_ComponentState.UNAVAILABLE;
+END_IF
+IF (e = E_ComponentState.READY) AND NOT _childEnabled AND (_startId = 0) AND (_nextRequest < 16#7FFFFFFF) THEN
+    _nextRequest                       := _nextRequest + 1;
+    req.nRequestId                     := _nextRequest;
+    req.nCallerId                      := ident.nComponentId;
+    receipt                            := _operation.Start(req);
+    IF receipt.bAccepted THEN _startId := req.nRequestId;
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Execute" Id="{609815de-19a6-4556-8acb-b2114a54064b}">
+      <Declaration><![CDATA[METHOD PUBLIC Execute : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+VAR
+    target, approach, home, second, secondApproach, middle : ST_Target;
+    failureId : UDINT;
+    valid : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Only attribute this validation at an actual run request; readiness probes stay side-effect free.
+IF (_runtime <> 0) AND (GetState() = E_ComponentState.READY) AND NeedsSearch() THEN
+    valid := BuildAllTargets(Param, target => target, approach => approach, home => home,
+                             second => second, secondApproach => secondApproach, middle => middle,
+                             nDiagnosticId => failureId);
+    IF NOT valid AND (failureId <> 0) THEN
+        Execute.nRequestId := stRequest.nRequestId;
+        Execute.nExecutionId := stRequest.nExecutionId;
+        Execute.nDiagnosticId := failureId;
+        Execute.sReason := 'Search endpoint could not be constructed';
+        ReportDiagnostic(nDiagnosticId := failureId, eSeverity := E_Severity.Warning,
+                         eCategory := E_MessageCategories.MissingData, nNativeErrorCode := 0, sMessage := Execute.sReason);
+        RETURN;
+    END_IF
+    IF valid THEN ResolveDiagnostic(nDiagnosticId := GVL_ExecutionDiagnostics.DIAG_SKILL_SEARCH_TARGET_REJECTED); END_IF
+END_IF
+Execute := SUPER^.Execute(stRequest := stRequest);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetOperationStatus" Id="{5bc6ac14-40d0-4fbc-99b5-2c094f1dc906}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetOperationStatus : ST_ExecutionStatus
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetOperationStatus := _operation.GetExecutionStatus();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Grip" Id="{a2e5ddc5-a195-4142-9338-936cea56ab33}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED Grip
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind    := E_SkillStepKind.Grip;
+skillstep.tTimeout := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="HomeTarget" Id="{7633ff88-285e-4b18-b474-7e345e7e7531}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED HomeTarget : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[HomeTarget := _home;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="InitialGrip" Id="{13450241-11af-4fb1-8869-3f73c0ed74a4}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[InitialGrip := E_SkillGripExpectation.Ignore;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Measure" Id="{5ff97597-79be-4608-9207-3d1825c02e93}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED Measure
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind             := E_SkillStepKind.Measure;
+stBuiltStep.tTimeout          := _runParam.tStepTimeout;
+stBuiltStep.stSettings.nValue := _runParam.nScene;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="MiddleTarget" Id="{0eba2335-8300-489a-8aee-b6d3a3bf80bf}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED MiddleTarget : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[MiddleTarget := _middle;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="MoveJ" Id="{97dda8aa-11d6-442f-9f35-f22eeb1d613c}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED MoveJ
+VAR_INPUT
+    stTarget : ST_Target;
+    nNext    : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind         := E_SkillStepKind.MoveJ;
+skillstep.stTarget      := stTarget;
+skillstep.fVelocity     := _runParam.fFastVelocity;
+skillstep.fAcceleration := _runParam.fAcceleration;
+skillstep.tTimeout      := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="MoveL" Id="{135bbf9c-be34-4b32-a080-95e4a1b0e345}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED MoveL
+VAR_INPUT
+    stTarget : ST_Target;
+    nNext    : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind         := E_SkillStepKind.MoveL;
+skillstep.stTarget      := stTarget;
+skillstep.fVelocity     := _runParam.fSlowVelocity;
+skillstep.fAcceleration := _runParam.fAcceleration;
+skillstep.tTimeout      := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NeedsHome" Id="{57ecf464-0a01-4d7a-a636-830c82e20183}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsHome : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsHome := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NeedsSearch" Id="{c4a14419-f35f-4133-8951-f417e91d5c86}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsSearch := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NeedsSecond" Id="{a91d29ff-c3b2-4fa8-8ef1-652f53de5fe5}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsSecond : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsSecond := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NeedsTarget" Id="{60e5fe9b-96b7-429c-8082-7939563fde62}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsTarget : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsTarget := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnAcceptedExecution" Id="{34a517dd-7810-406c-8e4e-e28aa2a9f990}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
+VAR
+    stExecutionStatus : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_runParam     := Param;
+_targetsValid := BuildAllTargets(_runParam,
+                                 target         => _target,
+                                 approach       => _approach,
+                                 home           => _home,
+                                 second         => _second,
+                                 secondApproach => _secondApproach,
+                                 middle         => _middle);
+stExecutionStatus := GetExecutionStatus();
+_runId            := stExecutionStatus.nExecutionId;
+_activeChildId    := 0;
+_runBegun         := FALSE;
+_finishElapsed    := T#0S;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnHeld" Id="{be9473c4-3039-4eb7-bd2a-8a602a399107}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnHeld
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnHold" Id="{4c9c67c4-92b5-43ba-b9ed-49d13c2f6dcb}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnHold
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnPrepareExecution" Id="{346e86ac-6e14-4804-92c1-a59c9c02ffca}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
+VAR
+    ident : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _targetsValid OR (_runtime = 0) THEN ReportExecutionError(961);
+    RETURN;
+END_IF
+ident                           := GetIdentity();
+IF NOT _runBegun THEN _runBegun := _runtime.BeginRun(ident.nComponentId, _runId, InitialGrip());
+END_IF
+OnPrepareExecution := _runBegun;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{536f95e3-e0f2-43b3-9969-30fe8af39eef}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnReadyCheck := _childConfigured AND _childEnabled AND (_runtime <> 0) AND (_operation.GetState()
+    = E_ComponentState.READY);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnRecover" Id="{9c82b0ae-6d2b-460b-952f-9ddb05828c54}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnRecover
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnResume" Id="{2a4c6af0-fb37-46e1-b42e-ec7535041af5}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
+VAR
+    stChildExecutionStatus : ST_ExecutionStatus;
+    ident                  : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+IF NOT _runBegun THEN
+    ident     := GetIdentity();
+    _runBegun := _runtime.BeginRun(ident.nComponentId, _runId, InitialGrip());
+    IF NOT _runBegun THEN RETURN;
+    END_IF
+END_IF
+stChildExecutionStatus := _operation.GetExecutionStatus();
+IF stChildExecutionStatus.bActive AND (stChildExecutionStatus.nExecutionId = _activeChildId) THEN
+    // The child owns the resume handshake; the main lifecycle waits for it.
+    OnResume := TRUE;
+ELSE OnResume := _runtime.Resume();
+END_IF
+IF OnResume THEN _finishElapsed := T#0S;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnStop" Id="{bd5e3ede-4f46-44d2-b699-ade0b206de8b}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnStop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PositiveZOnly" Id="{87f1a02d-1db8-493b-ac2c-b62747856d7d}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED PositiveZOnly : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[PositiveZOnly := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PrepareSearch" Id="{b86a294b-ad4b-4348-89c1-23a0774816b4}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED PrepareSearch
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind         := E_SkillStepKind.PrepareSearch;
+stBuiltStep.tTimeout      := _runParam.tStepTimeout;
+stBuiltStep.nSensorToolId := _runParam.nSensorToolId;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Release" Id="{5dee5e0f-3a88-41f8-aea2-7a54e2664fe5}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED Release
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind    := E_SkillStepKind.Release;
+skillstep.tTimeout := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RequirePressFeedback" Id="{ca2cce97-3dca-4dab-aa5f-5c3224b69f05}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED RequirePressFeedback : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RequirePressFeedback := _runParam.bRequirePressFeedback;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RetractSearch" Id="{d91237ef-0a99-4d73-93e8-d3f509098bb1}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED RetractSearch
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind         := E_SkillStepKind.RetractSearch;
+stBuiltStep.tTimeout      := _runParam.tStepTimeout;
+stBuiltStep.stTarget      := _target;
+stBuiltStep.fVelocity     := _runParam.fRetractVelocity;
+stBuiltStep.fAcceleration := _runParam.fAcceleration;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ReturnHome" Id="{492355a2-b8a0-490b-a69a-560c091ca787}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED ReturnHome : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ReturnHome := _runParam.bReturnHome;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RunStep" Id="{a6bbd9a3-fe34-426f-a9f0-1a2103ccb1d2}" FolderPath="03_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED RunStep
+VAR_INPUT
+    stStep : ST_SkillStep;
+    nNext  : DINT;
+END_VAR
+
+VAR
+    stChildExecutionStatus : ST_ExecutionStatus;
+    req                    : ST_Request;
+    receipt                : ST_RequestReceipt;
+    ident                  : ST_ComponentIdentity;
+    ip                     : I_Executable;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _runBegun OR (GetState() <> E_ComponentState.EXECUTING) THEN RETURN;
+END_IF
+IF _activeChildId = 0 THEN
+    IF (_nextExecution = 16#FFFFFFFF) OR (_nextRequest = 16#7FFFFFFF) THEN ReportExecutionError(962);
+        RETURN;
+    END_IF
+    IF NOT _operation.StageStep(stStep) THEN ReportExecutionError(963);
+        RETURN;
+    END_IF
+    _nextExecution   := _nextExecution + 1;
+    _nextRequest     := _nextRequest + 1;
+    ident            := GetIdentity();
+    req.nCallerId    := ident.nComponentId;
+    req.nRequestId   := _nextRequest;
+    req.nExecutionId := _nextExecution;
+    receipt          := _operation.Execute(req);
+    IF NOT receipt.bAccepted THEN ReportExecutionError(964);
+        RETURN;
+    END_IF
+    _activeChildId := _nextExecution;
+    ip             := _operation;
+    IF NOT TrackChild(ip,
+                      _activeChildId) THEN ReportFault(965, 'Child execution accepted but tracking failed');
+    END_IF
+    RETURN;
+END_IF
+stChildExecutionStatus := _operation.GetExecutionResult(_activeChildId);
+IF stChildExecutionStatus.bValid AND NOT stChildExecutionStatus.bActive
+    AND (stChildExecutionStatus.nExecutionId = _activeChildId) THEN
+    IF stChildExecutionStatus.eOutcome = E_ExecutionOutcome.Completed THEN
+        IF AdvanceSequence(nNext) THEN _activeChildId := 0;
+        END_IF
+    ELSE ReportExecutionError(966);
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SaveSearchPoint" Id="{9f63102f-b691-461a-a436-3ba22d6a4572}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED SaveSearchPoint
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind          := E_SkillStepKind.SaveSearchPoint;
+stBuiltStep.tTimeout       := _runParam.tStepTimeout;
+stBuiltStep.sSavePointName := _runParam.sSavePointName;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SavesSearch" Id="{c7571b67-393d-4841-b7f0-cab533376bba}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED SavesSearch : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SavesSearch := FALSE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SearchLinear" Id="{1a2fdf01-8b66-4096-a838-5278793f08b2}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED SearchLinear
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind                               := E_SkillStepKind.SearchLinear;
+stBuiltStep.tTimeout                            := _runParam.tStepTimeout;
+stBuiltStep.stTarget                            := _second;
+stBuiltStep.fVelocity                           := _runParam.fSlowVelocity;
+stBuiltStep.fAcceleration                       := _runParam.fAcceleration;
+stBuiltStep.eSearchDirection                    := _runParam.eSearchDirection;
+stBuiltStep.fSensorOffset                       := _runParam.fSensorOffset;
+IF SavesSearch() THEN stBuiltStep.fSensorOffset := 0.0;
+END_IF
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SecondApproach" Id="{7e1fdfd6-8194-47df-a1a6-3b5fec892fb0}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED SecondApproach : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SecondApproach := _secondApproach;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SecondTarget" Id="{eb83b68d-7482-438b-abd6-1f137509ad60}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED SecondTarget : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SecondTarget := _second;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SelectScene" Id="{5b5edab3-7458-4077-b1ff-2781ebfb3131}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED SelectScene
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    stBuiltStep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stBuiltStep.eKind             := E_SkillStepKind.SelectScene;
+stBuiltStep.tTimeout          := _runParam.tStepTimeout;
+stBuiltStep.stSettings.nValue := _runParam.nScene;
+RunStep(stBuiltStep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Setup" Id="{e9f4b926-6969-44d2-9a5e-45c6221421ca}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
+VAR_INPUT
+    stContext : ST_SetupContext;
+END_VAR
+
+VAR
+    ctx     : ST_SetupContext;
+    cfg     : ST_Settings_Base;
+    req     : ST_Request;
+    check   : ST_CheckReport;
+    receipt : ST_RequestReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (_runtime = 0) OR (_operationId = 0) OR (_operationId = stContext.stIdentity.nComponentId)
+    OR (stContext.stIdentity.nComponentId = 0) OR (stContext.nCycleOwnerId
+    = 0) THEN Setup.sReason := 'Bind runtime and distinct child ID first';
+    RETURN;
+END_IF
+IF NOT _runtime.BindOwner(stContext.stIdentity.nComponentId) THEN Setup.sReason := 'Runtime already belongs to another skill';
+    RETURN;
+END_IF
+Setup := SUPER^.Setup(stContext);
+IF NOT Setup.bPassed OR _childConfigured THEN RETURN;
+END_IF
+ctx.nOwnerId                    := stContext.stIdentity.nComponentId;
+ctx.nCycleOwnerId               := stContext.nCycleOwnerId;
+ctx.stIdentity.nComponentId     := _operationId;
+ctx.stIdentity.sName            := 'StandardOperation';
+check                           := _operation.Setup(ctx);
+IF NOT check.bPassed THEN Setup := check;
+    RETURN;
+END_IF
+req.nRequestId                          := 1;
+req.nCallerId                           := ctx.nOwnerId;
+receipt                                 := _operation.Config(req, cfg);
+_childConfigured                        := receipt.bAccepted;
+_nextRequest                            := 1;
+Setup.bPassed                           := _childConfigured;
+IF NOT Setup.bPassed THEN Setup.sReason := 'Child configuration rejected';
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Target" Id="{703b7fb1-3ce8-4fbd-a357-2b2fa018ce08}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PROTECTED Target : ST_Target
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Target := _target;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UseMiddle" Id="{7ffac036-5528-41a7-b42e-714ea8f83961}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED UseMiddle : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[UseMiddle := _runParam.bUseMiddle;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ValidPose" Id="{e1a01d61-201a-4acd-8496-cc1429aac195}" FolderPath="05_PointsAndFrames\">
+      <Declaration><![CDATA[METHOD PRIVATE ValidPose : BOOL
+VAR_INPUT
+    p : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ValidPose := (ABS(p.x) <= 1.0E6) AND (ABS(p.y) <= 1.0E6) AND (ABS(p.z) <= 1.0E6)
+             AND (ABS(p.roll) <= 1.0E4) AND (ABS(p.pitch) <= 1.0E4) AND (ABS(p.yaw) <= 1.0E4);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="WaitPressed" Id="{fb20b9a4-74f8-4935-b317-b31144eef8cb}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED WaitPressed
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind    := E_SkillStepKind.WaitPressed;
+skillstep.tTimeout := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="WaitRetract" Id="{c9fdb0c0-4518-4869-b672-5cf60dff2699}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED WaitRetract
+VAR_INPUT
+    nNext : DINT;
+END_VAR
+
+VAR
+    skillstep : ST_SkillStep;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[skillstep.eKind    := E_SkillStepKind.WaitRetract;
+skillstep.tTimeout := _runParam.tStepTimeout;
+RunStep(skillstep, nNext);
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

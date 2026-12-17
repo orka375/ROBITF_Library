@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_U_AtomicCommand" Id="{5d14a249-c94c-49c8-b580-6b88510c42e8}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_AtomicCommand
+VAR
+    _status : ST_ExecutionControlStatus;
+    _counter, _callerExecution, _callerContext : ULINT;
+    _history : ARRAY[1..16] OF ST_ExecutionControlStatus;
+    _results : ARRAY[1..16] OF ST_ExecutionResult;
+    _cursor : UINT;
+    _requestOwners : ARRAY[1..32] OF UDINT;
+    _requestHigh : ARRAY[1..32] OF ULINT;
+    _receiptHistory : ARRAY[1..64] OF ST_ExecutionReceipt;
+    _receiptOwners : ARRAY[1..64] OF UDINT;
+    _receiptKinds : ARRAY[1..64] OF USINT;
+    _receiptTargets, _receiptCallerExecutions, _receiptContexts : ARRAY[1..64] OF ULINT;
+    _receiptCursor : UINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+]]></ST></Implementation>
+    <Folder Name="01_Execution" Id="{d96d7380-db83-48d4-9a88-2993f0d23230}" />
+    <Method Name="BeginCommandRequest" Id="{6118bdd1-6b8c-4b0c-8f44-250c91d80535}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC BeginCommandRequest : BOOL
+VAR_INPUT
+    nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nContext : ULINT;
+    nRequest : ULINT;
+    nKind : USINT;
+    nTarget : ULINT;
+END_VAR
+VAR_OUTPUT
+    receipt : ST_ExecutionReceipt;
+END_VAR
+VAR
+    blank : ST_ExecutionReceipt;
+    i, slot : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[receipt := blank;
+receipt.nRequestId := nRequest;
+receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+receipt.stError.sMessage := 'Invalid, reused or expired request ID';
+IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
+FOR i := 1 TO 64 DO
+    IF (_receiptOwners[i] = nCaller) AND (_receiptHistory[i].nRequestId = nRequest) THEN
+        IF (_receiptKinds[i] = nKind) AND (_receiptTargets[i] = nTarget)
+            AND (_receiptCallerExecutions[i] = nCallerExecution) AND (_receiptContexts[i] = nContext) THEN receipt := _receiptHistory[i]; END_IF
+        RETURN;
+    END_IF
+END_FOR
+FOR i := 1 TO 32 DO
+    IF _requestOwners[i] = nCaller THEN slot := i; EXIT; END_IF
+    IF (slot = 0) AND (_requestOwners[i] = 0) THEN slot := i; END_IF
+END_FOR
+IF slot = 0 THEN
+    receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    receipt.stError.sMessage := 'Request caller table full';
+    RETURN;
+END_IF
+IF nRequest <= _requestHigh[slot] THEN RETURN; END_IF
+_requestOwners[slot] := nCaller;
+_requestHigh[slot] := nRequest;
+receipt.stError.eCode := E_ExecutionError.NONE;
+receipt.stError.sMessage := '';
+BeginCommandRequest := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RetainCommandReceipt" Id="{83f16346-3cb3-49e4-98c7-bf936359a994}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC RetainCommandReceipt
+VAR_INPUT
+    nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nContext : ULINT;
+    nKind : USINT;
+    nTarget : ULINT;
+    receipt : ST_ExecutionReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_receiptCursor := (_receiptCursor MOD 64) + 1;
+_receiptHistory[_receiptCursor] := receipt;
+_receiptOwners[_receiptCursor] := nCaller;
+_receiptKinds[_receiptCursor] := nKind;
+_receiptTargets[_receiptCursor] := nTarget;
+_receiptCallerExecutions[_receiptCursor] := nCallerExecution;
+_receiptContexts[_receiptCursor] := nContext;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Active" Id="{a1a27abd-4b71-407c-9c70-163017e9342a}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Active : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[Active := _status.bValid AND (_status.eState <> E_ExecutionState.COMPLETED)
+    AND (_status.eState <> E_ExecutionState.ABORTED) AND (_status.eState <> E_ExecutionState.FAILED);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NextId" Id="{0b1f0710-ad4d-40c9-9678-80e564bb62db}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC NextId : ULINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _counter < 16#FFFFFFFF THEN NextId := _counter + 1; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Current" Id="{529fa7cb-85fb-4702-b5e3-ead83761206f}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Current : ST_ExecutionControlStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[Current := _status;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Start" Id="{0286ba0d-4360-4ae4-aee9-051b745ea2a2}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Start : ULINT
+VAR_INPUT
+    request : ST_ExecutionRequest;
+    nContext : ULINT;
+    nNative : UINT;
+END_VAR
+VAR
+    empty : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF Active() OR (NextId() = 0) THEN RETURN; END_IF
+_counter := _counter + 1;
+_status := empty;
+_status.bValid := TRUE;
+_status.nExecutionId := _counter;
+_status.nCallerId := request.nCallerId;
+_status.nContextId := nContext;
+_status.nNativeCommandId := nNative;
+_status.eState := E_ExecutionState.ACCEPTED;
+_callerExecution := request.nCallerExecutionId;
+_callerContext := request.nContextId;
+Start := _counter;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OwnsControl" Id="{fdbb0111-c88c-462b-8c02-252febd510ff}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC OwnsControl : BOOL
+VAR_INPUT
+    request : ST_ExecutionControlRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[OwnsControl := Active() AND (request.nExecutionId = _status.nExecutionId)
+    AND (request.nCallerId = _status.nCallerId) AND (request.nCallerExecutionId = _callerExecution)
+    AND ((request.nContextId = _callerContext) OR (request.nContextId = _status.nContextId));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ChangeState" Id="{a066e361-b040-4297-90c1-f90a100c4a79}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC ChangeState
+VAR_INPUT
+    state : E_ExecutionState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF Active() AND (_status.eState <> state) THEN
+    _status.eState := state;
+    _status.tState := T#0S;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Tick" Id="{d436baef-2bc9-41fa-91d8-f0da9a49107b}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Tick
+VAR_INPUT
+    tCycle : TIME;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT Active() THEN RETURN; END_IF
+IF _status.tElapsed < T#24D THEN _status.tElapsed := _status.tElapsed + tCycle; END_IF
+IF _status.tState < T#24D THEN _status.tState := _status.tState + tCycle; END_IF
+IF (_status.eState = E_ExecutionState.EXECUTING) AND (_status.tExecuting < T#24D) THEN
+    _status.tExecuting := _status.tExecuting + tCycle;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Fail" Id="{bae43fb7-f349-49fe-9d89-c0599d97bd38}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Fail
+VAR_INPUT
+    code : E_ExecutionError;
+    message : STRING(255);
+    nativeCode : UDINT := 0;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT Active() THEN RETURN; END_IF
+IF _status.stError.eCode = E_ExecutionError.NONE THEN
+    _status.stError.eCode := code;
+    _status.stError.sMessage := message;
+    _status.stError.nDeviceCode := nativeCode;
+END_IF
+ChangeState(E_ExecutionState.FAILING);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Finish" Id="{a8d6e4bc-6626-49e9-bb6a-15b9d2ed4826}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Finish
+VAR_INPUT
+    state : E_ExecutionState;
+END_VAR
+VAR
+    result : ST_ExecutionResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT Active() THEN RETURN; END_IF
+IF (state <> E_ExecutionState.COMPLETED) AND (state <> E_ExecutionState.ABORTED) AND (state <> E_ExecutionState.FAILED) THEN RETURN; END_IF
+ChangeState(state);
+_cursor := (_cursor MOD 16) + 1;
+_history[_cursor] := _status;
+result.bValid := TRUE;
+result.nExecutionId := _status.nExecutionId;
+result.eFinalState := state;
+result.tElapsed := _status.tElapsed;
+result.tExecuting := _status.tExecuting;
+result.tPaused := _status.tPaused;
+result.stError := _status.stError;
+_results[_cursor] := result;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetStatus" Id="{da127035-48cd-4eb3-b983-71a62ebda887}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+IF _status.bValid AND (_status.nExecutionId = nExecutionId) THEN GetStatus := _status; RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _history[i].bValid AND (_history[i].nExecutionId = nExecutionId) THEN GetStatus := _history[i]; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetResult" Id="{ba18b320-8059-438a-a099-ba99827aa7b9}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetResult : ST_ExecutionResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _results[i].bValid AND (_results[i].nExecutionId = nExecutionId) THEN GetResult := _results[i]; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

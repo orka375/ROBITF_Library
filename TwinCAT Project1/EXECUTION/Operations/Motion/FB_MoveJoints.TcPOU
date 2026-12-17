@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_MoveJoints" Id="{e9d5305e-1971-40f7-ae5e-3a35f28e2a07}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_MoveJoints EXTENDS FB_DeviceOperation
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Standard standalone operation.
+]]></ST>
+    </Implementation>
+    <Folder Name="09_Status" Id="{b93df81b-f587-5bb3-8061-d8a404ba8317}" />
+    <Method Name="Kind" Id="{35827e5f-a469-4628-9123-f724ff17becf}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED Kind : E_SkillStepKind
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Kind := E_SkillStepKind.NativeMotion;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="NativeCommand" Id="{396c9f0e-bc3f-4a18-91b8-d906c1a4d2fa}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeCommand : E_Commands
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NativeCommand := E_Commands.MoveJJoints;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

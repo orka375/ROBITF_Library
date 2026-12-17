@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E3_Skill" Id="{31f8accc-21ce-4ea5-a76c-4af5682be461}" SpecialFunc="None">
+    <Declaration><![CDATA[// Reusable application functionality. Concrete skills define their parameters and sequence.
+// Execution control and the I_Sequence contract are inherited from FB_E2_Sequence.
+FUNCTION_BLOCK FB_E3_Skill EXTENDS FB_E2_Sequence
+]]></Declaration>
+    <Implementation><ST><![CDATA[// No additional cyclic logic; use the inherited lifecycle and sequence hooks.
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

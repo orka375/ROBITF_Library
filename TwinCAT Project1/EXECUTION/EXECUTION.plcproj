@@ -40,6 +40,113 @@
       <Namespace>Tc3_EventLogger</Namespace>
     </PlaceholderReference>
   </ItemGroup>
+  <ItemGroup>
+    <Folder Include="Base" />
+    <Folder Include="Operations" />
+    <Folder Include="Operations\Camera" />
+    <Folder Include="Operations\IO" />
+    <Folder Include="Operations\Motion" />
+    <Folder Include="Operations\Tool" />
+    <Folder Include="Skills" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="Base\FB_DeviceOperation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_Executable.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_Operation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_Procedure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_Process.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_Skill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_StandardOperation.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Base\FB_StandardSkill.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="GVL_ExecutionDiagnostics.TcGVL">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Camera\FB_Measure.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Camera\FB_SelectScene.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\IO\FB_ReadDigitalInput.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\IO\FB_SetDigitalOutput.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_GoTo.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveHome.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveJoint.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveJointRelative.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveJoints.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveLinear.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveLinearRelative.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveSafe.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Motion\FB_MoveTo.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Tool\FB_Grip.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Operations\Tool\FB_Release.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_DetectColor.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_DropAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_FindObjectZ.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_PickAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_PickPlace.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_PlaceAt.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_PressButton.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Skills\FB_Unstack.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+  </ItemGroup>
   <ProjectExtensions>
     <PlcProjectOptions>
       <XmlArchive>

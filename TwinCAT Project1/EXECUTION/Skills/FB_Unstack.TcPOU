@@ -1,0 +1,54 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_Unstack" Id="{ed705f7d-8d80-4d76-b409-ddf983c89e72}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Unstack EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Search and contact stop are implemented in the shared runtime.
+]]></ST>
+    </Implementation>
+    <Folder Name="02_Lifecycle" Id="{c2edd512-9bad-5696-a3f4-db75348d330f}" />
+    <Folder Name="04_DeviceOperations" Id="{711dc695-a132-52a5-81ce-3826ab2e845a}" />
+    <Folder Name="09_Status" Id="{5630f746-d470-5982-bc73-d5585bbfea03}" />
+    <Folder Name="99_Internal" Id="{6baa01de-9c29-5c51-8297-f4e71e2cb232}" />
+    <Method Name="NeedsSearch" Id="{ae56a9d4-beac-4d8e-8ddc-c51ac251378e}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[NeedsSearch := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{86b40829-f2d5-45fe-8971-e5979f87b556}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE GetSequenceState() OF
+    0  : PrepareSearch(10);
+    10 : MoveJ(Target(), 20);
+    20 : SearchLinear(30);
+    30 : SaveSearchPoint(40);
+    40 : RetractSearch(50);
+    50 : CompleteSkill();
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PositiveZOnly" Id="{7caf4d2d-26ec-4cbb-830d-8e0b2338fc12}" FolderPath="99_Internal\">
+      <Declaration><![CDATA[METHOD PROTECTED PositiveZOnly : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[PositiveZOnly := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SavesSearch" Id="{e3091209-3e1b-4f9d-879e-5e49f4a9ffe9}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED SavesSearch : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SavesSearch := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

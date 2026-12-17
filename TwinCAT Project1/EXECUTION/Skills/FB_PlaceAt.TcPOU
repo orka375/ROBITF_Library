@@ -1,0 +1,35 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_PlaceAt" Id="{48722a54-2a95-4cc8-8fa7-e258c0dc69e4}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_PlaceAt EXTENDS FB_StandardSkill
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// No local variables, device pointers or command handling.
+]]></ST>
+    </Implementation>
+    <Folder Name="02_Lifecycle" Id="{7a1357ec-64d8-5fbd-a0ab-58a304cc2cac}" />
+    <Folder Name="04_DeviceOperations" Id="{e8d05cde-12ca-552c-a3bf-faef602086d3}" />
+    <Method Name="InitialGrip" Id="{5e2b7d44-becd-45f9-88a1-ce71346247de}" FolderPath="04_DeviceOperations\">
+      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[InitialGrip := E_SkillGripExpectation.Gripped;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{3edd36d6-95de-4688-91f3-0d31490e76f8}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CASE GetSequenceState() OF
+    0  : MoveJ(Approach(), 10);
+    10 : MoveL(Target(), 20);
+    20 : Release(30);
+    30 : MoveJ(Approach(), 40);
+    40 : CompleteSkill();
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

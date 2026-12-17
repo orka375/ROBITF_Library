@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Gripper_Gimatic" Id="{af64b3c9-82d1-4e95-a731-000000000036}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Gripper_Gimatic EXTENDS FB_A4_Gripper_Robot
@@ -18,10 +18,10 @@ END_VAR
       <Implementation><ST><![CDATA[NativeConfigured := SUPER^.NativeConfigured() AND (nOutputPin <= 1) AND bToolOutputConfigurationConfirmed;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GripCommand" Id="{afbf9130-a858-4e9a-a1d0-00000000000a}" FolderPath="02_Actuation\">
-      <Declaration><![CDATA[METHOD PROTECTED GripCommand : E_Commands
+    <Method Name="NativeGripCommand" Id="{afbf9130-a858-4e9a-a1d0-00000000000a}" FolderPath="02_Actuation\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeGripCommand : E_Commands
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GripCommand := E_Commands.SetToolDO;
+      <Implementation><ST><![CDATA[NativeGripCommand := E_Commands.SetToolDO;
 ]]></ST></Implementation>
     </Method>
   </POU>

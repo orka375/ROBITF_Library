@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_Measure" Id="{17a9459c-904c-4190-9c31-b7b9dc52288f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Measure EXTENDS FB_DeviceOperation
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Standard standalone operation.
+]]></ST>
+    </Implementation>
+    <Folder Name="09_Status" Id="{7bd17a09-0c63-5509-9b3c-0b26bed4b4ef}" />
+    <Method Name="Kind" Id="{5329bdd9-e3ef-4d60-b4a7-29624a83dae0}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED Kind : E_SkillStepKind
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Kind := E_SkillStepKind.Measure;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

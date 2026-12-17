@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_ReservedGripper" Id="{8eac86ea-0cf0-461b-8420-67d9459710bd}">
+    <Declaration><![CDATA[INTERFACE I_ReservedGripper EXTENDS I_Resource
+]]></Declaration>
+    <Method Name="SubmitReservedGrip" Id="{d2bcb45a-c18e-43d4-bb0e-2a121c9985ef}">
+      <Declaration><![CDATA[METHOD SubmitReservedGrip : UDINT
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    bGrip : BOOL;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

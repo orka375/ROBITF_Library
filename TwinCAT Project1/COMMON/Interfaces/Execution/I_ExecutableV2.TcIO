@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_ExecutableV2" Id="{adbf4bde-8dea-4eef-9826-e0eeb726d97d}">
+    <Declaration><![CDATA[INTERFACE I_ExecutableV2 EXTENDS I_ExecutionControl
+]]></Declaration>
+    <Method Name="StartExecution" Id="{b1e14255-5a92-4798-aede-5b43cb48fac8}">
+      <Declaration><![CDATA[METHOD StartExecution : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

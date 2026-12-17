@@ -1,0 +1,823 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E2_Sequence" Id="{eb566288-92b9-4db8-a6ae-a2e6755b9e6a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E2_Sequence EXTENDS FB_E1_Executable IMPLEMENTS I_Sequence
+VAR
+    _sequence : ST_SequenceContext;
+    _sequenceExecutionId : ULINT;
+    _stepChanged, _checkpointValid, _blockSubmissions, _untrackedChild, _completionPending : BOOL;
+    _checkpointName : STRING(80);
+    _childCount, _delegateCount, _restartCount : UINT;
+    _children : ARRAY[1..16] OF ST_RegisteredExecution;
+    _componentId : ARRAY[1..16] OF UDINT;
+    _requestId : ARRAY[1..16] OF ULINT;
+    _pendingRequest : ULINT;
+    _handled, _failureSeen, _sent : ARRAY[1..16] OF BOOL;
+    _sentControl : ARRAY[1..16] OF E_ExecutionControl;
+    _sentState : ARRAY[1..16] OF E_ExecutionState;
+    _delegatedResource : ARRAY[1..16] OF I_Resource;
+    _delegatedChild : ARRAY[1..16] OF UINT;
+    _lastFailure : ST_ExecutionFailure;
+    _recoveryMode : E_ContinuationMode;
+    _recoveryTargetValid : BOOL;
+    _recoveryTarget : DINT;
+    _recoveryName : STRING(80);
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+]]></ST></Implementation>
+    <Folder Name="01_Sequence" Id="{0c59f3e4-71c7-4dd7-b36a-8c229e804032}" />
+    <Method Name="GetSequenceContext" Id="{73700b27-4c58-4db0-9f86-e93da3c60cd2}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PUBLIC GetSequenceContext : ST_SequenceContext
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetSequenceContext := _sequence;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetStep" Id="{1c74f7d6-28f7-4494-84f9-59c2d8cd0923}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetStep : DINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetStep := _sequence.nStep;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsFirstScan" Id="{dccf0eb8-c87e-4add-b9aa-2c4fc60467ad}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED IsFirstScan : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsFirstScan := _sequence.bFirstScan;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetStepTime" Id="{2ba76af0-a30a-4881-a2b1-c7938554df13}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetStepTime : TIME
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetStepTime := _sequence.tStepElapsed;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetAttempt" Id="{83cb7b49-e4aa-406a-8060-ce45f8eab91d}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetAttempt : UINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAttempt := _sequence.nAttempt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetLastExecutionFailure" Id="{b3bac326-c94e-452b-9935-efa39e3cfd9f}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetLastExecutionFailure : ST_ExecutionFailure
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetLastExecutionFailure := _lastFailure;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsTerminal" Id="{7963e465-4069-4603-8424-3ceeb84cf6dc}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE IsTerminal : BOOL
+VAR_INPUT
+    eState : E_ExecutionState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsTerminal := (eState = E_ExecutionState.COMPLETED) OR (eState = E_ExecutionState.FAILED)
+    OR (eState = E_ExecutionState.ABORTED) OR (eState = E_ExecutionState.REJECTED);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ClearStepRegistry" Id="{501b1afb-73bb-4a10-827d-dad6d4dd4170}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE ClearStepRegistry
+VAR
+    i : UINT;
+    empty : ST_RegisteredExecution;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO 16 DO
+    _children[i] := empty;
+    _requestId[i] := 0;
+    _componentId[i] := 0;
+    _handled[i] := FALSE;
+    _failureSeen[i] := FALSE;
+    _sent[i] := FALSE;
+    _delegatedResource[i] := 0;
+    _delegatedChild[i] := 0;
+END_FOR
+_childCount := 0;
+_delegateCount := 0;
+_pendingRequest := 0;
+_blockSubmissions := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EnterStep" Id="{7ea3b009-72bc-4e65-b6b8-b392285e1d57}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE EnterStep
+VAR_INPUT
+    nStep : DINT;
+    sStepName : STRING(80);
+    nAttempt : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ClearStepRegistry();
+_sequence.nPreviousStep := _sequence.nStep;
+_sequence.nStep := nStep;
+_sequence.sStepName := sStepName;
+_sequence.nAttempt := nAttempt;
+_sequence.tStepElapsed := T#0S;
+_sequence.bFirstScan := TRUE;
+_stepChanged := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetStep" Id="{bc7b100d-a828-48ef-908e-07a95233b2c6}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED SetStep : BOOL
+VAR_INPUT
+    nStep : DINT;
+    sStepName : STRING(80) := '';
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN RETURN; END_IF
+IF (_pendingRequest <> 0) OR _blockSubmissions OR NOT AllExecutionsResolved() THEN RETURN; END_IF
+IF nStep = _sequence.nStep THEN
+    IF sStepName <> '' THEN _sequence.sStepName := sStepName; END_IF
+    SetStep := TRUE;
+    RETURN;
+END_IF
+EnterStep(nStep, sStepName, 1);
+SetStep := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SaveCheckpoint" Id="{56c2fb08-a085-435f-8dd4-1fa74ed78d73}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED SaveCheckpoint : BOOL
+VAR_INPUT
+    nStep : DINT;
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN RETURN; END_IF
+_sequence.nCheckpoint := nStep;
+_checkpointValid := TRUE;
+_checkpointName := '';
+IF nStep = _sequence.nStep THEN _checkpointName := _sequence.sStepName; END_IF
+SaveCheckpoint := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewRequest" Id="{753e42a9-baad-4754-81a8-34c504d039cc}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED NewRequest : ST_ExecutionRequest
+]]></Declaration>
+      <Implementation><ST><![CDATA[// A submission must be registered before requesting the next identifier.
+IF NOT CanSubmitChild() THEN RETURN; END_IF
+NewRequest := SUPER^.NewRequest();
+_pendingRequest := NewRequest.nRequestId;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanSubmitChild" Id="{a8f257a4-c9ea-4116-9669-32aa533e0b04}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED CanSubmitChild : BOOL
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+CanSubmitChild := (status.eState = E_ExecutionState.EXECUTING) AND NOT _completionPending
+    AND NOT _blockSubmissions AND NOT _stepChanged AND (_pendingRequest = 0) AND (_childCount < 16);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FindChild" Id="{c4841e6e-1033-4e31-b3ec-d6ac9724c80d}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE FindChild : UINT
+VAR_INPUT
+    Execution : I_ExecutionControl;
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (Execution = 0) OR (nExecutionId = 0) THEN RETURN; END_IF
+FOR i := 1 TO _childCount DO
+    IF (_children[i].EXEC = Execution) AND (_children[i].nExecutionId = nExecutionId) THEN
+        FindChild := i; RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RegisterExecution" Id="{bc38a9cd-e3c2-4b91-bc99-6ce3451dec0c}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED RegisterExecution : BOOL
+VAR_INPUT
+    Execution : I_ExecutionControl;
+    stReceipt : ST_ExecutionReceipt;
+    nComponentId : UDINT := 0;
+END_VAR
+VAR
+    i : UINT;
+    index : UINT;
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Duplicate receipts do not produce duplicate registrations.
+FOR i := 1 TO _childCount DO
+    IF (_requestId[i] = stReceipt.nRequestId) AND (_children[i].EXEC = Execution)
+        AND (stReceipt.nRequestId <> 0) THEN
+        RegisterExecution := (_children[i].nExecutionId <> 0); RETURN;
+    END_IF
+END_FOR
+status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.EXECUTING) OR (_childCount >= 16)
+    OR (_pendingRequest = 0) OR (stReceipt.nRequestId <> _pendingRequest) THEN
+    IF stReceipt.bAccepted THEN _untrackedChild := TRUE; END_IF
+    Fail('Invalid child registration or sequence capacity exceeded'); RETURN;
+END_IF
+_pendingRequest := 0;
+_childCount := _childCount + 1;
+index := _childCount;
+_children[index].EXEC := Execution;
+_children[index].nStep := _sequence.nStep;
+_requestId[index] := stReceipt.nRequestId;
+_componentId[index] := nComponentId;
+IF stReceipt.bAccepted AND (stReceipt.nExecutionId <> 0) AND (Execution <> 0) THEN
+    _children[index].nExecutionId := stReceipt.nExecutionId;
+    _children[index].stStatus.eState := E_ExecutionState.ACCEPTED;
+    RegisterExecution := TRUE;
+ELSE
+    _children[index].stStatus.bValid := NOT stReceipt.bAccepted;
+    _children[index].stStatus.eState := E_ExecutionState.REJECTED;
+    _children[index].stStatus.stError := stReceipt.stError;
+    _blockSubmissions := TRUE;
+    IF stReceipt.bAccepted THEN
+        // An accepted but unaddressable child cannot be assumed stopped.
+        _untrackedChild := TRUE;
+        Fail('Accepted child has no usable execution identity');
+    END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RefreshChildren" Id="{e02af682-dbe0-4eeb-9f06-4b0dd913cb13}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE RefreshChildren
+VAR
+    i : UINT;
+    status : ST_ExecutionControlStatus;
+    parent : ST_ExecutionControlStatus;
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[parent := GetExecutionContext();
+identity := GetIdentity();
+FOR i := 1 TO _childCount DO
+    IF (_children[i].nExecutionId <> 0) AND NOT
+        (_children[i].stStatus.bValid AND IsTerminal(_children[i].stStatus.eState)) THEN
+        status := _children[i].EXEC.GetExecutionControlStatus(_children[i].nExecutionId);
+        IF status.bValid AND (status.nExecutionId = _children[i].nExecutionId)
+            AND (status.nCallerId = identity.nComponentId) AND (status.nContextId = parent.nContextId) THEN
+            _children[i].stStatus := status;
+        ELSE
+            // Unknown is never a confirmation of stopping.
+            _children[i].stStatus.bValid := FALSE;
+            Fail('Registered child status unavailable or ownership mismatch');
+        END_IF
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetRegisteredExecutionStatus" Id="{33b1d365-1723-4247-b630-c0477b13fae6}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetRegisteredExecutionStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    Execution : I_ExecutionControl;
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    index : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[index := FindChild(Execution, nExecutionId);
+IF index <> 0 THEN GetRegisteredExecutionStatus := _children[index].stStatus; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="WaitForExecution" Id="{9a15ce0a-b5d9-480d-a4a8-a2989d6ba5ef}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED WaitForExecution : BOOL
+VAR_INPUT
+    Execution : I_ExecutionControl;
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetRegisteredExecutionStatus(Execution, nExecutionId);
+WaitForExecution := status.bValid AND (status.eState = E_ExecutionState.COMPLETED);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetActiveExecutionCount" Id="{f0d22034-979a-4800-b686-cbe51562fb17}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED GetActiveExecutionCount : UINT
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+    IF NOT _children[i].stStatus.bValid OR NOT IsTerminal(_children[i].stStatus.eState) THEN
+        GetActiveExecutionCount := GetActiveExecutionCount + 1;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AllExecutionsCompleted" Id="{1cb47ee0-e5c6-4356-a6e1-b28af65423b5}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED AllExecutionsCompleted : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_childCount = 0) OR (_pendingRequest <> 0) OR _untrackedChild THEN RETURN; END_IF
+FOR i := 1 TO _childCount DO
+    IF NOT _children[i].stStatus.bValid OR (_children[i].stStatus.eState <> E_ExecutionState.COMPLETED) THEN RETURN; END_IF
+END_FOR
+AllExecutionsCompleted := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="WaitForAll" Id="{2d2f541e-c749-4362-aeb5-e2fad3065c14}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED WaitForAll : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Success only; use AllExecutionsResolved for explicitly handled failures.
+WaitForAll := AllExecutionsCompleted();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AnyExecutionFailed" Id="{cfac7c05-8a21-4896-8eb5-787490f4897c}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED AnyExecutionFailed : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+    IF _children[i].stStatus.bValid AND IsTerminal(_children[i].stStatus.eState)
+        AND (_children[i].stStatus.eState <> E_ExecutionState.COMPLETED) THEN AnyExecutionFailed := TRUE; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AllExecutionsResolved" Id="{60a86e9b-7744-4ca8-afc3-d2802c59cfa4}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED AllExecutionsResolved : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _untrackedChild OR (_pendingRequest <> 0) OR NOT DelegationsReturned() THEN RETURN; END_IF
+FOR i := 1 TO _childCount DO
+    IF NOT _children[i].stStatus.bValid OR NOT IsTerminal(_children[i].stStatus.eState) THEN RETURN; END_IF
+    IF (_children[i].stStatus.eState <> E_ExecutionState.COMPLETED) AND NOT _handled[i] THEN RETURN; END_IF
+END_FOR
+AllExecutionsResolved := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateExecutionResource" Id="{de216413-d637-4fb2-b8e9-9c454f6caeec}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED DelegateExecutionResource : BOOL
+VAR_INPUT
+    RESOURCE : I_Resource;
+    Execution : I_ExecutionControl;
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    index, i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[index := FindChild(Execution, nExecutionId);
+IF (index = 0) OR (RESOURCE = 0) OR _blockSubmissions THEN RETURN; END_IF
+IF (_componentId[index] = 0) OR IsTerminal(_children[index].stStatus.eState) THEN RETURN; END_IF
+FOR i := 1 TO _delegateCount DO
+    IF _delegatedResource[i] = RESOURCE THEN
+        DelegateExecutionResource := (_delegatedChild[i] = index); RETURN;
+    END_IF
+END_FOR
+IF _delegateCount >= 16 THEN RETURN; END_IF
+IF DelegateResourceTo(RESOURCE, _componentId[index], nExecutionId) THEN
+    _delegateCount := _delegateCount + 1;
+    _delegatedResource[_delegateCount] := RESOURCE;
+    _delegatedChild[_delegateCount] := index;
+    DelegateExecutionResource := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegationsReturned" Id="{eacf6a16-8de0-4b9b-a1a8-944288170875}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE DelegationsReturned : BOOL
+VAR
+    i, index : UINT;
+    grant : ST_ResourceRequest;
+    reservation : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[DelegationsReturned := TRUE;
+FOR i := 1 TO _delegateCount DO
+    IF _delegatedResource[i] <> 0 THEN
+        index := _delegatedChild[i];
+        grant := GetResourceGrant(_delegatedResource[i]);
+        reservation := _delegatedResource[i].GetReservation();
+        IF (grant.nReservationId <> 0) AND (reservation.nReservationId = grant.nReservationId)
+            AND (reservation.nGrantedCallerId = grant.nCallerId)
+            AND (reservation.nGrantedExecutionId = grant.nExecutionId) THEN
+            _delegatedResource[i] := 0;
+        ELSIF _children[index].stStatus.bValid AND IsTerminal(_children[index].stStatus.eState) THEN
+            IF RevokeResourceFrom(_delegatedResource[i], _componentId[index], _children[index].nExecutionId) THEN
+                _delegatedResource[i] := 0;
+            ELSE
+                DelegationsReturned := FALSE;
+            END_IF
+        ELSE
+            DelegationsReturned := FALSE;
+        END_IF
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ApplyChildControl" Id="{40168624-a7c7-42fc-89f6-29bde96f2d56}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE ApplyChildControl
+VAR_INPUT
+    eControl : E_ExecutionControl;
+END_VAR
+VAR
+    i : UINT;
+    status : ST_ExecutionControlStatus;
+    receipt : ST_ExecutionReceipt;
+    request : ST_ExecutionControlRequest;
+    canSend : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+    status := _children[i].stStatus;
+    IF (_children[i].nExecutionId <> 0) AND status.bValid AND NOT IsTerminal(status.eState) THEN
+        canSend := FALSE;
+        CASE eControl OF
+            E_ExecutionControl.PAUSE: canSend := status.bCanPause AND ((status.eState = E_ExecutionState.EXECUTING) OR (status.eState = E_ExecutionState.ACCEPTED));
+            E_ExecutionControl.RESUME: canSend := status.bCanResume AND (status.eState = E_ExecutionState.PAUSED);
+            E_ExecutionControl.ABORT: canSend := status.bCanAbort;
+        END_CASE
+        IF canSend AND (NOT _sent[i] OR (_sentControl[i] <> eControl) OR (_sentState[i] <> status.eState)) THEN
+            request := NewControlRequest(_children[i].nExecutionId, eControl);
+            IF request.nRequestId = 0 THEN Fail('Unable to allocate child control request'); RETURN; END_IF
+            _sent[i] := TRUE;
+            _sentControl[i] := eControl;
+            _sentState[i] := status.eState;
+            receipt := _children[i].EXEC.Control(request);
+            IF NOT receipt.bAccepted THEN
+                Fail('Subordinate execution rejected control request');
+            END_IF
+        END_IF
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResetControlTracking" Id="{f0cc2bc3-0c8c-4264-adcb-678dec1f7254}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE ResetControlTracking
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO _sent[i] := FALSE; END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SupportsExecutionPause" Id="{f275b880-a419-491e-bf42-79d2aa3cc16b}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED SupportsExecutionPause : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[SupportsExecutionPause := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnPauseExecution" Id="{f64132be-fb08-4c86-a5ea-3ac3eac5042f}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnPauseExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[ResetControlTracking();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionPaused" Id="{4bf56e06-8d46-4547-b177-1731b71dd9c3}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionPaused : BOOL
+VAR
+    i : UINT;
+    parent : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[parent := GetExecutionContext();
+IF parent.eState = E_ExecutionState.PAUSING THEN ApplyChildControl(E_ExecutionControl.PAUSE); END_IF
+IF _untrackedChild OR (_pendingRequest <> 0) THEN RETURN; END_IF
+FOR i := 1 TO _childCount DO
+    IF NOT _children[i].stStatus.bValid THEN RETURN; END_IF
+    IF NOT IsTerminal(_children[i].stStatus.eState) AND (_children[i].stStatus.eState <> E_ExecutionState.PAUSED) THEN RETURN; END_IF
+END_FOR
+ConfirmExecutionPaused := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnCheckContinuation" Id="{64ca040e-fc57-488d-a836-2f3020ab9696}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF AnyExecutionFailed() AND NOT AllFailuresHandled() THEN
+    OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE;
+ELSE
+    OnCheckContinuation := E_ContinuationMode.CONTINUE_EXECUTION;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AllFailuresHandled" Id="{d5d04945-3d30-480a-8582-5160a6abd8d1}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE AllFailuresHandled : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+    IF _children[i].stStatus.bValid AND IsTerminal(_children[i].stStatus.eState)
+        AND (_children[i].stStatus.eState <> E_ExecutionState.COMPLETED) AND NOT _handled[i] THEN RETURN; END_IF
+END_FOR
+AllFailuresHandled := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanRestartStep" Id="{61761433-4b3c-4c0a-a147-b36ff2026551}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED CanRestartStep : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanRestartStep := FALSE; // Concrete sequence must explicitly permit replay.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanRestartCheckpoint" Id="{1ca85bf4-9d5f-4819-b6d8-8874920bb5e1}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED CanRestartCheckpoint : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanRestartCheckpoint := FALSE; // Validate application conditions before replay.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanRecoverSequence" Id="{3ce6c0ac-a183-422a-846d-ca277a08e61e}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED CanRecoverSequence : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanRecoverSequence := FALSE; // Explicit application opt-in.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanContinueMode" Id="{6c0707e3-b7d3-4502-8b54-7f4b8bcff72f}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE CanContinueMode : BOOL
+VAR_INPUT
+    eMode : E_ContinuationMode;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _untrackedChild OR (_pendingRequest <> 0) THEN RETURN; END_IF
+CASE eMode OF
+    E_ContinuationMode.CONTINUE_EXECUTION:
+        FOR i := 1 TO _childCount DO
+            IF NOT _children[i].stStatus.bValid THEN RETURN; END_IF
+            IF NOT IsTerminal(_children[i].stStatus.eState) AND
+                ((_children[i].stStatus.eState <> E_ExecutionState.PAUSED) OR NOT _children[i].stStatus.bCanResume) THEN RETURN; END_IF
+        END_FOR
+        CanContinueMode := TRUE;
+    E_ContinuationMode.RESTART_STEP:
+        CanContinueMode := (_restartCount < 3) AND (_sequence.nAttempt < 65535) AND CanRestartStep();
+    E_ContinuationMode.RESTART_CHECKPOINT:
+        CanContinueMode := (_restartCount < 3) AND _checkpointValid AND CanRestartCheckpoint();
+    E_ContinuationMode.RECOVERY_REQUIRED:
+        CanContinueMode := (_restartCount < 3) AND CanRecoverSequence();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanResumeExecution" Id="{3f0eb89f-1cd6-4a37-ac69-fba98cc6423a}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED CanResumeExecution : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanResumeExecution := CanContinueMode(OnCheckContinuation());
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnResumeExecution" Id="{1f1eeb14-34a7-4136-b181-ac98ba824f33}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnResumeExecution
+VAR
+    mode : E_ContinuationMode;
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[mode := OnCheckContinuation();
+IF NOT CanContinueMode(mode) THEN Fail('Sequence continuation is no longer permitted'); RETURN; END_IF
+IF mode = E_ContinuationMode.CONTINUE_EXECUTION THEN
+    // An explicit continuation override may resolve a failed child, never turn it into success.
+    FOR i := 1 TO _childCount DO
+        IF _children[i].stStatus.bValid AND IsTerminal(_children[i].stStatus.eState) THEN _handled[i] := TRUE; END_IF
+    END_FOR
+    _blockSubmissions := FALSE;
+    ResetControlTracking();
+ELSE
+    StartSequenceRecovery(mode);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionResumed" Id="{18563737-1ac0-46f9-b51b-e822adf70ef2}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionResumed : BOOL
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ApplyChildControl(E_ExecutionControl.RESUME);
+FOR i := 1 TO _childCount DO
+    IF NOT _children[i].stStatus.bValid THEN RETURN; END_IF
+    IF NOT IsTerminal(_children[i].stStatus.eState) AND (_children[i].stStatus.eState <> E_ExecutionState.EXECUTING) THEN RETURN; END_IF
+END_FOR
+ConfirmExecutionResumed := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAbortExecution" Id="{98846a30-15d8-4e11-b864-66dc1f871856}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAbortExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[ResetControlTracking();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionStopped" Id="{44c4ee14-1f0d-4031-b778-e3158b1ebc27}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionStopped : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Derived sequences with manually controlled children must extend this confirmation
+// (and pause/resume/completion confirmation) and call SUPER^.
+ApplyChildControl(E_ExecutionControl.ABORT);
+ConfirmExecutionStopped := NOT _untrackedChild AND (_pendingRequest = 0)
+    AND (GetActiveExecutionCount() = 0) AND DelegationsReturned();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Complete" Id="{d0785b05-04cd-4f57-9534-c8bddc041795}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED Complete
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT AllExecutionsResolved() THEN
+    Fail('Sequence completion requested with unresolved executions');
+    RETURN;
+END_IF
+_completionPending := TRUE;
+SUPER^.Complete();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionCompleted" Id="{27e0b808-fabd-440e-a0ee-4e1a5552235f}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionCompleted : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmExecutionCompleted := AllExecutionsResolved();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecutionFailure" Id="{a1a6b769-8005-499b-8340-0c8c00362efd}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecutionFailure : E_FailureReaction
+VAR_INPUT
+    stFailure : ST_ExecutionFailure;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnExecutionFailure := E_FailureReaction.FAIL;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EvaluateFailures" Id="{bdc4c968-409b-41f3-8791-9abe3ada678d}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE EvaluateFailures
+VAR
+    i : UINT;
+    reaction : E_FailureReaction;
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+    status := GetExecutionContext();
+    IF (status.eState = E_ExecutionState.FAILING) OR (status.eState = E_ExecutionState.ABORTING)
+        OR (status.eState = E_ExecutionState.RECOVERING) THEN RETURN; END_IF
+    IF NOT _failureSeen[i] AND _children[i].stStatus.bValid AND IsTerminal(_children[i].stStatus.eState)
+        AND (_children[i].stStatus.eState <> E_ExecutionState.COMPLETED) THEN
+        _failureSeen[i] := TRUE;
+        _lastFailure.nExecutionId := _children[i].nExecutionId;
+        _lastFailure.nRequestId := _requestId[i];
+        _lastFailure.nComponentId := _componentId[i];
+        _lastFailure.nStep := _children[i].nStep;
+        _lastFailure.eState := _children[i].stStatus.eState;
+        _lastFailure.stError := _children[i].stStatus.stError;
+        IF _lastFailure.stError.eCode = E_ExecutionError.NONE THEN
+            _lastFailure.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+            _lastFailure.stError.sMessage := 'Child execution did not complete successfully';
+        END_IF
+        _blockSubmissions := TRUE;
+        reaction := OnExecutionFailure(_lastFailure);
+        status := GetExecutionContext();
+        IF (status.eState = E_ExecutionState.FAILING) OR (status.eState = E_ExecutionState.ABORTING) THEN RETURN; END_IF
+        CASE reaction OF
+            E_FailureReaction.CONTINUE_EXECUTION:
+                _handled[i] := TRUE;
+                _blockSubmissions := NOT AllFailuresHandled();
+            E_FailureReaction.PAUSE:
+                IF status.eState = E_ExecutionState.EXECUTING THEN
+                    IF NOT RequestExecutionPause() THEN FailWithExecutionError(_lastFailure.stError); END_IF
+                ELSIF (status.eState <> E_ExecutionState.PAUSING) AND (status.eState <> E_ExecutionState.PAUSED) THEN
+                    FailWithExecutionError(_lastFailure.stError);
+                END_IF
+            E_FailureReaction.RESTART_STEP:
+                StartSequenceRecovery(E_ContinuationMode.RESTART_STEP);
+            E_FailureReaction.RESTART_CHECKPOINT:
+                StartSequenceRecovery(E_ContinuationMode.RESTART_CHECKPOINT);
+            E_FailureReaction.RECOVER:
+                StartSequenceRecovery(E_ContinuationMode.RECOVERY_REQUIRED);
+            ELSE
+                FailWithExecutionError(_lastFailure.stError);
+        END_CASE
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="StartSequenceRecovery" Id="{9c82a831-5c97-4057-915a-1b6f050b2248}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PRIVATE StartSequenceRecovery
+VAR_INPUT
+    mode : E_ContinuationMode;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT CanContinueMode(mode) OR NOT BeginExecutionRecovery() THEN
+    FailWithExecutionError(_lastFailure.stError); RETURN;
+END_IF
+_recoveryMode := mode;
+_restartCount := _restartCount + 1;
+_recoveryTargetValid := FALSE;
+_completionPending := FALSE;
+ResetControlTracking();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetRecoveryStep" Id="{bbb3e483-3d14-4b84-8a70-b2bf1ebc175d}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED SetRecoveryStep : BOOL
+VAR_INPUT
+    nStep : DINT;
+    sStepName : STRING(80) := '';
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.RECOVERING) OR (_recoveryMode <> E_ContinuationMode.RECOVERY_REQUIRED) THEN RETURN; END_IF
+_recoveryTarget := nStep;
+_recoveryName := sStepName;
+_recoveryTargetValid := TRUE;
+SetRecoveryStep := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnRecoverSequence" Id="{9583abd9-9a58-4dc8-9691-7e95971cab9f}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnRecoverSequence : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Application may validate or select a dedicated recovery step; use regular
+// registered child executions in that step, after recovery has re-entered execution.
+OnRecoverSequence := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnRecoverExecution" Id="{534ac454-0749-417b-a2e0-2919c65cbf58}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnRecoverExecution
+VAR
+    status : ST_ExecutionControlStatus;
+    settings : ST_Settings_Execution;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ConfirmExecutionStopped() THEN
+    status := GetExecutionContext();
+    settings := GetExecutionSettings();
+    IF (settings.tAbortTimeout > T#0S) AND (status.tState >= settings.tAbortTimeout) THEN
+        Fail('Recovery cleanup not confirmed; resources retained');
+    END_IF
+    RETURN;
+END_IF
+status := GetExecutionContext();
+IF status.eState <> E_ExecutionState.RECOVERING THEN RETURN; END_IF
+CASE _recoveryMode OF
+    E_ContinuationMode.RESTART_STEP:
+        IF NOT CanRestartStep() THEN Fail('Step replay not permitted after cleanup'); RETURN; END_IF
+        EnterStep(_sequence.nStep, _sequence.sStepName, _sequence.nAttempt + 1);
+    E_ContinuationMode.RESTART_CHECKPOINT:
+        IF NOT _checkpointValid OR NOT CanRestartCheckpoint() THEN Fail('Checkpoint conditions not confirmed'); RETURN; END_IF
+        IF _sequence.nCheckpoint = _sequence.nStep THEN
+            IF _sequence.nAttempt = 65535 THEN Fail('Attempt counter exhausted'); RETURN; END_IF
+            EnterStep(_sequence.nCheckpoint, _checkpointName, _sequence.nAttempt + 1);
+        ELSE
+            EnterStep(_sequence.nCheckpoint, _checkpointName, 1);
+        END_IF
+    E_ContinuationMode.RECOVERY_REQUIRED:
+        IF NOT OnRecoverSequence() THEN RETURN; END_IF
+        status := GetExecutionContext();
+        IF status.eState <> E_ExecutionState.RECOVERING THEN RETURN; END_IF
+        IF NOT _recoveryTargetValid THEN Fail('Recovery requires explicit continuation step'); RETURN; END_IF
+        EnterStep(_recoveryTarget, _recoveryName, 1);
+    ELSE
+        Fail('No valid sequence recovery mode'); RETURN;
+END_CASE
+CompleteExecutionRecovery();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnLifecycleObserved" Id="{c8bc55e2-f2a6-43f4-8864-79379ef3b6a9}" FolderPath="01_Sequence\">
+      <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
+VAR
+    status : ST_ExecutionControlStatus;
+    empty : ST_SequenceContext;
+    emptyFailure : ST_ExecutionFailure;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF NOT ExecutionActive() THEN SUPER^.OnLifecycleObserved(); RETURN; END_IF
+IF status.nExecutionId <> _sequenceExecutionId THEN
+    _sequenceExecutionId := status.nExecutionId;
+    _sequence := empty;
+    _lastFailure := emptyFailure;
+    _restartCount := 0;
+    _checkpointValid := FALSE;
+    _checkpointName := '';
+    _untrackedChild := FALSE;
+    _completionPending := FALSE;
+    EnterStep(0, '', 1);
+END_IF
+_stepChanged := FALSE;
+IF _pendingRequest <> 0 THEN
+    // No proof that a submitted command was not started: require confirmed cleanup.
+    _untrackedChild := TRUE;
+    Fail('Child request was not registered in its submission scan');
+END_IF
+RefreshChildren();
+EvaluateFailures();
+status := GetExecutionContext();
+IF status.eState = E_ExecutionState.EXECUTING THEN
+    IF _sequence.tStepElapsed < T#24D THEN _sequence.tStepElapsed := _sequence.tStepElapsed + GetCycleTime(); END_IF
+END_IF
+SUPER^.OnLifecycleObserved();
+// A scan already delivered to the application is consumed even if it requested a pause.
+IF (status.eState = E_ExecutionState.EXECUTING)
+    AND NOT _stepChanged AND NOT _completionPending THEN _sequence.bFirstScan := FALSE; END_IF
+IF _pendingRequest <> 0 THEN
+    _untrackedChild := TRUE;
+    Fail('Child request was not registered in its submission scan');
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

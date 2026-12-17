@@ -1,0 +1,11 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.21">
+  <POU Name="FB_Skill" Id="{40a78347-0e8c-4e52-974c-b990c44acb0f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_Skill EXTENDS FB_Executable IMPLEMENTS I_Skill
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Specialization of the same resumable lifecycle. Concrete FB supplies evidence.
+]]></ST>
+    </Implementation>
+  </POU>
+</TcPlcObject>

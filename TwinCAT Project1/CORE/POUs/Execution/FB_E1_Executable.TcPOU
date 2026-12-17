@@ -1,930 +1,789 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
-  <POU Name="FB_E1_Executable" Id="{a80930d2-798c-4d37-8d21-000000000048}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E1_Executable EXTENDS FB_0_Component IMPLEMENTS I_Executable
-
-VAR
-    _enabled             : BOOL;
-    _active              : BOOL;
-    _executionId         : UDINT;
-    _lastExecutionId     : UDINT;
-    _sequence            : DINT;
-    _lastStep            : DINT;
-    _checkpoint          : DINT;
-    _diagnostic          : UDINT;
-    _held                : BOOL;
-    _holdRequested       : BOOL;
-    _needsRecovery       : BOOL;
-    _lastObservedState   : E_ComponentState;
-    _recoveryInterrupted : BOOL;
-    _resumePending       : BOOL;
-    _completeRequested   : BOOL;
-    _continuation        : E_ContinuationPolicy := E_ContinuationPolicy.ContinueExecution;
-    _lastResult          : ST_ExecutionStatus;
-    _history             : ARRAY[1..16] OF ST_ExecutionStatus;
-    _cursor              : UINT;
-    _childCount          : UINT;
-    _children            : ARRAY[1..8] OF I_Executable;
-    _childIds            : ARRAY[1..8] OF UDINT;
-    _childRequestTypes   : ARRAY[1..8] OF E_RequestType;
-    _childRequestIds     : ARRAY[1..8] OF UDINT;
-    _nextChildRequest    : UDINT                := 16#80000000;
-END_VAR
-
-VAR_OUTPUT
-    {attribute 'OPC.UA.DA' := '1'}
-    {attribute 'OPC.UA.DA.Access' := '1'}
-    HMI_EXECUTABLE_S : ST_HMI_EXECUTABLE_S;
-    {attribute 'OPC.UA.DA' := '1'}
-    {attribute 'OPC.UA.DA.Access' := '3'}
-    HMI_EXECUTABLE_C : ST_HMI_EXECUTABLE_C;
-END_VAR
-]]></Declaration>
-    <Implementation>
-      <ST><![CDATA[// Sole cycle owner calls inherited Cyclic; no independent lifecycle FSM.
-]]></ST>
-    </Implementation>
-    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000034}" />
-    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000035}" />
-    <Folder Name="03_Control" Id="{7eec2abd-72f5-4f17-8925-000000000036}" />
-    <Folder Name="04_Children" Id="{7eec2abd-72f5-4f17-8925-000000000037}" />
-    <Folder Name="05_Status" Id="{7eec2abd-72f5-4f17-8925-000000000038}" />
-    <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000039}" />
-    <Folder Name="07_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-00000000003a}" />
-    <Folder Name="HMI" Id="{e3b2da4d-e750-4c7a-9358-c19c26addab4}" />
-    <Method Name="AdvanceSequence" Id="{a80930d2-798c-4d37-8d21-000000000022}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED AdvanceSequence : BOOL
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E1_Executable" Id="{19be4618-257b-4ba4-a27b-25dc7047bd3f}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E1_Executable EXTENDS FB_0_Component IMPLEMENTS I_ExecutableV2
 VAR_INPUT
-    nNext : DINT;
+    SET_E : POINTER TO ST_Settings_Executable;
+END_VAR
+VAR
+    _exec : ST_ExecutionControlStatus;
+    _executionSettings : ST_Settings_Execution;
+    _counter, _nextRequest, _callerExecutionId, _callerContextId : ULINT;
+    _stateEntry, _completeRequested, _startedApplication, _recoveryComplete : BOOL;
+    _defining, _definitionFailed : BOOL;
+    _resourceCount : UINT;
+    _resources : ARRAY[1..16] OF I_Resource;
+    _resourceIds : ARRAY[1..16] OF UDINT;
+    _grants : ARRAY[1..16] OF ST_ResourceRequest;
+    _held : ARRAY[1..16] OF BOOL;
+    _statusHistory : ARRAY[1..16] OF ST_ExecutionControlStatus;
+    _results : ARRAY[1..16] OF ST_ExecutionResult;
+    _resultCursor : UINT;
+    _callerOwner : ARRAY[1..32] OF UDINT;
+    _callerHigh : ARRAY[1..32] OF ULINT;
+    _receipts : ARRAY[1..64] OF ST_ExecutionReceipt;
+    _receiptOwner : ARRAY[1..64] OF UDINT;
+    _receiptCallerExec, _receiptTarget, _receiptContext : ARRAY[1..64] OF ULINT;
+    _receiptKind : ARRAY[1..64] OF USINT;
+    _receiptCursor : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[AdvanceSequence := FALSE;
-IF _active AND (GetState() = E_ComponentState.EXECUTING) AND NOT _holdRequested AND NOT HasPendingFault()
-    AND ChildrenCompleted() THEN
-    _lastStep       := _sequence;
-    _sequence       := nNext;
-    _childCount     := 0;
-    AdvanceSequence := TRUE;
-    MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION',
-        sMessage := CONCAT('Step ', DINT_TO_STRING(nNext)));
-END_IF
-]]></ST>
-      </Implementation>
+    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+]]></ST></Implementation>
+    <Folder Name="01_Execution" Id="{af09b726-e6c1-4a70-8490-c098a940bb36}" />
+    <Method Name="BindSettings" Id="{7ba76fff-a535-4aca-b2b3-50a32125ebcd}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED BindSettings
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF SET_E <> 0 THEN SET_B := ADR(SET_E^); END_IF
+SUPER^.BindSettings();
+]]></ST></Implementation>
     </Method>
-    <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000012}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PROTECTED CanSubmitExecutableControl : BOOL
+    <Method Name="ExecutionActive" Id="{ddf46e20-358d-4a66-8006-183158e12478}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ExecutionActive : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ExecutionActive := _exec.bValid AND
+    (_exec.eState <> E_ExecutionState.COMPLETED) AND
+    (_exec.eState <> E_ExecutionState.ABORTED) AND
+    (_exec.eState <> E_ExecutionState.FAILED);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EnterExecutionState" Id="{732bc822-ccfc-4960-9b96-da234d5cde4f}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE EnterExecutionState
 VAR_INPUT
-    stRequest : ST_Request;
-    eType     : E_RequestType;
-END_VAR
-
-VAR
-    e : E_ComponentState;
+    eState : E_ExecutionState;
 END_VAR
 ]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[CanSubmitExecutableControl := FALSE;
-e                          := GetState();
-IF eType = E_RequestType.Execute THEN
-    CanSubmitExecutableControl := _enabled AND IsExecutionConfigured() AND NOT _active
-                                  AND (e = E_ComponentState.READY) AND (stRequest.nExecutionId > _lastExecutionId)
-                                  AND CheckParameters();
+      <Implementation><ST><![CDATA[IF _exec.eState <> eState THEN
+    _exec.eState := eState;
+    _exec.tState := T#0S;
+    _stateEntry := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BeginRequest" Id="{a4da22d0-13e0-4599-a449-7bd63f743c63}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE BeginRequest : BOOL
+VAR_INPUT
+    nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nRequest : ULINT;
+    nKind : USINT;
+    nTarget : ULINT;
+    nContext : ULINT;
+END_VAR
+VAR_OUTPUT
+    receipt : ST_ExecutionReceipt;
+END_VAR
+VAR
+    blank : ST_ExecutionReceipt;
+    i, slot : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[receipt := blank;
+receipt.nRequestId := nRequest;
+receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+receipt.stError.sMessage := 'Invalid, reused or expired request ID';
+IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
+FOR i := 1 TO 64 DO
+    IF (_receiptOwner[i] = nCaller) AND (_receipts[i].nRequestId = nRequest) THEN
+        IF (_receiptKind[i] = nKind) AND (_receiptTarget[i] = nTarget)
+            AND (_receiptContext[i] = nContext) AND (_receiptCallerExec[i] = nCallerExecution) THEN
+            receipt := _receipts[i];
+        END_IF
+        RETURN;
+    END_IF
+END_FOR
+FOR i := 1 TO 32 DO
+    IF _callerOwner[i] = nCaller THEN slot := i; EXIT; END_IF
+    IF (slot = 0) AND (_callerOwner[i] = 0) THEN slot := i; END_IF
+END_FOR
+IF slot = 0 THEN
+    receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    receipt.stError.sMessage := 'Request caller table exhausted';
     RETURN;
 END_IF
-IF _active THEN
-    IF stRequest.nExecutionId <> _executionId THEN RETURN;
-    END_IF
-ELSE
-    IF stRequest.nExecutionId <> 0 THEN RETURN;
-    END_IF
-END_IF
-CASE eType OF
-    E_RequestType.Start:
-        CanSubmitExecutableControl := NOT _active AND IsExecutionConfigured() AND (e
-            = E_ComponentState.READY);
-    E_RequestType.Pause:
-        CanSubmitExecutableControl := _active AND ((e = E_ComponentState.READY) OR (e
-            = E_ComponentState.STARTING) OR (e = E_ComponentState.EXECUTING) OR (e = E_ComponentState.PAUSING)
-            OR (e = E_ComponentState.PAUSED));
-    E_RequestType.Resume:
-        CanSubmitExecutableControl := _active AND ((GetOwnerId() = 0) OR (stRequest.nCallerId = GetOwnerId()))
-                                      AND (e = E_ComponentState.PAUSED) AND NOT _needsRecovery AND _held AND ConfirmHeld()
-                                      AND CheckContinuation() AND ChildrenCanResume();
-    E_RequestType.Stop:
-        CanSubmitExecutableControl := (e <> E_ComponentState.UNAVAILABLE) AND (e <> E_ComponentState.STOPPED)
-                                      AND ((e <> E_ComponentState.FAULTED) OR _active);
-    E_RequestType.Reset:
-        CanSubmitExecutableControl := (e = E_ComponentState.FAULTED) OR (e = E_ComponentState.STOPPED);
-    E_RequestType.Recover:
-        CanSubmitExecutableControl := e = E_ComponentState.RECOVERY_REQUIRED;
-END_CASE
-]]></ST>
-      </Implementation>
+IF nRequest <= _callerHigh[slot] THEN RETURN; END_IF
+_callerOwner[slot] := nCaller;
+_callerHigh[slot] := nRequest;
+receipt.stError.eCode := E_ExecutionError.NONE;
+receipt.stError.sMessage := '';
+BeginRequest := TRUE;
+]]></ST></Implementation>
     </Method>
-    <Method Name="CheckContinuation" Id="{a80930d2-798c-4d37-8d21-000000000045}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[CheckContinuation := FALSE; // Read-only fresh local evidence.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="CheckParameters" Id="{a80930d2-798c-4d37-8d21-000000000037}" FolderPath="01_Parameters\">
-      <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[CheckParameters := FALSE; // Concrete executable validates typed parameters.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildrenCanResume" Id="{a80930d2-798c-4d37-8d21-000000000029}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildrenCanResume : BOOL
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildrenCanResume := TRUE;
-FOR i             := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) OR (ex_s.bActive AND NOT ex_s.bResumePermitted)
-        OR (NOT ex_s.bActive AND (ex_s.eOutcome
-        <> E_ExecutionOutcome.Completed)) THEN ChildrenCanResume := FALSE;
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildrenCompleted" Id="{a80930d2-798c-4d37-8d21-000000000027}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildrenCompleted : BOOL
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildrenCompleted := TRUE;
-FOR i             := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) OR ex_s.bActive OR (ex_s.eOutcome
-        <> E_ExecutionOutcome.Completed) THEN ChildrenCompleted := FALSE;
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildrenHeld" Id="{a80930d2-798c-4d37-8d21-000000000028}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildrenHeld : BOOL
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildrenHeld := TRUE;
-FOR i        := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) OR (ex_s.bActive AND NOT ex_s.bHoldConfirmed)
-        OR (NOT ex_s.bActive AND (ex_s.eOutcome = E_ExecutionOutcome.None)) THEN ChildrenHeld := FALSE;
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildrenResumed" Id="{a80930d2-798c-4d37-8d21-000000000030}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildrenResumed : BOOL
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildrenResumed := TRUE;
-FOR i           := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) OR (ex_s.bActive AND (ex_s.eState
-        <> E_ComponentState.EXECUTING)) OR (NOT ex_s.bActive AND (ex_s.eOutcome
-        <> E_ExecutionOutcome.Completed)) THEN ChildrenResumed := FALSE;
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildrenStopped" Id="{a80930d2-798c-4d37-8d21-000000000031}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildrenStopped : BOOL
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildrenStopped := TRUE;
-FOR i           := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) OR ex_s.bActive OR (ex_s.eOutcome
-        = E_ExecutionOutcome.None) THEN ChildrenStopped := FALSE;
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ChildStatus" Id="{a80930d2-798c-4d37-8d21-000000000026}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE ChildStatus : ST_ExecutionStatus
+    <Method Name="RetainReceipt" Id="{3b8d07ba-b795-41d9-a4b4-37d8311da69e}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE RetainReceipt
 VAR_INPUT
+    nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nKind : USINT;
+    nTarget : ULINT;
+    nContext : ULINT;
+    receipt : ST_ExecutionReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_receiptCursor := (_receiptCursor MOD 64) + 1;
+_receipts[_receiptCursor] := receipt;
+_receiptOwner[_receiptCursor] := nCaller;
+_receiptCallerExec[_receiptCursor] := nCallerExecution;
+_receiptKind[_receiptCursor] := nKind;
+_receiptTarget[_receiptCursor] := nTarget;
+_receiptContext[_receiptCursor] := nContext;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="StartExecution" Id="{5b2ca26c-b8ef-4fa3-97b5-40626d90d281}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC StartExecution : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    id : ST_ComponentIdentity;
+    blank : ST_ExecutionControlStatus;
+    defaults : ST_Settings_Execution;
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ChildStatus := _children[i].GetExecutionStatus();
-IF NOT ChildStatus.bValid OR (ChildStatus.nExecutionId <> _childIds[i]) THEN
-    ChildStatus := _children[i].GetExecutionResult(_childIds[i]);
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="CompleteExecution" Id="{a80930d2-798c-4d37-8d21-000000000024}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED CompleteExecution : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[CompleteExecution := _active AND (GetState() = E_ComponentState.EXECUTING) AND NOT _holdRequested
-                     AND NOT HasPendingFault() AND ChildrenCompleted();
-IF CompleteExecution THEN _completeRequested := TRUE;
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ConfirmHeld" Id="{a80930d2-798c-4d37-8d21-000000000043}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[ConfirmHeld := FALSE; // Fail closed until local evidence is supplied.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="DriveChildren" Id="{a80930d2-798c-4d37-8d21-000000000034}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE DriveChildren
-VAR_INPUT
-    eType : E_RequestType;
-END_VAR
-
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[FOR i := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR NOT ex_s.bActive OR (ex_s.nExecutionId <> _childIds[i]) THEN CONTINUE;
-    END_IF
-    CASE eType OF
-        E_RequestType.Pause:
-            IF (ex_s.eState = E_ComponentState.READY) OR (ex_s.eState = E_ComponentState.EXECUTING)
-                OR (ex_s.eState = E_ComponentState.STARTING) THEN SendChildControl(i,
-                                                                                   eType);
-            END_IF
-        E_RequestType.Recover:
-            IF ex_s.eState = E_ComponentState.RECOVERY_REQUIRED THEN SendChildControl(i, eType);
-            END_IF
-        E_RequestType.Resume:
-            IF ex_s.bResumePermitted THEN SendChildControl(i, eType);
-            END_IF
-        E_RequestType.Stop:
-            IF ex_s.eState <> E_ComponentState.STOPPING THEN SendChildControl(i, eType);
-            END_IF
-    END_CASE
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="Execute" Id="{a80930d2-798c-4d37-8d21-000000000013}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PUBLIC Execute : ST_RequestReceipt
-VAR_INPUT
-    stRequest : ST_Request;
-END_VAR
-
-VAR
-    old : ST_RequestResult;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[old     := GetRequestResult(stRequest.nRequestId);
-Execute := SubmitControl(stRequest, E_RequestType.Execute);
-IF Execute.bAccepted AND NOT old.bValid THEN
-    _active              := TRUE;
-    _executionId         := stRequest.nExecutionId;
-    _lastExecutionId     := _executionId;
-    _sequence            := 0;
-    _lastStep            := 0;
-    _checkpoint          := 0;
-    _held                := FALSE;
-    _holdRequested       := FALSE;
-    _needsRecovery       := FALSE;
-    _resumePending       := FALSE;
-    _completeRequested   := FALSE;
-    _diagnostic          := 0;
-    _recoveryInterrupted := FALSE;
-    _continuation        := E_ContinuationPolicy.ContinueExecution;
-    _childCount          := 0;
-    OnAcceptedExecution(); // Copy typed inputs here. Never repeat on duplicate request.
-    MESSENGER.WriteTagged(sSource := MESSENGER.sDefaultSource, sGroup := 'EXECUTION',
-        Component := LEFT(MESSENGER.sDefaultGroup, 32), Detail := UDINT_TO_STRING(_executionId),
-        Message := 'Execution accepted');
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="FinishExecution" Id="{a80930d2-798c-4d37-8d21-000000000020}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PRIVATE FinishExecution
-VAR_INPUT
-    eOutcome : E_ExecutionOutcome;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[_lastResult                                                         := GetExecutionStatus();
-_lastResult.bActive                                                 := FALSE;
-_lastResult.bResumePermitted                                        := FALSE;
-_lastResult.bRecoveryRequired                                       := FALSE;
-_lastResult.eOutcome                                                := eOutcome;
-IF eOutcome = E_ExecutionOutcome.Completed THEN _lastResult.eResult := E_Result.SUCCESS;
-ELSE _lastResult.eResult                                            := E_Result.FAILURE;
-END_IF
-_cursor            := (_cursor MOD 16) + 1;
-_history[_cursor]  := _lastResult;
-_active            := FALSE;
-_held              := FALSE;
-_holdRequested     := FALSE;
-_needsRecovery     := FALSE;
-_resumePending     := FALSE;
-_completeRequested := FALSE;
-_childCount        := 0;
-CASE eOutcome OF
-    E_ExecutionOutcome.Completed:
-        MESSENGER.Info(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution completed');
-    E_ExecutionOutcome.Stopped:
-        MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution stopped');
-    E_ExecutionOutcome.Failed:
-        MESSENGER.Error(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution failed');
-END_CASE
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="GetExecutionResult" Id="{a80930d2-798c-4d37-8d21-000000000019}" FolderPath="05_Status\">
-      <Declaration><![CDATA[METHOD PUBLIC GetExecutionResult : ST_ExecutionStatus
-VAR_INPUT
-    nExecutionId : UDINT;
-END_VAR
-
-VAR
-    i     : UINT;
-    empty : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[GetExecutionResult := empty;
-IF nExecutionId = 0 THEN RETURN;
-END_IF
-FOR i := 1 TO 16 DO
-    IF _history[i].bValid AND (_history[i].nExecutionId = nExecutionId) THEN
-        GetExecutionResult := _history[i];
-        RETURN;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="GetExecutionStatus" Id="{a80930d2-798c-4d37-8d21-000000000018}" FolderPath="05_Status\">
-      <Declaration><![CDATA[METHOD PUBLIC GetExecutionStatus : ST_ExecutionStatus
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[IF NOT _active THEN
-    GetExecutionStatus := _lastResult;
-    RETURN;
-END_IF
-GetExecutionStatus.bValid             := TRUE;
-GetExecutionStatus.nOwnerId           := GetOwnerId();
-GetExecutionStatus.eOutcome           := E_ExecutionOutcome.None;
-GetExecutionStatus.eResult            := E_Result.NONE;
-GetExecutionStatus.bActive            := TRUE;
-GetExecutionStatus.nExecutionId       := _executionId;
-GetExecutionStatus.eState             := GetState();
-GetExecutionStatus.nSequenceState     := _sequence;
-GetExecutionStatus.nLastCompletedStep := _lastStep;
-GetExecutionStatus.nCheckpoint        := _checkpoint;
-GetExecutionStatus.nDiagnosticId      := _diagnostic;
-GetExecutionStatus.bHoldConfirmed     := _held AND ConfirmHeld() AND ChildrenHeld();
-GetExecutionStatus.bRecoveryRequired  := _needsRecovery;
-GetExecutionStatus.eContinuation      := _continuation;
-GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
-                                         AND GetExecutionStatus.bHoldConfirmed AND NOT _needsRecovery AND NOT HasPendingFault()
-                                         AND CheckContinuation() AND ChildrenCanResume();
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="GetSequenceState" Id="{a80930d2-798c-4d37-8d21-000000000021}" FolderPath="05_Status\">
-      <Declaration><![CDATA[METHOD PROTECTED GetSequenceState : DINT
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[GetSequenceState := _sequence;
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000011}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PROTECTED IsExecutableLifecycle : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[IsExecutableLifecycle := TRUE;
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnAcceptedExecution" Id="{a80930d2-798c-4d37-8d21-000000000038}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Snapshot typed parameters in the concrete FB.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnExecuteSequence" Id="{a80930d2-798c-4d37-8d21-000000000040}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Override with concrete sequence. AdvanceSequence guards the lifecycle.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnHeld" Id="{a80930d2-798c-4d37-8d21-000000000042}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnHeld
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Maintain hold conditions; never dispatch new normal work.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnHold" Id="{a80930d2-798c-4d37-8d21-000000000041}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnHold
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Request a functional interruption; must be safe to call cyclically.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnLifecycleObserved" Id="{a80930d2-798c-4d37-8d21-000000000036}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[IF _active AND (GetState() = E_ComponentState.FAULTED) THEN
-    _needsRecovery := TRUE;
-    _holdRequested := TRUE;
-    _resumePending := FALSE;
-    DriveChildren(E_RequestType.Pause);
-    OnHold();
-    _held := ConfirmHeld() AND ChildrenHeld();
-ELSIF (GetState() = E_ComponentState.STOPPING) AND (_lastObservedState <> E_ComponentState.STOPPING) THEN
-    DriveChildren(E_RequestType.Stop);
-    OnStop();
-END_IF
-_lastObservedState := GetState();
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnPrepareExecution" Id="{a80930d2-798c-4d37-8d21-000000000039}" FolderPath="02_Execution\">
-      <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[OnPrepareExecution := FALSE;
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnRecover" Id="{a80930d2-798c-4d37-8d21-000000000044}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnRecover
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Concrete recovery and reconciliation, not normal sequence work.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnRecoverableDiagnostic" Id="{a80930d2-798c-4d37-8d21-000000000017}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnRecoverableDiagnostic : BOOL
-VAR_INPUT
-    nDiagnosticId : UDINT;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[OnRecoverableDiagnostic := _active;
-IF _active THEN ReportExecutionError(nDiagnosticId);
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnResume" Id="{a80930d2-798c-4d37-8d21-000000000046}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[OnResume := FALSE; // TRUE only after local continuation handshake.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnStop" Id="{a80930d2-798c-4d37-8d21-000000000047}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED OnStop
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Termination, distinct from hold.
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="Pause" Id="{a80930d2-798c-4d37-8d21-000000000014}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PUBLIC Pause : ST_RequestReceipt
-VAR_INPUT
-    stRequest : ST_Request;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[Pause := SubmitControl(stRequest, E_RequestType.Pause);
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="PollChildren" Id="{a80930d2-798c-4d37-8d21-000000000032}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE PollChildren
-VAR
-    i    : UINT;
-    ex_s : ST_ExecutionStatus;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[FOR i := 1 TO _childCount DO
-    ex_s := ChildStatus(i);
-    IF NOT ex_s.bValid OR (ex_s.nExecutionId <> _childIds[i]) THEN
-        _holdRequested := TRUE;
-        _needsRecovery := TRUE;
-    ELSIF NOT ex_s.bActive THEN
-        IF ex_s.eOutcome <> E_ExecutionOutcome.Completed THEN _holdRequested := TRUE;
-            _needsRecovery := TRUE;
-        END_IF
-    ELSIF ex_s.bRecoveryRequired OR (ex_s.eState = E_ComponentState.FAULTED) OR (ex_s.eState
-        = E_ComponentState.STOPPING) OR (ex_s.eState = E_ComponentState.RECOVERY_REQUIRED) OR (ex_s.eState
-        = E_ComponentState.RECOVERING) THEN
-        _holdRequested := TRUE;
-        _needsRecovery := TRUE;
-    ELSIF (GetState() = E_ComponentState.EXECUTING) AND ((ex_s.eState = E_ComponentState.PAUSING)
-        OR (ex_s.eState = E_ComponentState.PAUSED)) THEN
-        _holdRequested := TRUE;
-    END_IF
-END_FOR
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="ReportExecutionError" Id="{a80930d2-798c-4d37-8d21-000000000016}" FolderPath="07_Diagnostics\">
-      <Declaration><![CDATA[METHOD PUBLIC ReportExecutionError
-VAR_INPUT
-    nDiagnosticId : UDINT;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[IF _active THEN
-    _diagnostic                                                           := nDiagnosticId;
-    _holdRequested                                                        := TRUE;
-    _needsRecovery                                                        := TRUE;
-    IF GetState() = E_ComponentState.RECOVERING THEN _recoveryInterrupted := TRUE;
-    END_IF
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="Resume" Id="{a80930d2-798c-4d37-8d21-000000000015}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PUBLIC Resume : ST_RequestReceipt
-VAR_INPUT
-    stRequest : ST_Request;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[Resume := SubmitControl(stRequest, E_RequestType.Resume);
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000035}" FolderPath="03_Control\">
-      <Declaration><![CDATA[METHOD PROTECTED RunExecutableLifecycle : BOOL
-VAR_INPUT
-    req : ST_RequestResult;
-END_VAR
-
-VAR
-    e : E_ComponentState;
-    d : E_TransitionDecision;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[RunExecutableLifecycle := TRUE;
-e                      := GetState();
-IF _active AND ((e = E_ComponentState.STARTING) OR (e = E_ComponentState.EXECUTING) OR (e
-    = E_ComponentState.PAUSING) OR (e = E_ComponentState.PAUSED)) THEN PollChildren();
-END_IF
-CASE e OF
-    E_ComponentState.READY:
-        IF _active AND (_holdRequested OR _needsRecovery OR (req.bValid AND (req.eType
-            = E_RequestType.Pause))) THEN
-            _holdRequested := TRUE;
-            IF req.bValid AND (req.eType
-                <> E_RequestType.Pause) THEN CompleteControl(E_RequestState.Superseded,
-                                                             E_Result.FAILURE);
-            END_IF
-            d := TRANSITION(E_ComponentState.PAUSING, E_TransitionCause.Request);
-            IF d = E_TransitionDecision.Allow THEN DriveChildren(E_RequestType.Pause);
-                OnHold();
-            END_IF
-        ELSIF req.bValid AND (req.eType = E_RequestType.Start) THEN
-            IF OnReadyCheck() THEN _enabled := TRUE;
-                CompleteControl(E_RequestState.Completed, E_Result.SUCCESS);
-            ELSE CompleteControl(E_RequestState.Rejected, E_Result.FAILURE);
-            END_IF
-        ELSIF req.bValid AND (req.eType = E_RequestType.Execute) THEN
-            IF NOT OnReadyCheck() THEN
-                CompleteControl(E_RequestState.Rejected, E_Result.FAILURE);
-                FinishExecution(E_ExecutionOutcome.Failed);
-            ELSE
-                d := TRANSITION(E_ComponentState.STARTING, E_TransitionCause.Request);
-                IF (d = E_TransitionDecision.Deny) AND NOT HasPendingFault() THEN
-                    CompleteControl(E_RequestState.Rejected, E_Result.FAILURE);
-                    FinishExecution(E_ExecutionOutcome.Failed);
-                END_IF
-            END_IF
-        ELSE RunExecutableLifecycle := FALSE;
-        END_IF
-    E_ComponentState.STARTING:
-        IF _holdRequested OR _needsRecovery OR (req.bValid AND (req.eType = E_RequestType.Pause)) THEN
-            _resumePending := FALSE;
-            _holdRequested := TRUE;
-            IF req.bValid AND (req.eType
-                <> E_RequestType.Pause) THEN CompleteControl(E_RequestState.Superseded,
-                                                             E_Result.FAILURE);
-            END_IF
-            d := TRANSITION(E_ComponentState.PAUSING, E_TransitionCause.Fault);
-            IF d = E_TransitionDecision.Allow THEN DriveChildren(E_RequestType.Pause);
-                OnHold();
-            END_IF
-        ELSIF _resumePending THEN
-            // Authorization was accepted while paused. Check local evidence every scan.
-            IF CheckContinuation() THEN
-                DriveChildren(E_RequestType.Resume);
-                IF OnResume() AND ChildrenResumed() THEN
-                    d := TRANSITION(E_ComponentState.EXECUTING, E_TransitionCause.Resume);
-                    IF d = E_TransitionDecision.Allow THEN
-                        _resumePending := FALSE;
-                        _held          := FALSE;
-                        CompleteControl(E_RequestState.Completed, E_Result.SUCCESS);
-                    END_IF
-                END_IF
-            END_IF
-        ELSIF OnPrepareExecution() THEN
-            d := TRANSITION(E_ComponentState.EXECUTING, E_TransitionCause.Completion);
-            IF d = E_TransitionDecision.Allow THEN CompleteControl(E_RequestState.Completed,
-                                                                   E_Result.SUCCESS);
-            END_IF
-        END_IF
-    E_ComponentState.EXECUTING:
-        IF _holdRequested OR (req.bValid AND (req.eType = E_RequestType.Pause)) THEN
-            _holdRequested := TRUE;
-            d              := TRANSITION(E_ComponentState.PAUSING, E_TransitionCause.Request);
-            IF d = E_TransitionDecision.Allow THEN DriveChildren(E_RequestType.Pause);
-                OnHold();
-            END_IF
-        ELSIF _completeRequested AND ChildrenCompleted() THEN
-            d := TRANSITION(E_ComponentState.READY, E_TransitionCause.Completion);
-            IF d = E_TransitionDecision.Allow THEN FinishExecution(E_ExecutionOutcome.Completed);
-            END_IF
-        ELSIF NOT HasPendingFault() THEN OnExecuteSequence();
-        END_IF
-    E_ComponentState.PAUSING:
-        DriveChildren(E_RequestType.Pause);
-        OnHold();
-        IF ConfirmHeld() AND ChildrenHeld() THEN
-            d := TRANSITION(E_ComponentState.PAUSED, E_TransitionCause.Completion);
-            IF d = E_TransitionDecision.Allow THEN
-                _held          := TRUE;
-                _holdRequested := FALSE;
-                IF req.bValid AND (req.eType
-                    = E_RequestType.Pause) THEN CompleteControl(E_RequestState.Completed,
-                                                                E_Result.SUCCESS);
-                END_IF
-            END_IF
-        END_IF
-    E_ComponentState.PAUSED:
-        OnHeld();
-        IF NOT ConfirmHeld() OR NOT ChildrenHeld() THEN
-            _held := FALSE;
-            ReportFault(901, 'Hold evidence lost');
-        ELSIF _needsRecovery THEN
-            IF req.bValid THEN
-                IF req.eType = E_RequestType.Pause THEN CompleteControl(E_RequestState.Completed,
-                                                                        E_Result.SUCCESS);
-                ELSE CompleteControl(E_RequestState.Superseded, E_Result.FAILURE);
-                END_IF
-            END_IF
-            d := TRANSITION(E_ComponentState.RECOVERY_REQUIRED, E_TransitionCause.Recovery);
-        ELSIF req.bValid AND (req.eType = E_RequestType.Pause) THEN
-            CompleteControl(E_RequestState.Completed, E_Result.SUCCESS);
-        ELSIF req.bValid AND (req.eType = E_RequestType.Resume) THEN
-            IF ConfirmHeld() AND CheckContinuation() AND ChildrenCanResume() THEN
-                d := TRANSITION(E_ComponentState.STARTING, E_TransitionCause.Resume);
-                IF d = E_TransitionDecision.Allow THEN _resumePending := TRUE;
-                    _holdRequested := FALSE;
-                    _held          := FALSE;
-                END_IF
-            ELSE CompleteControl(E_RequestState.Rejected, E_Result.FAILURE);
-            END_IF
-        END_IF
-    E_ComponentState.RECOVERY_REQUIRED:
-        IF NOT _active THEN RunExecutableLifecycle := FALSE;
-            RETURN;
-        END_IF
-        OnHeld();
-        IF req.bValid AND (req.eType = E_RequestType.Recover) THEN
-            d := TRANSITION(E_ComponentState.RECOVERING, E_TransitionCause.Recovery);
-            IF d = E_TransitionDecision.Allow THEN _recoveryInterrupted := FALSE;
-            END_IF
-        END_IF
-    E_ComponentState.RECOVERING:
-        IF NOT _active THEN RunExecutableLifecycle := FALSE;
-            RETURN;
-        END_IF
-        DriveChildren(E_RequestType.Recover);
-        OnRecover();
-        IF _recoveryInterrupted THEN
-            CompleteControl(E_RequestState.Superseded, E_Result.FAILURE);
-            d     := TRANSITION(E_ComponentState.PAUSING, E_TransitionCause.Fault);
-            _held := FALSE;
-        ELSIF ConfirmRecovered() AND ConfirmHeld() AND ChildrenHeld() AND ChildrenCanResume() THEN
-            d := TRANSITION(E_ComponentState.PAUSED, E_TransitionCause.Completion);
-            IF d = E_TransitionDecision.Allow THEN
-                _held          := TRUE;
-                _needsRecovery := FALSE;
-                _holdRequested := FALSE;
-                CompleteControl(E_RequestState.Completed, E_Result.SUCCESS);
-            END_IF
-        END_IF
-    E_ComponentState.STOPPING:
-        _enabled := FALSE;
-        DriveChildren(E_RequestType.Stop);
-        OnStop();
-        IF ConfirmStopped() AND ChildrenStopped() THEN
-            d := TRANSITION(E_ComponentState.STOPPED, E_TransitionCause.Completion);
-            IF d = E_TransitionDecision.Allow THEN
-                IF _active THEN FinishExecution(E_ExecutionOutcome.Stopped);
-                END_IF
-                CompleteControl(E_RequestState.Completed, E_Result.SUCCESS);
-            END_IF
-        END_IF
-
+      <Implementation><ST><![CDATA[IF NOT BeginRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nRequestId,
+    0, 0, stRequest.nContextId, receipt => receipt) THEN StartExecution := receipt; RETURN; END_IF
+id := GetIdentity();
+IF ExecutionActive() THEN
+    receipt.stError.eCode := E_ExecutionError.BUSY;
+    receipt.stError.sMessage := 'An execution or cleanup is active';
+ELSIF (id.nComponentId = 0) OR NOT IsExecutionConfigured() OR NOT SettingsAvailable()
+    OR (GetState() <> E_ComponentState.EXECUTING) OR HasPendingFault() THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_READY;
+    receipt.stError.sMessage := 'Component is not operational';
+ELSIF ((stRequest.nContextId = 0) <> (stRequest.nCallerExecutionId = 0)) THEN
+    receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+    receipt.stError.sMessage := 'Caller execution and context must be supplied together';
+ELSIF _counter >= 16#FFFFFFFF THEN
+    receipt.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+    receipt.stError.sMessage := 'Execution/context ID space exhausted';
+ELSIF NOT OnValidateExecution() OR NOT OnAcceptParameters() THEN
+    receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    receipt.stError.sMessage := 'Execution validation or parameter snapshot rejected';
+ELSE
+    _counter := _counter + 1;
+    _exec := blank;
+    _exec.bValid := TRUE;
+    _exec.nExecutionId := _counter;
+    _exec.nCallerId := stRequest.nCallerId;
+    _callerExecutionId := stRequest.nCallerExecutionId;
+    _callerContextId := stRequest.nContextId;
+    IF stRequest.nContextId = 0 THEN
+        // Component identity + local counter; unique within this live PLC identity namespace.
+        _exec.nContextId := UDINT_TO_ULINT(id.nComponentId) * ULINT#4294967296 + _counter;
     ELSE
-        RunExecutableLifecycle := FALSE;
-END_CASE
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="SaveCheckpoint" Id="{a80930d2-798c-4d37-8d21-000000000023}" FolderPath="06_Recovery\">
-      <Declaration><![CDATA[METHOD PROTECTED SaveCheckpoint : BOOL
-VAR_INPUT
-    nCheckpoint : DINT;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[SaveCheckpoint := _active AND (GetState() = E_ComponentState.EXECUTING) AND NOT _holdRequested
-                  AND NOT HasPendingFault();
-IF SaveCheckpoint THEN _checkpoint := nCheckpoint;
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="SendChildControl" Id="{a80930d2-798c-4d37-8d21-000000000033}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PRIVATE SendChildControl
-VAR_INPUT
-    i     : UINT;
-    eType : E_RequestType;
-END_VAR
-
-VAR
-    req      : ST_Request;
-    rec      : ST_RequestReceipt;
-    own      : ST_ComponentIdentity;
-    previous : ST_RequestResult;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[// Reserved high-half request IDs for the single owning parent; never wrap.
-IF _childRequestTypes[i] = eType THEN
-    previous := _children[i].GetRequestResult(_childRequestIds[i]);
-    IF previous.bValid THEN
-        IF previous.eState = E_RequestState.Pending THEN RETURN;
-        END_IF
+        _exec.nContextId := stRequest.nContextId;
     END_IF
+    _executionSettings := defaults;
+    IF SET_E <> 0 THEN _executionSettings := SET_E^.EXECUTION; END_IF
+    _completeRequested := FALSE;
+    _startedApplication := FALSE;
+    _recoveryComplete := FALSE;
+    _definitionFailed := FALSE;
+    _resourceCount := 0;
+    FOR i := 1 TO 16 DO
+        _resources[i] := 0;
+        _held[i] := FALSE;
+    END_FOR
+    EnterExecutionState(E_ExecutionState.ACCEPTED);
+    receipt.nExecutionId := _exec.nExecutionId;
+    receipt.bAccepted := TRUE;
 END_IF
-IF _nextChildRequest = 16#FFFFFFFF THEN RETURN;
-END_IF
-_nextChildRequest := _nextChildRequest + 1;
-own               := GetIdentity();
-req.nCallerId     := own.nComponentId;
-req.nExecutionId  := _childIds[i];
-req.nRequestId    := _nextChildRequest;
-CASE eType OF
-    E_RequestType.Pause   : rec := _children[i].Pause(req);
-    E_RequestType.Resume  : rec := _children[i].Resume(req);
-    E_RequestType.Recover : rec := _children[i].Recover(req);
-    E_RequestType.Stop    : rec := _children[i].Stop(req);
-END_CASE
-IF rec.bAccepted THEN
-    _childRequestTypes[i] := eType;
-    _childRequestIds[i]   := req.nRequestId;
-END_IF
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="TrackChild" Id="{a80930d2-798c-4d37-8d21-000000000025}" FolderPath="04_Children\">
-      <Declaration><![CDATA[METHOD PUBLIC TrackChild : BOOL
-VAR_INPUT
-    ipChild      : I_Executable;
-    nExecutionId : UDINT;
-END_VAR
-
-VAR
-    i               : UINT;
-    ex_s            : ST_ExecutionStatus;
-    stChildIdentity : ST_ComponentIdentity;
-    stOwnIdentity   : ST_ComponentIdentity;
-END_VAR
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[TrackChild := FALSE;
-IF NOT _active OR (GetState() <> E_ComponentState.EXECUTING) OR _holdRequested OR HasPendingFault()
-    OR (ipChild = 0) OR (nExecutionId = 0) THEN RETURN;
-END_IF
-stChildIdentity := ipChild.GetIdentity();
-stOwnIdentity   := GetIdentity();
-IF stChildIdentity.nComponentId = stOwnIdentity.nComponentId THEN RETURN;
-END_IF
-FOR i := 1 TO _childCount DO
-    IF _children[i] = ipChild THEN
-        TrackChild := _childIds[i] = nExecutionId;
-        RETURN;
-    END_IF
-END_FOR
-IF _childCount >= 8 THEN RETURN;
-END_IF
-ex_s := ipChild.GetExecutionStatus();
-IF NOT ex_s.bValid OR NOT ex_s.bActive OR (ex_s.nExecutionId <> nExecutionId) OR (ex_s.nOwnerId
-    <> stOwnIdentity.nComponentId) THEN RETURN;
-END_IF
-_childCount                     := _childCount + 1;
-_children[_childCount]          := ipChild;
-_childIds[_childCount]          := nExecutionId;
-_childRequestTypes[_childCount] := E_RequestType.None;
-_childRequestIds[_childCount]   := 0;
-TrackChild                      := TRUE;
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="HMI_UpdateStatus" Id="{99d8d414-4af6-4b4c-b410-a890d42b8074}" FolderPath="HMI\">
-      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
-]]></Declaration>
-      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
-
-HMI_EXECUTABLE_S.stExecution := GetExecutionStatus();
-HMI_EXECUTABLE_S.stLastResult := GetRequestResult(HMI_EXECUTABLE_S.stLastReceipt.nRequestId);
-HMI_EXECUTABLE_S.bCanExecute := HMI_ControlPermitted() AND _enabled AND IsExecutionConfigured() AND NOT _active AND (GetState() = E_ComponentState.READY) AND ((GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId));
-HMI_EXECUTABLE_S.bCanPause := HMI_ControlPermitted() AND _active AND (GetState() = E_ComponentState.EXECUTING);
-HMI_EXECUTABLE_S.bCanResume := HMI_ControlPermitted() AND HMI_EXECUTABLE_S.stExecution.bResumePermitted AND ((GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId));
-HMI_EXECUTABLE_S.bCanCancel := HMI_ControlPermitted() AND _active;
+RetainReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, 0, 0, stRequest.nContextId, receipt);
+StartExecution := receipt;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HMI_ReadControl" Id="{953ee5f9-f4d3-4496-a0a1-ba902351986b}" FolderPath="HMI\">
-      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+    <Method Name="GetExecutionContext" Id="{978e2451-fdea-4ed7-aa50-0f5e3b651048}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED GetExecutionContext : ST_ExecutionControlStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionContext := _exec;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewRequest" Id="{e834eba3-f6f5-4cd7-bad0-29a474787ea8}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED NewRequest : ST_ExecutionRequest
+]]></Declaration>
+      <Implementation><ST><![CDATA[NewRequest := AllocateExecutionRequest();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AllocateExecutionRequest" Id="{e9076e97-7871-4e54-95e9-85b22c779a2c}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED AllocateExecutionRequest : ST_ExecutionRequest
 VAR
-    c : ST_HMI_EXECUTABLE_C;
-    req : ST_Request;
+    id : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[c := HMI_EXECUTABLE_C;
-HMI_EXECUTABLE_C.bExecute := FALSE;
-HMI_EXECUTABLE_C.bPause := FALSE;
-HMI_EXECUTABLE_C.bResume := FALSE;
-HMI_EXECUTABLE_C.bCancel := FALSE;
-HMI_ReadControl := SUPER^.HMI_ReadControl();
-IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
-IF NOT (c.bExecute OR c.bPause OR c.bResume OR c.bCancel) THEN RETURN; END_IF
-HMI_ReadControl := TRUE;
-IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF
-IF c.bCancel THEN HMI_EXECUTABLE_S.stLastReceipt := Stop(req);
-ELSIF c.bPause THEN HMI_EXECUTABLE_S.stLastReceipt := Pause(req);
-ELSIF (GetOwnerId() = 0) OR (GetOwnerId() = nHmiCallerId) THEN
-    IF c.bResume THEN HMI_EXECUTABLE_S.stLastReceipt := Resume(req);
-    ELSIF c.bExecute THEN HMI_EXECUTABLE_S.stLastReceipt := Execute(req); END_IF
+      <Implementation><ST><![CDATA[IF NOT ExecutionActive() OR (_nextRequest = 16#FFFFFFFFFFFFFFFF) THEN RETURN; END_IF
+id := GetIdentity();
+_nextRequest := _nextRequest + 1;
+AllocateExecutionRequest.nRequestId := _nextRequest;
+AllocateExecutionRequest.nCallerId := id.nComponentId;
+AllocateExecutionRequest.nCallerExecutionId := _exec.nExecutionId;
+AllocateExecutionRequest.nContextId := _exec.nContextId;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NewControlRequest" Id="{74312624-4503-45bb-96a1-02bcf59acf27}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED NewControlRequest : ST_ExecutionControlRequest
+VAR_INPUT
+    nExecutionId : ULINT;
+    eControl : E_ExecutionControl;
+END_VAR
+VAR
+    request : ST_ExecutionRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[request := AllocateExecutionRequest();
+NewControlRequest.nRequestId := request.nRequestId;
+NewControlRequest.nCallerId := request.nCallerId;
+NewControlRequest.nCallerExecutionId := request.nCallerExecutionId;
+NewControlRequest.nContextId := request.nContextId;
+NewControlRequest.nExecutionId := nExecutionId;
+NewControlRequest.eControl := eControl;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequireResource" Id="{68956da3-5518-4468-9a03-8aa336975e54}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED RequireResource : BOOL
+VAR_INPUT
+    RESOURCE : I_Resource;
+END_VAR
+VAR
+    r : ST_ResourceReservation;
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _defining THEN RETURN; END_IF
+IF RESOURCE = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
+r := RESOURCE.GetReservation();
+IF r.nResourceId = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
+FOR i := 1 TO _resourceCount DO
+    IF _resourceIds[i] = r.nResourceId THEN
+        RequireResource := _resources[i] = RESOURCE;
+        IF NOT RequireResource THEN _definitionFailed := TRUE; END_IF
+        RETURN;
+    END_IF
+END_FOR
+IF _resourceCount >= 16 THEN _definitionFailed := TRUE; RETURN; END_IF
+_resourceCount := _resourceCount + 1;
+_resources[_resourceCount] := RESOURCE;
+_resourceIds[_resourceCount] := r.nResourceId;
+RequireResource := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AcquireResources" Id="{f796658b-484f-4c7a-a5ad-ad8e7df890aa}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE AcquireResources : BOOL
+VAR
+    i, j, slot : UINT;
+    id : ST_ComponentIdentity;
+    request : ST_ResourceRequest;
+    reservation : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[id := GetIdentity();
+// Acquire in stable resource-ID order; do not wait while retaining a partial group.
+FOR j := 1 TO _resourceCount DO
+    slot := 0;
+    FOR i := 1 TO _resourceCount DO
+        IF NOT _held[i] THEN
+            IF slot = 0 THEN slot := i;
+            ELSIF _resourceIds[i] < _resourceIds[slot] THEN slot := i;
+            END_IF
+        END_IF
+    END_FOR
+    IF slot = 0 THEN RETURN; END_IF
+    request.nResourceId := _resourceIds[slot];
+    request.nContextId := _exec.nContextId;
+    request.nCallerId := id.nComponentId;
+    request.nExecutionId := _exec.nExecutionId;
+    reservation := _resources[slot].GetReservation();
+    request.nReservationId := reservation.nReservationId;
+    IF NOT _resources[slot].CanUseResource(request) THEN
+        IF reservation.eState <> E_ResourceState.FREE THEN RETURN; END_IF
+        request.nReservationId := 0;
+        reservation := _resources[slot].ReserveResource(request);
+        request.nReservationId := reservation.nReservationId;
+        IF request.nReservationId = 0 THEN RETURN; END_IF
+        _grants[slot] := request;
+        _held[slot] := TRUE;
+        IF NOT _resources[slot].CanUseResource(request) THEN RETURN; END_IF
+    END_IF
+    _grants[slot] := request;
+    _held[slot] := TRUE;
+END_FOR
+AcquireResources := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseResources" Id="{3e009039-38f3-4e59-b27b-cb2791d5448a}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE ReleaseResources : BOOL
+VAR
+    i : UINT;
+    result : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReleaseResources := TRUE;
+FOR i := 1 TO _resourceCount DO
+    IF _held[i] THEN
+        result := _resources[i].ReleaseResource(_grants[i]);
+        IF result = E_Result.SUCCESS THEN _held[i] := FALSE;
+        ELSE ReleaseResources := FALSE;
+        END_IF
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetResourceGrant" Id="{3fbedd67-0a2d-4124-943a-8e49b0b71307}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED GetResourceGrant : ST_ResourceRequest
+VAR_INPUT
+    RESOURCE : I_Resource;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO _resourceCount DO
+    IF _held[i] AND (_resources[i] = RESOURCE) THEN GetResourceGrant := _grants[i]; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateResourceTo" Id="{5e40c05e-7d98-49cf-9622-bcec7143262a}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED DelegateResourceTo : BOOL
+VAR_INPUT
+    RESOURCE : I_Resource;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+VAR
+    grant : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionActive() OR (RESOURCE = 0) OR (_exec.eState <> E_ExecutionState.EXECUTING) OR _completeRequested THEN RETURN; END_IF
+grant := GetResourceGrant(RESOURCE);
+IF grant.nReservationId = 0 THEN RETURN; END_IF
+DelegateResourceTo := RESOURCE.DelegateResource(grant, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RevokeResourceFrom" Id="{9028bb82-b3a9-4972-a6f4-686a5386aab7}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED RevokeResourceFrom : BOOL
+VAR_INPUT
+    RESOURCE : I_Resource;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+VAR
+    grant : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF RESOURCE = 0 THEN RETURN; END_IF
+grant := GetResourceGrant(RESOURCE);
+IF grant.nReservationId = 0 THEN RETURN; END_IF
+RevokeResourceFrom := RESOURCE.RevokeResource(grant, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Control" Id="{fe4e2386-4263-4fe4-94bc-d652eecd0a6d}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC Control : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionControlRequest;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    kind : USINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[kind := TO_USINT(stRequest.eControl) + 1;
+IF NOT BeginRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nRequestId,
+    kind, stRequest.nExecutionId, stRequest.nContextId, receipt => receipt) THEN Control := receipt; RETURN; END_IF
+receipt.nExecutionId := stRequest.nExecutionId;
+IF NOT ExecutionActive() OR (_exec.nExecutionId <> stRequest.nExecutionId) THEN
+    receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+ELSIF (_exec.nCallerId <> stRequest.nCallerId) OR (_callerExecutionId <> stRequest.nCallerExecutionId)
+    OR ((_callerContextId <> stRequest.nContextId) AND (_exec.nContextId <> stRequest.nContextId)) THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+ELSE
+    CASE stRequest.eControl OF
+        E_ExecutionControl.PAUSE:
+            IF (_exec.eState = E_ExecutionState.EXECUTING) AND NOT _completeRequested AND SupportsExecutionPause() THEN
+                EnterExecutionState(E_ExecutionState.PAUSING);
+                receipt.bAccepted := TRUE;
+            END_IF
+        E_ExecutionControl.RESUME:
+            IF (_exec.eState = E_ExecutionState.PAUSED) AND (GetState() = E_ComponentState.EXECUTING)
+                AND NOT HasPendingFault() AND CanResumeExecution() THEN
+                EnterExecutionState(E_ExecutionState.RESUMING);
+                receipt.bAccepted := TRUE;
+            END_IF
+        E_ExecutionControl.ABORT:
+            IF (_exec.eState <> E_ExecutionState.FAILING) AND (_exec.eState <> E_ExecutionState.ABORTING) THEN
+                EnterExecutionState(E_ExecutionState.ABORTING);
+                receipt.bAccepted := TRUE;
+            END_IF
+        ELSE
+            receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+    END_CASE
+    IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NONE) THEN
+        receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+    END_IF
 END_IF
+RetainReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, kind, stRequest.nExecutionId, stRequest.nContextId, receipt);
+Control := receipt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionControlStatus" Id="{0fd32b09-7e36-4989-afce-a46787776e36}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionControlStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+IF _exec.bValid AND (_exec.nExecutionId = nExecutionId) THEN
+    GetExecutionControlStatus := _exec;
+    IF ExecutionActive() THEN
+        GetExecutionControlStatus.bCanPause := (_exec.eState = E_ExecutionState.EXECUTING)
+            AND NOT _completeRequested AND SupportsExecutionPause();
+        GetExecutionControlStatus.bCanResume := (_exec.eState = E_ExecutionState.PAUSED)
+            AND (GetState() = E_ComponentState.EXECUTING) AND CanResumeExecution();
+        GetExecutionControlStatus.bCanAbort := (_exec.eState <> E_ExecutionState.ABORTING)
+            AND (_exec.eState <> E_ExecutionState.FAILING);
+    END_IF
+    RETURN;
+END_IF
+FOR i := 1 TO 16 DO
+    IF _statusHistory[i].bValid AND (_statusHistory[i].nExecutionId = nExecutionId) THEN
+        GetExecutionControlStatus := _statusHistory[i]; RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionResultById" Id="{730ffde3-2925-495f-98fc-0adf06504a40}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionResultById : ST_ExecutionResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _results[i].bValid AND (_results[i].nExecutionId = nExecutionId) THEN
+        GetExecutionResultById := _results[i]; RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Complete" Id="{03e63cb4-335b-4e6c-a4de-94452b79e024}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED Complete
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _exec.eState = E_ExecutionState.EXECUTING THEN _completeRequested := TRUE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Fail" Id="{2fa1bf83-c0c3-4016-ab2b-1564bb3a7e87}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED Fail
+VAR_INPUT
+    sReason : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, sReason);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetExecutionFailure" Id="{abc92ace-cb94-4176-a37a-7784efd8b30c}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE SetExecutionFailure
+VAR_INPUT
+    eCode : E_ExecutionError;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionActive() THEN RETURN; END_IF
+IF _exec.stError.eCode = E_ExecutionError.NONE THEN
+    _exec.stError.eCode := eCode;
+    _exec.stError.sMessage := sReason;
+END_IF
+_completeRequested := FALSE;
+EnterExecutionState(E_ExecutionState.FAILING);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FinalizeExecution" Id="{8b175f29-8257-4f50-aa4e-035daf99052f}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PRIVATE FinalizeExecution
+VAR_INPUT
+    eState : E_ExecutionState;
+END_VAR
+VAR
+    result : ST_ExecutionResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionActive() THEN RETURN; END_IF
+EnterExecutionState(eState);
+_exec.bCanPause := FALSE;
+_exec.bCanResume := FALSE;
+_exec.bCanAbort := FALSE;
+_resultCursor := (_resultCursor MOD 16) + 1;
+_statusHistory[_resultCursor] := _exec;
+result.bValid := TRUE;
+result.nExecutionId := _exec.nExecutionId;
+result.eFinalState := eState;
+result.tElapsed := _exec.tElapsed;
+result.tExecuting := _exec.tExecuting;
+result.tPaused := _exec.tPaused;
+result.stError := _exec.stError;
+_results[_resultCursor] := result;
+OnExecutionFinished(result);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnLifecycleObserved" Id="{738d3ef2-59d9-4e52-b21d-a76b0e5790d2}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
+VAR
+    tCycle : TIME;
+    bEntry : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.OnLifecycleObserved();
+IF NOT ExecutionActive() THEN RETURN; END_IF
+tCycle := GetCycleTime();
+IF _exec.tElapsed < T#24D THEN _exec.tElapsed := _exec.tElapsed + tCycle; END_IF
+IF _exec.tState < T#24D THEN _exec.tState := _exec.tState + tCycle; END_IF
+IF _exec.eState = E_ExecutionState.EXECUTING THEN
+    IF _exec.tExecuting < T#24D THEN _exec.tExecuting := _exec.tExecuting + tCycle; END_IF
+ELSIF _exec.eState = E_ExecutionState.PAUSED THEN
+    IF _exec.tPaused < T#24D THEN _exec.tPaused := _exec.tPaused + tCycle; END_IF
+END_IF
+IF (GetState() = E_ComponentState.FAULTED) OR HasPendingFault() OR NOT SettingsAvailable() THEN
+    SetExecutionFailure(E_ExecutionError.DEVICE_ERROR, 'Component fault or settings unavailable');
+ELSIF (GetState() <> E_ComponentState.EXECUTING) AND (_exec.eState <> E_ExecutionState.FAILING) THEN
+    EnterExecutionState(E_ExecutionState.ABORTING);
+END_IF
+bEntry := _stateEntry;
+_stateEntry := FALSE;
+CASE _exec.eState OF
+    E_ExecutionState.ACCEPTED:
+        IF (_executionSettings.tAcceptanceTimeout > T#0S) AND
+            (_exec.tState >= _executionSettings.tAcceptanceTimeout) THEN
+            SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Execution acceptance timeout');
+            RETURN;
+        END_IF
+        _defining := TRUE;
+        OnDefineResources();
+        _defining := FALSE;
+        IF _definitionFailed THEN
+            SetExecutionFailure(E_ExecutionError.RESOURCE_CONFLICT, 'Invalid resource definition');
+        ELSIF NOT AcquireResources() THEN
+            SetExecutionFailure(E_ExecutionError.RESOURCE_CONFLICT, 'Required resource group not available');
+        ELSE
+            _startedApplication := TRUE;
+            IF OnStart() THEN
+                IF _exec.eState = E_ExecutionState.ACCEPTED THEN EnterExecutionState(E_ExecutionState.EXECUTING); END_IF
+            ELSE
+                SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Execution initialization failed');
+            END_IF
+        END_IF
+    E_ExecutionState.EXECUTING:
+        IF (_executionSettings.tExecutionTimeout > T#0S) AND
+            (_exec.tExecuting >= _executionSettings.tExecutionTimeout) THEN
+            SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Execution timeout');
+        ELSIF _completeRequested THEN
+            IF ConfirmExecutionCompleted() THEN
+                IF ReleaseResources() THEN FinalizeExecution(E_ExecutionState.COMPLETED); END_IF
+            END_IF
+        ELSE
+            OnExecute();
+        END_IF
+    E_ExecutionState.PAUSING:
+        IF bEntry THEN OnPauseExecution(); END_IF
+        IF _exec.eState <> E_ExecutionState.PAUSING THEN RETURN; END_IF
+        IF ConfirmExecutionPaused() THEN EnterExecutionState(E_ExecutionState.PAUSED);
+        ELSIF (_executionSettings.tPauseTimeout > T#0S) AND (_exec.tState >= _executionSettings.tPauseTimeout) THEN
+            SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Pause confirmation timeout');
+        END_IF
+    E_ExecutionState.PAUSED:
+        IF NOT ConfirmExecutionPaused() THEN SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Pause condition lost'); END_IF
+    E_ExecutionState.RESUMING:
+        IF bEntry THEN OnResumeExecution(); END_IF
+        IF _exec.eState <> E_ExecutionState.RESUMING THEN RETURN; END_IF
+        IF ConfirmExecutionResumed() THEN EnterExecutionState(E_ExecutionState.EXECUTING);
+        ELSIF (_executionSettings.tResumeTimeout > T#0S) AND (_exec.tState >= _executionSettings.tResumeTimeout) THEN
+            SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Resume confirmation timeout');
+        END_IF
+    E_ExecutionState.RECOVERING:
+        OnRecoverExecution();
+        IF (_exec.eState = E_ExecutionState.RECOVERING) AND _recoveryComplete THEN
+            _recoveryComplete := FALSE;
+            IF GetState() = E_ComponentState.EXECUTING AND NOT HasPendingFault() THEN
+                EnterExecutionState(E_ExecutionState.EXECUTING);
+            ELSE
+                SetExecutionFailure(E_ExecutionError.DEVICE_ERROR, 'Component unavailable after execution recovery');
+            END_IF
+        END_IF
+    E_ExecutionState.ABORTING, E_ExecutionState.FAILING:
+        IF bEntry THEN OnAbortExecution(); END_IF
+        IF ConfirmExecutionStopped() THEN
+            IF ReleaseResources() THEN
+                IF _exec.eState = E_ExecutionState.ABORTING THEN FinalizeExecution(E_ExecutionState.ABORTED);
+                ELSE FinalizeExecution(E_ExecutionState.FAILED); END_IF
+                RETURN;
+            END_IF
+        END_IF
+        IF (_executionSettings.tAbortTimeout > T#0S) AND (_exec.tState >= _executionSettings.tAbortTimeout)
+            AND (_exec.stError.eCode = E_ExecutionError.NONE) THEN
+            SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Termination unconfirmed; resources retained');
+        END_IF
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{d13abf27-6f0e-4acd-934b-71106d6ba226}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmStopped := NOT ExecutionActive();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{9cec9dee-d4aa-4fcc-804b-754cc75150d2}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmRecovered := NOT ExecutionActive();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnValidateExecution" Id="{fea0832e-4f56-405a-ab77-0a3a9248fbe9}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnValidateExecution := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAcceptParameters" Id="{61a6b2cc-6dc6-4eaa-b31c-85e2498739da}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnAcceptParameters := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnStart" Id="{8d82b59e-d72f-4640-bddf-bbda83e79d69}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnStart := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SupportsExecutionPause" Id="{500d8c3b-2c5d-4068-9d50-8aaadcdd14f2}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED SupportsExecutionPause : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[SupportsExecutionPause := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanResumeExecution" Id="{59874ebb-f507-4f68-89c0-c01aeefa0f0c}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED CanResumeExecution : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanResumeExecution := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionPaused" Id="{2ffeb9aa-a1e3-4351-9eb4-73b408833a76}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionPaused : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmExecutionPaused := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionResumed" Id="{f34debd4-1e85-4ae5-b2e3-5279a893ac0a}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionResumed : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmExecutionResumed := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionCompleted" Id="{91740c0e-26d3-443d-92c3-2d59f1d65b0a}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionCompleted : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmExecutionCompleted := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmExecutionStopped" Id="{a410c761-a8fa-41e3-b8d4-951446ab9e65}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionStopped : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmExecutionStopped := NOT _startedApplication;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnDefineResources" Id="{13c975d5-d8d6-41fd-a24e-cc1d8075cc9e}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Concrete executable declares resource requirements here.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecute" Id="{23abc65e-184c-46b8-b55f-31921842d5d6}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecute
+]]></Declaration>
+      <Implementation><ST><![CDATA[Fail('No execution implementation provided');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnPauseExecution" Id="{5e1671d4-4f52-4435-afb9-9c9613c181f5}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnPauseExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Concrete implementation or sequence layer propagates controls.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnResumeExecution" Id="{fcad495e-0b66-4137-8100-36f4c3f7ed36}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnResumeExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Concrete implementation or sequence layer propagates controls.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAbortExecution" Id="{923ca693-121b-42c2-955a-0913448b797e}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAbortExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Concrete implementation or sequence layer propagates controls.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecutionFinished" Id="{a2dbd0ad-c7ad-4cc4-b5f6-184745a56465}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecutionFinished
+VAR_INPUT
+    stResult : ST_ExecutionResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Optional final notification; result is already retained.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BeginExecutionRecovery" Id="{684e51aa-0232-4389-893c-713b6866f748}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED BeginExecutionRecovery : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_exec.eState <> E_ExecutionState.EXECUTING) AND (_exec.eState <> E_ExecutionState.PAUSED) AND (_exec.eState <> E_ExecutionState.RESUMING) THEN RETURN; END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR HasPendingFault() THEN RETURN; END_IF
+_recoveryComplete := FALSE;
+_completeRequested := FALSE;
+EnterExecutionState(E_ExecutionState.RECOVERING);
+BeginExecutionRecovery := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnRecoverExecution" Id="{ae2814aa-6fa1-4181-b56a-9c2099942479}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED OnRecoverExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Derived implementation must validate continuation and explicitly complete recovery.
+Fail('No recovery implementation provided');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CompleteExecutionRecovery" Id="{546582a0-2312-4cac-90a9-f56e4629a4f6}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED CompleteExecutionRecovery
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _exec.eState = E_ExecutionState.RECOVERING THEN _recoveryComplete := TRUE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RequestExecutionPause" Id="{1cc6d1be-ea25-443c-a504-d57292530659}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED RequestExecutionPause : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_exec.eState = E_ExecutionState.EXECUTING) AND SupportsExecutionPause() THEN
+    _completeRequested := FALSE;
+    EnterExecutionState(E_ExecutionState.PAUSING);
+    RequestExecutionPause := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FailWithExecutionError" Id="{fd20efa7-1942-4bad-a6bb-16a07bf42d5d}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED FailWithExecutionError
+VAR_INPUT
+    stError : ST_ExecutionError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionActive() THEN RETURN; END_IF
+IF (_exec.stError.eCode = E_ExecutionError.NONE) AND (stError.eCode <> E_ExecutionError.NONE) THEN
+    _exec.stError := stError;
+END_IF
+SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Subordinate execution failed');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionSettings" Id="{ecd1f099-6c84-4bc9-861e-6bd42258ba54}" FolderPath="01_Execution\">
+      <Declaration><![CDATA[METHOD PROTECTED GetExecutionSettings : ST_Settings_Execution
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionSettings := _executionSettings;
 ]]></ST></Implementation>
     </Method>
   </POU>

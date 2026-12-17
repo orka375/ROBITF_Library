@@ -1,13 +1,23 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D3_Gripper" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a1}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Gripper EXTENDS FB_D2_Tool IMPLEMENTS I_SkillGripper
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Gripper EXTENDS FB_D2_Tool IMPLEMENTS I_SkillGripper, I_ReservedGripper, I_GripperCommands
 
 VAR_INPUT
     bActuationPermitted : BOOL;
     bGripFeedback       : BOOL;
     bReleaseFeedback    : BOOL;
     bActuatorStopped    : BOOL;
+END_VAR
+VAR
+    _resource : FB_U_Resource;
+    _resourceBridge : BOOL;
+    _commandExecution : FB_U_AtomicCommand;
+    _commandGrant : ST_ResourceRequest;
+    _commandOwnGrant, _commandReleasing, _commandRollback : BOOL;
+    _commandFinal : E_ExecutionState;
+    _commandKind : USINT;
+    _commandNativeGrip : UDINT;
 END_VAR
 
 VAR_OUTPUT
@@ -77,7 +87,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[QueueGrip.nRequestId := stRequest.nRequestId;
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+QueueGrip.nRequestId := stRequest.nRequestId;
 IF (_skillOwner <> 0) AND (stRequest.nCallerId
     <> _skillOwner) THEN QueueGrip.sReason := 'Gripper reserved by skill';
     RETURN;
@@ -89,7 +100,7 @@ IF stRequest.nRequestId = _lastGripId THEN
     RETURN;
 END_IF
 IF (stRequest.nRequestId < _lastGripId) OR bBusy OR (GetState() <> E_ComponentState.EXECUTING)
-    OR NOT TCPReady() OR NOT bActuationPermitted OR NOT bActuatorStopped THEN RETURN;
+    OR NOT TCPReady() OR NOT bActuationPermitted OR NOT bActuatorStopped OR NOT bToolFeedbackValid OR NOT NativeActuationSettled() THEN RETURN;
 END_IF
 rr := SUPER^.GetRequestResult(stRequest.nRequestId);
 IF rr.bValid THEN RETURN;
@@ -162,6 +173,7 @@ IF bBusy THEN
     END_IF
 END_IF
 
+PollDeviceExecution(stContext.tCycleTime);
 HMI_UpdateStatus();
 ]]></ST>
       </Implementation>
@@ -170,7 +182,7 @@ HMI_UpdateStatus();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmStopped := NOT bBusy AND NOT bActuationRequest AND bToolFeedbackValid AND bActuatorStopped;
+        <ST><![CDATA[ConfirmStopped := NOT bBusy AND NOT bActuationRequest AND bToolFeedbackValid AND bActuatorStopped AND NativeActuationSettled();
 ]]></ST>
       </Implementation>
     </Method>
@@ -239,7 +251,8 @@ VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nOwnerId = 0) OR bBusy OR bActuationRequest OR NOT bToolFeedbackValid OR NOT bActuatorStopped
+      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF (nOwnerId = 0) OR bBusy OR bActuationRequest OR NOT bToolFeedbackValid OR NOT bActuatorStopped
     OR NOT TCPReady() OR NOT bActuationPermitted OR (GetState() <> E_ComponentState.EXECUTING) THEN RETURN;
 END_IF
 IF (_skillOwner <> 0) AND (_skillOwner <> nOwnerId) THEN RETURN;
@@ -254,7 +267,8 @@ VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nOwnerId = 0) OR (_skillOwner <> nOwnerId) OR bBusy OR bActuationRequest THEN RETURN;
+      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF (nOwnerId = 0) OR (_skillOwner <> nOwnerId) OR bBusy OR bActuationRequest THEN RETURN;
 END_IF
 _skillOwner         := 0;
 ReleaseSkillGripper := TRUE;
@@ -284,6 +298,379 @@ IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bGrip OR c.bRelease) 
 HMI_ReadControl := TRUE;
 IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
     IF c.bRelease THEN HMI_GRIPPER_S.stLastReceipt := Release(req); ELSE HMI_GRIPPER_S.stLastReceipt := Grip(req); END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="10_Resources" Id="{a0d50513-9b87-4dab-9cfc-518d0251436b}" />
+    <Method Name="GetReservation" Id="{743b62af-582f-4e5d-87c9-d2668c3dc708}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC GetReservation : ST_ResourceReservation
+VAR
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+IF GetReservation.nResourceId = 0 THEN
+    id := GetIdentity();
+    GetReservation.nResourceId := id.nComponentId;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanUseResource" Id="{6362e324-da55-44a7-9d11-b51baddd8afd}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC CanUseResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (_skillOwner <> 0);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReserveResource" Id="{98eaac8a-63b8-4e07-8d06-379010ef3598}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReserveResource : ST_ResourceReservation
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    id : ST_ComponentIdentity;
+    current, candidate : ST_ResourceReservation;
+    rollback : ST_ResourceRequest;
+    ok : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+id := GetIdentity();
+IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
+current := _resource.GetReservation();
+IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN RETURN; END_IF
+IF _skillOwner <> 0 THEN RETURN; END_IF
+candidate := _resource.ReserveResource(stRequest);
+IF candidate.nReservationId = 0 THEN RETURN; END_IF
+_resourceBridge := TRUE;
+ok := ReserveSkillGripper(stRequest.nCallerId);
+_resourceBridge := FALSE;
+IF ok THEN
+    ReserveResource := candidate;
+ELSE
+    // Native acquisition was not granted; no actuation was submitted.
+    rollback := stRequest;
+    rollback.nReservationId := candidate.nReservationId;
+    _resource.ReleaseResource(rollback);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseResource" Id="{37d7d4c9-eca8-4b15-9c94-cd4373a6c240}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseResource : E_Result
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    nativeResult : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+ReleaseResource := E_Result.FAILURE;
+IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+IF NOT _resource.IsRootGrant() THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+    RETURN;
+END_IF
+_resource.MarkReleasing(stRequest);
+_resourceBridge := TRUE;
+IF ReleaseSkillGripper(stRequest.nCallerId) THEN nativeResult := E_Result.SUCCESS; ELSE nativeResult := E_Result.NONE; END_IF
+_resourceBridge := FALSE;
+IF nativeResult = E_Result.SUCCESS THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+ELSE
+    // Keep grant and resource unavailable until native release is confirmed.
+    ReleaseResource := E_Result.NONE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateResource" Id="{539b043d-1dcf-45f7-9b56-59bade265112}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC DelegateResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RevokeResource" Id="{91d54dd3-d8b5-4f69-9376-97909b8f88b2}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC RevokeResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ManagedResourceActive" Id="{f4112fb0-9a06-4add-9396-7a2b5d775c51}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
+VAR
+    r : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[r := _resource.GetReservation();
+ManagedResourceActive := r.nReservationId <> 0;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitReservedGrip" Id="{95fbc366-add8-4fc1-aeb9-a0707ecad89c}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitReservedGrip : UDINT
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    bGrip : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() THEN RETURN; END_IF
+IF NOT CanUseResource(stRequest) THEN RETURN; END_IF
+_resourceBridge := TRUE;
+SubmitReservedGrip := SubmitSkillGrip(bGrip, _skillOwner);
+_resourceBridge := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="11_Commands" Id="{8f2f1d6f-97db-4536-862c-0554debd59bb}" />
+    <Method Name="AcquireExecutionGrant" Id="{68bf5eed-074a-40c5-8328-fff5031ff284}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE AcquireExecutionGrant : ST_ExecutionError
+VAR_INPUT
+    request : ST_ExecutionRequest;
+END_VAR
+VAR
+    reservation : ST_ResourceReservation;
+    identity : ST_ComponentIdentity;
+    grant : ST_ResourceRequest;
+    empty : ST_ExecutionError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[AcquireExecutionGrant := empty;
+IF ((request.nCallerExecutionId = 0) <> (request.nContextId = 0)) THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; RETURN;
+END_IF
+IF _commandExecution.Active() OR _commandRollback THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; RETURN;
+END_IF
+IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; RETURN; END_IF
+IF NOT (ConfirmStopped() AND TCPReady() AND bActuationPermitted AND (GetState() = E_ComponentState.EXECUTING)) THEN
+    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; RETURN;
+END_IF
+reservation := GetReservation();
+identity := GetIdentity();
+grant.nResourceId := identity.nComponentId;
+grant.nCallerId := request.nCallerId;
+grant.nExecutionId := request.nCallerExecutionId;
+grant.nContextId := request.nContextId;
+_commandOwnGrant := FALSE;
+IF reservation.nReservationId <> 0 THEN
+    grant.nReservationId := reservation.nReservationId;
+    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+ELSE
+    IF _skillOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF grant.nContextId = 0 THEN
+        grant.nExecutionId := _commandExecution.NextId();
+        grant.nContextId := UDINT_TO_ULINT(identity.nComponentId) * ULINT#4294967296 + grant.nExecutionId;
+    END_IF
+    reservation := ReserveResource(grant);
+    IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    grant.nReservationId := reservation.nReservationId;
+    _commandOwnGrant := TRUE;
+END_IF
+_commandGrant := grant;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseExecutionGrant" Id="{366a1950-57ad-41e7-862b-15aa0606fd30}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE ReleaseExecutionGrant : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _commandOwnGrant THEN ReleaseExecutionGrant := TRUE; RETURN; END_IF
+_commandReleasing := TRUE;
+ReleaseExecutionGrant := ReleaseResource(_commandGrant) = E_Result.SUCCESS;
+_commandReleasing := FALSE;
+IF ReleaseExecutionGrant THEN _commandOwnGrant := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FinishDeviceExecution" Id="{f118bac3-0637-4f9e-ab7e-7c8a211e5311}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE FinishDeviceExecution
+VAR_INPUT
+    state : E_ExecutionState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_commandFinal := state;
+IF NOT ReleaseExecutionGrant() THEN RETURN; END_IF
+_commandExecution.Finish(state);
+_commandFinal := E_ExecutionState.IDLE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitDeviceExecution" Id="{5fe7b5d6-f082-4f10-b7c4-1f3722e6ab6a}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE SubmitDeviceExecution : ST_ExecutionReceipt
+VAR_INPUT
+    request : ST_ExecutionRequest;
+    kind : USINT;
+    Param : ST_CommandParam;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    nativeId : UINT;
+    accepted : BOOL;
+    settings : ST_Command_Settings;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _commandExecution.BeginCommandRequest(request.nCallerId, request.nCallerExecutionId, request.nContextId,
+    request.nRequestId, 0, USINT_TO_ULINT(kind), receipt => receipt) THEN SubmitDeviceExecution := receipt; RETURN; END_IF
+receipt.stError := AcquireExecutionGrant(request);
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    _commandNativeGrip := SubmitReservedGrip(_commandGrant, kind = 1);
+    accepted := _commandNativeGrip <> 0;
+    IF accepted THEN
+        _commandKind := kind;
+        _commandFinal := E_ExecutionState.IDLE;
+        receipt.nExecutionId := _commandExecution.Start(request, _commandGrant.nContextId, nativeId);
+        receipt.bAccepted := receipt.nExecutionId <> 0;
+    ELSE
+        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+        receipt.stError.sMessage := 'Native command rejected';
+        IF NOT ReleaseExecutionGrant() THEN
+            _commandRollback := TRUE;
+            receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+            receipt.stError.sMessage := 'Rejected command resource cleanup pending';
+        END_IF
+    END_IF
+END_IF
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (receipt.stError.sMessage = '') THEN
+    receipt.stError.sMessage := TO_STRING(receipt.stError.eCode);
+END_IF
+_commandExecution.RetainCommandReceipt(request.nCallerId, request.nCallerExecutionId, request.nContextId, 0, USINT_TO_ULINT(kind), receipt);
+SubmitDeviceExecution := receipt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripCommand" Id="{87c72293-4ef8-4494-a491-4f9d1a4b681e}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GripCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+VAR
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GripCommand := SubmitDeviceExecution(stRequest, 1, Param);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseCommand" Id="{d95158e9-ed2d-422c-9a18-4033079bb798}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+END_VAR
+VAR
+    Param : ST_CommandParam;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReleaseCommand := SubmitDeviceExecution(stRequest, 2, Param);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionControlStatus" Id="{136892af-1e42-4e62-8298-a2489f01aa4d}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionControlStatus : ST_ExecutionControlStatus
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionControlStatus := _commandExecution.GetStatus(nExecutionId);
+IF _commandExecution.Active() AND (GetExecutionControlStatus.eState = E_ExecutionState.ACCEPTED)
+    AND (_commandFinal = E_ExecutionState.IDLE) THEN
+    GetExecutionControlStatus.bCanAbort := NOT bActuationRequest AND NativeActuationSettled();
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExecutionResultById" Id="{50947ac8-3d8e-48af-8bf3-b17c5ea32233}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetExecutionResultById : ST_ExecutionResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Control" Id="{0ad16d8e-36a0-46fd-bbc4-6ca969598328}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Control : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionControlRequest;
+END_VAR
+VAR
+    receipt : ST_ExecutionReceipt;
+    kind : USINT;
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[kind := TO_USINT(stRequest.eControl) + 1;
+IF NOT _commandExecution.BeginCommandRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
+    stRequest.nRequestId, kind, stRequest.nExecutionId, receipt => receipt) THEN Control := receipt; RETURN; END_IF
+receipt.nExecutionId := stRequest.nExecutionId;
+status := _commandExecution.GetStatus(stRequest.nExecutionId);
+IF NOT status.bValid OR NOT _commandExecution.Active() THEN
+    receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+ELSIF NOT _commandExecution.OwnsControl(stRequest) OR NOT CanUseResource(_commandGrant) THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+ELSIF _commandFinal <> E_ExecutionState.IDLE THEN receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+ELSE
+    IF (stRequest.eControl = E_ExecutionControl.ABORT) AND (status.eState = E_ExecutionState.ACCEPTED)
+        AND NOT bActuationRequest AND NativeActuationSettled() THEN
+        bBusy := FALSE;
+        _gripRequest.eState := E_RequestState.Failed;
+        _gripRequest.eResult := E_Result.FAILURE;
+        _commandExecution.ChangeState(E_ExecutionState.ABORTING);
+        receipt.bAccepted := TRUE;
+    ELSE receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED; END_IF
+END_IF
+IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NOT_SUPPORTED) THEN
+    receipt.stError.sMessage := 'Control cannot be confirmed by this device command';
+END_IF
+_commandExecution.RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
+    kind, stRequest.nExecutionId, receipt);
+Control := receipt;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NativeActuationSettled" Id="{dc98b516-6a3f-493c-a34e-4341979b3b94}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeActuationSettled : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[NativeActuationSettled := TRUE; // Adapter may extend with correlated native outstanding work.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PollDeviceExecution" Id="{28232063-494d-48bf-a597-22b9778c9a84}" FolderPath="11_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE PollDeviceExecution
+VAR_INPUT
+    tCycle : TIME;
+END_VAR
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _commandRollback THEN IF ReleaseExecutionGrant() THEN _commandRollback := FALSE; END_IF END_IF
+IF NOT _commandExecution.Active() THEN RETURN; END_IF
+_commandExecution.Tick(tCycle);
+IF _commandFinal <> E_ExecutionState.IDLE THEN FinishDeviceExecution(_commandFinal); RETURN; END_IF
+status := _commandExecution.Current();
+IF status.eState = E_ExecutionState.ABORTING THEN
+    IF ConfirmStopped() THEN FinishDeviceExecution(E_ExecutionState.ABORTED); END_IF
+    RETURN;
+END_IF
+IF status.eState = E_ExecutionState.ACCEPTED THEN _commandExecution.ChangeState(E_ExecutionState.EXECUTING); END_IF
+IF (_gripRequest.nRequestId <> _commandNativeGrip) OR (GetState() <> E_ComponentState.EXECUTING)
+    OR (_gripRequest.eState = E_RequestState.Failed) THEN
+    _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Gripper command failed or permission lost');
+END_IF
+status := _commandExecution.Current();
+IF status.eState = E_ExecutionState.FAILING THEN
+    IF ConfirmStopped() THEN FinishDeviceExecution(E_ExecutionState.FAILED); END_IF
+ELSIF (_gripRequest.eState = E_RequestState.Completed) AND (_gripRequest.eResult = E_Result.SUCCESS)
+    AND ConfirmStopped() AND ((bGripTarget AND bGripFeedback AND NOT bReleaseFeedback)
+    OR (NOT bGripTarget AND bReleaseFeedback AND NOT bGripFeedback)) THEN
+    FinishDeviceExecution(E_ExecutionState.COMPLETED);
 END_IF
 ]]></ST></Implementation>
     </Method>

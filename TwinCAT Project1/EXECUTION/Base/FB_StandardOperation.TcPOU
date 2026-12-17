@@ -1,0 +1,197 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_StandardOperation" Id="{4e6cba91-1dc8-434f-9ccc-b82b35cd0893}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_StandardOperation EXTENDS FB_Operation
+
+VAR
+    _runtime    : I_SkillRuntime;
+    _candidate2 : ST_SkillStep;
+    _step       : ST_SkillStep;
+    _staged     : BOOL;
+    _stepId     : UDINT;
+    _elapsed2   : TIME;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// No separate scheduler. The standard skill cycles its owned child exactly once.
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Configuration" Id="{2d15ceef-bf6d-5876-8e1d-6ae3e9443c32}" />
+    <Folder Name="02_Lifecycle" Id="{8b07cd3f-6476-5903-859c-cf854e5f7fcd}" />
+    <Folder Name="03_Commands" Id="{4d015b97-547e-506e-8edd-d8adab2562b2}" />
+    <Folder Name="09_Status" Id="{e2860f21-530e-5bcb-a73c-0e81136feb7b}" />
+    <Method Name="BindRuntime" Id="{29a3bc44-7de7-4519-a7f9-220dcfbf5d13}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC BindRuntime : BOOL
+VAR_INPUT
+    ipRuntime : I_SkillRuntime;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (ipRuntime = 0) OR (GetState() <> E_ComponentState.UNAVAILABLE) THEN RETURN;
+END_IF
+IF (_runtime <> 0) AND (_runtime <> ipRuntime) THEN RETURN;
+END_IF
+_runtime    := ipRuntime;
+BindRuntime := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckContinuation" Id="{2b95ecbf-d6d0-4059-822d-c7c755d8a205}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN CheckContinuation := _runtime.CanContinue();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckParameters" Id="{1e6f895d-4cbb-4564-82f2-d0e1776386e5}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[CheckParameters := (_runtime <> 0) AND _staged;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmHeld" Id="{cbb87f1f-06e5-41ce-93ed-95338fb64227}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN ConfirmHeld := _runtime.Held();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{597c84cf-1ef8-4991-8e82-97a6d50d385c}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN ConfirmRecovered := _runtime.CanContinue();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{49c4c64a-d13f-4cb7-81ec-f3799cf7cac5}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN ConfirmStopped := _runtime.Held();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnAcceptedExecution" Id="{2793f6f1-0296-465b-8783-f4a5a74e2192}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
+VAR
+    ex_s : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[_step     := _candidate2;
+_staged   := FALSE;
+_elapsed2 := T#0S;
+ex_s      := GetExecutionStatus();
+_stepId   := ex_s.nExecutionId;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnExecuteSequence" Id="{cb170902-487c-49e3-96ee-a9cdbf4ff26c}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
+VAR
+    res : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN ReportExecutionError(951);
+    RETURN;
+END_IF
+IF _elapsed2 < _step.tTimeout THEN _elapsed2 := _elapsed2 + GetCycleTime();
+END_IF
+res := _runtime.RunStep(_stepId, _step);
+IF res = E_Result.SUCCESS THEN
+    CompleteExecution();
+ELSIF (res = E_Result.FAILURE) OR (res = E_Result.ERROR) OR (_elapsed2 >= _step.tTimeout) THEN
+    ReportExecutionError(952);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnHeld" Id="{aec99caf-72ee-4248-9acb-435ba71915ea}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnHeld
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnHold" Id="{f0870c34-0246-40a3-9e99-320166a48646}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnHold
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnPrepareExecution" Id="{5c016616-0ae9-4614-959e-f16b6b88706e}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnPrepareExecution := (_runtime <> 0) AND (_stepId <> 0);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnRecover" Id="{e72a3583-ff75-477a-b61d-b7675b7b598c}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnRecover
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnResume" Id="{8fe3d35d-cfcb-48e8-bb83-88f95d311c4e}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime = 0 THEN RETURN;
+END_IF
+OnResume                   := _runtime.Resume();
+IF OnResume THEN _elapsed2 := T#0S;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnStop" Id="{2bc52447-5ffd-4dc5-a85a-b6a85c35037b}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnStop
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _runtime <> 0 THEN _runtime.Hold();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="StageStep" Id="{e89917c3-a5dd-4bab-a2c4-c40af91621df}" FolderPath="03_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC StageStep : BOOL
+VAR_INPUT
+    stStep : ST_SkillStep;
+END_VAR
+
+VAR
+    ex_s : ST_ExecutionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ex_s := GetExecutionStatus();
+IF (GetState() <> E_ComponentState.READY) OR ex_s.bActive OR (stStep.eKind = E_SkillStepKind.None)
+    OR (stStep.tTimeout <= T#0S) THEN RETURN;
+END_IF
+_candidate2 := stStep;
+_staged     := TRUE;
+StageStep   := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

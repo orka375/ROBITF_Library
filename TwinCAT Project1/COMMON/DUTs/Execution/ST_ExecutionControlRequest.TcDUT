@@ -5,6 +5,8 @@
 STRUCT
     nRequestId : ULINT;
     nCallerId : UDINT;
+    nCallerExecutionId : ULINT;
+    nContextId : ULINT;
     nExecutionId : ULINT;
     eControl : E_ExecutionControl;
 END_STRUCT

@@ -34,6 +34,18 @@
     <Compile Include="Interfaces\Devices\I_GripperCommands.TcIO">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="Interfaces\Devices\I_ReservedCamera.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Interfaces\Devices\I_ReservedGripper.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\Settings\ST_Settings_Executable.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Interfaces\Execution\I_ExecutableV2.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_Device.TcDUT">
       <SubType>Code</SubType>
     </Compile>

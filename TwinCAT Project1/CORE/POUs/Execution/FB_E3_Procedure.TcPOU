@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E3_Procedure" Id="{ef8cb7c4-876c-4529-945a-7af9d17bcc55}" SpecialFunc="None">
+    <Declaration><![CDATA[// Coordinates application workflows. Concrete procedures select and coordinate their children.
+// Execution control and the I_Sequence contract are inherited from FB_E2_Sequence.
+FUNCTION_BLOCK FB_E3_Procedure EXTENDS FB_E2_Sequence
+]]></Declaration>
+    <Implementation><ST><![CDATA[// No additional cyclic logic; use the inherited lifecycle and sequence hooks.
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E2_Procedure" Id="{a80930d2-798c-4d37-8d21-000000000051}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E2_Procedure EXTENDS FB_E1_Executable IMPLEMENTS I_Procedure
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E2_Procedure EXTENDS FB_E1_LegacyExecutable IMPLEMENTS I_Procedure
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Specialization of the same resumable lifecycle. Concrete FB supplies evidence.
 ]]></ST></Implementation>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_ReservedCamera" Id="{dc118b46-bd30-4180-a228-8e1f7933a528}">
+    <Declaration><![CDATA[INTERFACE I_ReservedCamera EXTENDS I_Resource
+]]></Declaration>
+    <Method Name="SubmitReservedCamera" Id="{2e82bd37-6351-41ab-ab3c-7e84a27abd59}">
+      <Declaration><![CDATA[METHOD SubmitReservedCamera : UINT
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    eCommand : E_Commands;
+    stSettings : ST_Command_Settings;
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

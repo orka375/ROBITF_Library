@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Gripper_Robot" Id="{af64b3c9-82d1-4e95-a731-000000000034}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Gripper_Robot EXTENDS FB_D3_Gripper
@@ -77,7 +77,7 @@ IF bBusy AND NOT _issued THEN
         AND NOT bRobotCommandPending AND (nCommandId > nSubmittedCommandId) AND (nMotionToken <> 0) THEN
         IF ROBOT.HasMotionLease(nMotionToken) AND (ROBOT.GetActiveToolId() = _identity.nComponentId) THEN
             _command                   := _emptyCommand;
-            _command.eCommand          := GripCommand();
+            _command.eCommand          := NativeGripCommand();
             _command.stSettings.ID     := nCommandId;
             _command.stSettings.Pin    := ReadOutputPin();
             _command.stSettings.bValue := bGripTarget = GetAppliedGripLevel();
@@ -109,10 +109,10 @@ END_IF
       <Implementation><ST><![CDATA[NativeConfigured := bNativeConfigured AND (ROBOT <> 0) AND (ReadOutputPin() <= 7);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GripCommand" Id="{afbf9130-a858-4e9a-a1d0-000000000005}" FolderPath="03_Actuation\">
-      <Declaration><![CDATA[METHOD PROTECTED GripCommand : E_Commands
+    <Method Name="NativeGripCommand" Id="{afbf9130-a858-4e9a-a1d0-000000000005}" FolderPath="03_Actuation\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeGripCommand : E_Commands
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GripCommand := E_Commands.SetDO;
+      <Implementation><ST><![CDATA[NativeGripCommand := E_Commands.SetDO;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ActuationCompletionConfirmed" Id="{afbf9130-a858-4e9a-a1d0-000000000006}" FolderPath="03_Actuation\">
@@ -171,6 +171,12 @@ SUPER^.BindSettings();
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF SET_GR <> 0 THEN ReadOutputPin := SET_GR^.nOutputPin;
 ELSE ReadOutputPin := nOutputPin; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NativeActuationSettled" Id="{08546262-554e-42c5-ad94-694923200798}" FolderPath="01_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeActuationSettled : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[NativeActuationSettled := NOT bRobotCommandPending;
 ]]></ST></Implementation>
     </Method>
   </POU>

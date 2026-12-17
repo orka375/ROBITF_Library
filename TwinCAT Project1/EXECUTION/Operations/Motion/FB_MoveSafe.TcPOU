@@ -1,0 +1,20 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_MoveSafe" Id="{294c7582-d77e-4bd7-87ee-dad4173eade4}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_MoveSafe EXTENDS FB_GoTo
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Named BRF target; not a native homing action or a safety function.
+]]></ST>
+    </Implementation>
+    <Folder Name="07_Diagnostics" Id="{cfc022d6-dcd9-5e7e-9243-9a145b130536}" />
+    <Method Name="DefaultPointName" Id="{54a308ec-9dd0-474f-84bc-5bde222de80d}" FolderPath="07_Diagnostics\">
+      <Declaration><![CDATA[METHOD PROTECTED DefaultPointName : STRING(80)
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[DefaultPointName := 'SAFE';
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

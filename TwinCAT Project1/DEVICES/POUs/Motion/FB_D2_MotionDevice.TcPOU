@@ -1,7 +1,7 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_D2_MotionDevice" Id="{f39b82d1-70a4-4a9e-8d63-000000000005}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion, I_MotionCommands
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion, I_MotionCommands, I_Resource, I_IOCommands
 VAR_INPUT
     SET_MD : POINTER TO ST_Settings_MotionDevice;
 END_VAR
@@ -50,6 +50,16 @@ VAR
 END_VAR
 
 VAR
+    _resource : FB_U_Resource;
+    _resourceBridge : BOOL;
+    _resourceNativeToken : UDINT;
+    _execManagedGrant : ST_ResourceRequest;
+    _execOwnsResource : BOOL;
+    _execCallerExecutionId, _execCallerContextId : ULINT;
+    _rollbackPending : BOOL;
+    _rollbackGrant : ST_ResourceRequest;
+    _execTerminalPending : E_ExecutionState;
+    _execRelease : BOOL;
     _exec : ST_ExecutionControlStatus;
     _execCounter : ULINT;
     _execNative : UINT;
@@ -57,6 +67,8 @@ VAR
     _execSnapshot : ST_CommandRequest;
     _lastResolved : ST_CommandRequest;
     _execAbsolute : BOOL;
+    _execIsIO : BOOL;
+    _execIOResults : ARRAY[1..16] OF ST_CommandResult;
     _execDispatch : BOOL;
     _execApproval : UINT;
     _execSettings : ST_Settings_Execution;
@@ -69,6 +81,7 @@ VAR
     _receiptOwners : ARRAY[1..64] OF UDINT;
     _receiptKinds : ARRAY[1..64] OF USINT;
     _receiptTargets : ARRAY[1..64] OF ULINT;
+    _receiptCallerExecutions, _receiptContexts : ARRAY[1..64] OF ULINT;
     _receiptCursor : UINT;
 END_VAR
 VAR_OUTPUT
@@ -102,7 +115,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested
+        <ST><![CDATA[IF (ManagedResourceActive()) AND NOT _resourceBridge THEN RETURN; END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested
     OR NOT stMotionStatus.bMotionStopped THEN RETURN;
 END_IF
 AcquireMotion := MOTION.AcquireMotion(eOwnerType, nOwnerId);
@@ -393,10 +407,11 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ReleaseMotion := E_Result.FAILURE;
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN ReleaseMotion := E_Result.NONE; RETURN; END_IF
+ReleaseMotion := E_Result.FAILURE;
 IF NOT MOTION.HasMotionLease(nToken) THEN RETURN;
 END_IF
-IF CommandExecutionActive() AND (_execToken = nToken) THEN
+IF CommandExecutionActive() AND (_execToken = nToken) AND NOT _execRelease THEN
     ReleaseMotion := E_Result.NONE;
     RETURN;
 END_IF
@@ -443,7 +458,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (nToken = 0) OR NOT CheckSkillContinuation(nToken) THEN RETURN;
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+IF (nToken = 0) OR NOT CheckSkillContinuation(nToken) THEN RETURN;
 END_IF
 IF _stopRequested THEN
     IF NOT MOTION.ClearSkillInhibit(nToken) THEN RETURN;
@@ -852,25 +868,19 @@ END_VAR
 
 VAR
     resolved : ST_CommandRequest;
-    limits : ST_Settings_MotionLimits;
-    dynamics : ST_Settings_Motion;
+    validation : ST_ExecutionError;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF CommandExecutionActive() AND NOT _execDispatch THEN RETURN; END_IF
+        <ST><![CDATA[IF ManagedResourceActive() AND NOT _execDispatch THEN RETURN; END_IF
+IF CommandExecutionActive() AND NOT _execDispatch THEN RETURN; END_IF
 IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() THEN RETURN; END_IF
 IF (SET_MD <> 0) AND (MOTION.SET = 0) THEN RETURN; END_IF
 IF NOT HasMotionLease(stCommand.nMotionToken) OR NOT stMotionStatus.bMotionStopped OR _commandPending
     OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID <= _lastCommandId) THEN RETURN;
 END_IF
-IF NOT ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
-END_IF
-IF NOT ValidateCommand(resolved) THEN RETURN;
-END_IF
-limits := MotionLimits;
-IF MOTION.SET <> 0 THEN dynamics := MOTION.GetMotionSettings(); limits := dynamics.Limits; END_IF
-IF NOT F_CheckMotionLimits(limits, resolved, stMotionStatus) THEN RETURN;
-END_IF
+validation := CheckMotionParameters(stCommand, resolved => resolved);
+IF validation.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
 IF NOT _boundComm.CanAcceptCommand(resolved) THEN RETURN;
 END_IF
 SubmitCommand                        := _boundComm.SubmitCommand(resolved);
@@ -1292,6 +1302,8 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF _exec.eState <> eState THEN
     _exec.eState := eState;
+    MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+        sMessage := CONCAT('Execution state: ', TO_STRING(eState)));
     _exec.tState := T#0S;
 END_IF
 ]]></ST></Implementation>
@@ -1300,6 +1312,8 @@ END_IF
       <Declaration><![CDATA[METHOD PRIVATE BeginCommandRequest : BOOL
 VAR_INPUT
     nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nContext : ULINT;
     nRequest : ULINT;
     nKind : USINT;
     nTarget : ULINT;
@@ -1319,7 +1333,8 @@ receipt.stError.sMessage := 'Invalid, reused or expired request ID';
 IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
 FOR i := 1 TO 64 DO
     IF (_receiptOwners[i] = nCaller) AND (_receiptHistory[i].nRequestId = nRequest) THEN
-        IF (_receiptKinds[i] = nKind) AND (_receiptTargets[i] = nTarget) THEN receipt := _receiptHistory[i]; END_IF
+        IF (_receiptKinds[i] = nKind) AND (_receiptTargets[i] = nTarget)
+            AND (_receiptCallerExecutions[i] = nCallerExecution) AND (_receiptContexts[i] = nContext) THEN receipt := _receiptHistory[i]; END_IF
         RETURN;
     END_IF
 END_FOR
@@ -1344,6 +1359,8 @@ BeginCommandRequest := TRUE;
       <Declaration><![CDATA[METHOD PRIVATE RetainCommandReceipt
 VAR_INPUT
     nCaller : UDINT;
+    nCallerExecution : ULINT;
+    nContext : ULINT;
     nKind : USINT;
     nTarget : ULINT;
     receipt : ST_ExecutionReceipt;
@@ -1354,6 +1371,8 @@ _receiptHistory[_receiptCursor] := receipt;
 _receiptOwners[_receiptCursor] := nCaller;
 _receiptKinds[_receiptCursor] := nKind;
 _receiptTargets[_receiptCursor] := nTarget;
+_receiptCallerExecutions[_receiptCursor] := nCallerExecution;
+_receiptContexts[_receiptCursor] := nContext;
 ]]></ST></Implementation>
     </Method>
     <Method Name="SubmitExecutionCommand" Id="{6bd793d5-9208-4f8b-8a43-000000000005}" FolderPath="09_CommandExecution\">
@@ -1366,67 +1385,59 @@ VAR_INPUT
 END_VAR
 VAR
     receipt : ST_ExecutionReceipt;
-    lease : ST_MotionLease;
+    resolved : ST_CommandRequest;
     cmd : ST_CommandRequest;
     blank : ST_ExecutionControlStatus;
     defaultConfig : ST_Settings_Execution;
     bAccepted : BOOL;
     nativeId : UINT;
+    grant : ST_ResourceRequest;
+    reservation : ST_ResourceReservation;
+    effectiveToken : UDINT;
+    bImplicit : BOOL;
+    bReserved : BOOL;
+    releaseResult : E_Result;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT BeginCommandRequest(stRequest.nCallerId, stRequest.nRequestId, 0, TO_ULINT(eCommand), receipt => receipt) THEN
+      <Implementation><ST><![CDATA[IF NOT BeginCommandRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, stRequest.nRequestId, 0, TO_ULINT(eCommand), receipt => receipt) THEN
     SubmitExecutionCommand := receipt;
     RETURN;
 END_IF
-lease := GetMotionLease();
-IF CommandExecutionActive() OR _commandPending THEN
-    receipt.stError.eCode := E_ExecutionError.BUSY;
-    receipt.stError.sMessage := 'Motion command already active';
-ELSIF NOT lease.bLocked OR (lease.nToken <> nMotionToken) OR (nMotionToken = 0)
-    OR (lease.nOwnerId <> stRequest.nCallerId) OR (lease.eOwnerType <> E_MotionOwnerType.Skill)
-    OR lease.bReleasePending OR lease.bInhibited THEN
-    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
-    receipt.stError.sMessage := 'Existing matching skill motion lease required';
-ELSIF NOT Operational() OR (GetState() <> E_ComponentState.EXECUTING) OR _stopRequested THEN
-    receipt.stError.eCode := E_ExecutionError.NOT_READY;
-    receipt.stError.sMessage := 'Motion device not ready';
-ELSIF _execCounter = 16#FFFFFFFFFFFFFFFF THEN
-    receipt.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
-    receipt.stError.sMessage := 'Execution IDs exhausted';
-ELSIF Param.bUseJoints THEN
-    receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
-    receipt.stError.sMessage := 'Joint reference hint not supported by legacy adapter contract';
-ELSE
-    CASE eCommand OF
-        E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ,
-        E_Commands.MoveJRelativ, E_Commands.MoveJJoints, E_Commands.Homing,
-        E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition:
-            nativeId := NextDeviceCommandId();
-            IF nativeId <> 0 THEN
-                cmd.eCommand := eCommand;
-                cmd.nMotionToken := nMotionToken;
-                cmd.stSettings.ID := nativeId;
-                cmd.stSettings.Name := Param.sName;
-                cmd.stSettings.Velocity := Param.fVelocity;
-                cmd.stSettings.Acceleration := Param.fAcceleration;
-                cmd.stSettings.Deceleration := Param.fDeceleration;
-                cmd.stSettings.Jerk := Param.fJerk;
-                cmd.stSettings.Target := Param.stTarget;
-                cmd.stSettings.Joints := Param.stJoints;
-                cmd.stSettings.Pose := Param.stPose;
-                cmd.stSettings.bValue := Param.bValue;
-                _execDispatch := TRUE;
-                bAccepted := SubmitCommand(cmd);
-                _execDispatch := FALSE;
-            END_IF
-            IF NOT bAccepted THEN
-                receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
-                receipt.stError.sMessage := 'Native validation, availability or dispatch rejected';
-            END_IF
-        ELSE
-            receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
-            receipt.stError.sMessage := 'Only motion family migrated';
-    END_CASE
+receipt.stError := CheckExecutionAdmission(stRequest, nMotionToken, grant => grant,
+    effectiveToken => effectiveToken, bImplicit => bImplicit);
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    receipt.stError := BuildExecutionCommand(eCommand, Param, effectiveToken, cmd => cmd);
+END_IF
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    receipt.stError := CheckMotionParameters(cmd, resolved => resolved);
+END_IF
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    IF NOT _boundComm.SupportsCommand(resolved.eCommand) THEN
+        receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+        receipt.stError.sMessage := 'Adapter does not support resolved command';
+    END_IF
+END_IF
+IF (receipt.stError.eCode = E_ExecutionError.NONE) AND bImplicit THEN
+    reservation := ReserveResource(grant);
+    grant.nReservationId := reservation.nReservationId;
+    bReserved := grant.nReservationId <> 0;
+    IF bReserved THEN
+        effectiveToken := _resourceNativeToken;
+        cmd.nMotionToken := effectiveToken;
+    ELSE
+        receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+        receipt.stError.sMessage := 'Temporary resource reservation rejected';
+    END_IF
+END_IF
+IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+    nativeId := cmd.stSettings.ID;
+    _execDispatch := TRUE;
+    bAccepted := SubmitCommand(cmd);
+    _execDispatch := FALSE;
+    IF NOT bAccepted THEN
+        receipt.stError.eCode := E_ExecutionError.NOT_READY;
+        receipt.stError.sMessage := 'Motion dispatch rejected after validation';
+    END_IF
 END_IF
 IF bAccepted THEN
     _execCounter := _execCounter + 1;
@@ -1436,10 +1447,17 @@ IF bAccepted THEN
     _exec.nCallerId := stRequest.nCallerId;
     _exec.nContextId := stRequest.nContextId;
     _exec.nNativeCommandId := nativeId;
-    _exec.eState := E_ExecutionState.ACCEPTED;
+    SetCommandExecutionState(E_ExecutionState.ACCEPTED);
     _execNative := nativeId;
-    _execToken := nMotionToken;
+    _execToken := effectiveToken;
+    _execManagedGrant := grant;
+    _execOwnsResource := bReserved;
+    _execCallerExecutionId := stRequest.nCallerExecutionId;
+    _execCallerContextId := stRequest.nContextId;
+    _execTerminalPending := E_ExecutionState.IDLE;
+    IF bReserved THEN _exec.nContextId := grant.nContextId; END_IF
     _execSnapshot := _lastResolved;
+    _execIsIO := (eCommand = E_Commands.SetDO) OR (eCommand = E_Commands.ReadDI);
     _execAbsolute := ((eCommand = E_Commands.MoveL) OR (eCommand = E_Commands.MoveJ))
         AND (_execSnapshot.stSettings.Target.ref_frame = E_RefFrame.BRF);
     _execApproval := 0;
@@ -1447,8 +1465,17 @@ IF bAccepted THEN
     IF SET_MD <> 0 THEN _execSettings := SET_MD^.COMMAND; END_IF
     receipt.nExecutionId := _execCounter;
     receipt.bAccepted := TRUE;
+ELSIF bReserved THEN
+    releaseResult := ReleaseResource(grant);
+    IF releaseResult <> E_Result.SUCCESS THEN
+        // Retry rollback cyclically; block new commands until release is confirmed.
+        _rollbackPending := TRUE;
+        _rollbackGrant := grant;
+        receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+        receipt.stError.sMessage := 'Rejected submission; temporary resource release unresolved';
+    END_IF
 END_IF
-RetainCommandReceipt(stRequest.nCallerId, 0, TO_ULINT(eCommand), receipt);
+RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, 0, TO_ULINT(eCommand), receipt);
 SubmitExecutionCommand := receipt;
 ]]></ST></Implementation>
     </Method>
@@ -1486,6 +1513,7 @@ END_VAR
 IF NOT CommandExecutionActive() OR (_exec.eState <> E_ExecutionState.PAUSED)
     OR (_exec.nExecutionId <> nExecutionId) OR (_exec.nCallerId <> nCallerId)
     OR (_execNative <> nNativeCommandId) OR NOT _execAbsolute THEN RETURN; END_IF
+IF (_execManagedGrant.nReservationId <> 0) AND NOT CanUseResource(_execManagedGrant) THEN RETURN; END_IF
 IF NOT CheckSkillReplan(_execToken, _execNative) THEN RETURN; END_IF
 _execApproval := _execNative;
 AuthorizeCommandResume := TRUE;
@@ -1499,6 +1527,7 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT CommandExecutionActive() OR (_exec.eState <> E_ExecutionState.PAUSED)
     OR NOT _execAbsolute OR NOT CheckSkillContinuation(_execToken) THEN RETURN; END_IF
+IF (_execManagedGrant.nReservationId <> 0) AND NOT CanUseResource(_execManagedGrant) THEN RETURN; END_IF
 cr := GetCommandResult(_execNative);
 IF NOT cr.bValid OR (cr.nCommandId <> _execNative) THEN RETURN; END_IF
 IF (cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult = E_Result.SUCCESS) THEN
@@ -1521,20 +1550,35 @@ VAR
     cr : ST_CommandResult;
     nativeId : UINT;
     accepted : BOOL;
+    bAuthorized : BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[kind := TO_USINT(stRequest.eControl) + 1;
-IF NOT BeginCommandRequest(stRequest.nCallerId, stRequest.nRequestId, kind, stRequest.nExecutionId, receipt => receipt) THEN
+IF NOT BeginCommandRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, stRequest.nRequestId, kind, stRequest.nExecutionId, receipt => receipt) THEN
     Control := receipt;
     RETURN;
 END_IF
 receipt.nExecutionId := stRequest.nExecutionId;
 lease := GetMotionLease();
-IF NOT CommandExecutionActive() OR (_exec.nExecutionId <> stRequest.nExecutionId) THEN
+IF _execManagedGrant.nReservationId <> 0 THEN
+    IF _execOwnsResource THEN
+        bAuthorized := (stRequest.nCallerExecutionId = _execCallerExecutionId) AND
+            ((stRequest.nContextId = _execCallerContextId) OR (stRequest.nContextId = _execManagedGrant.nContextId))
+            AND CanUseResource(_execManagedGrant);
+    ELSE
+        bAuthorized := (_execManagedGrant.nContextId = stRequest.nContextId)
+            AND (_execManagedGrant.nExecutionId = stRequest.nCallerExecutionId)
+            AND CanUseResource(_execManagedGrant);
+    END_IF
+ELSE
+    bAuthorized := (lease.nOwnerId = stRequest.nCallerId) AND
+        (stRequest.nCallerExecutionId = _execCallerExecutionId) AND (stRequest.nContextId = _execCallerContextId);
+END_IF
+IF NOT CommandExecutionActive() OR (_execTerminalPending <> E_ExecutionState.IDLE) OR (_exec.nExecutionId <> stRequest.nExecutionId) THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
     receipt.stError.sMessage := 'Execution is not active';
 ELSIF (_exec.nCallerId <> stRequest.nCallerId) OR NOT lease.bLocked
-    OR (lease.nToken <> _execToken) OR (lease.nOwnerId <> stRequest.nCallerId) THEN
+    OR (lease.nToken <> _execToken) OR NOT bAuthorized THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
     receipt.stError.sMessage := 'Execution owner or lease mismatch';
 ELSE
@@ -1543,19 +1587,21 @@ ELSE
             IF ((_exec.eState = E_ExecutionState.ACCEPTED) OR (_exec.eState = E_ExecutionState.EXECUTING))
                 AND _execAbsolute THEN
                 _execApproval := 0;
+                // Control accepted; native interruption failure is reported asynchronously.
+                receipt.bAccepted := TRUE;
                 IF RequestSkillHold(_execToken) THEN
                     SetCommandExecutionState(E_ExecutionState.PAUSING);
-                    receipt.bAccepted := TRUE;
                 ELSE
                     CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, 0, 'Pause stop rejected');
                 END_IF
             END_IF
         E_ExecutionControl.ABORT:
-            IF (_exec.eState <> E_ExecutionState.FAILING) AND (_exec.eState <> E_ExecutionState.ABORTING) THEN
+            IF NOT _execIsIO AND (_exec.eState <> E_ExecutionState.FAILING) AND (_exec.eState <> E_ExecutionState.ABORTING) THEN
                 _execApproval := 0;
+                // Control accepted; native interruption failure is reported asynchronously.
+                receipt.bAccepted := TRUE;
                 IF RequestSkillHold(_execToken) THEN
                     SetCommandExecutionState(E_ExecutionState.ABORTING);
-                    receipt.bAccepted := TRUE;
                 ELSE
                     CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, 0, 'Abort stop rejected');
                 END_IF
@@ -1563,13 +1609,17 @@ ELSE
         E_ExecutionControl.RESUME:
             IF CommandCanResume() THEN
                 cr := GetCommandResult(_execNative);
-                IF ResumeSkillMotion(_execToken) THEN
+                _resourceBridge := TRUE;
+                accepted := ResumeSkillMotion(_execToken);
+                _resourceBridge := FALSE;
+                IF accepted THEN
                     receipt.bAccepted := TRUE;
                     _execApproval := 0;
                     IF (cr.eProgress = E_Progress.FINALIZED) AND (cr.eResult = E_Result.SUCCESS) THEN
                         FinishCommandExecution(E_ExecutionState.COMPLETED);
                     ELSE
                         // Same public execution ID; adapter receives a new correlated native ID.
+                        accepted := FALSE;
                         nativeId := NextDeviceCommandId();
                         IF nativeId <> 0 THEN
                             cmd := _execSnapshot;
@@ -1596,7 +1646,7 @@ ELSE
         receipt.stError.sMessage := 'Control unavailable or explicit replan approval required';
     END_IF
 END_IF
-RetainCommandReceipt(stRequest.nCallerId, kind, stRequest.nExecutionId, receipt);
+RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, kind, stRequest.nExecutionId, receipt);
 Control := receipt;
 ]]></ST></Implementation>
     </Method>
@@ -1629,9 +1679,20 @@ VAR_INPUT
 END_VAR
 VAR
     result : ST_ExecutionResult;
+    releaseResult : E_Result;
+    native, emptyNative : ST_CommandResult;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT CommandExecutionActive() THEN RETURN; END_IF
+IF _execOwnsResource THEN
+    _execTerminalPending := eState;
+    _execRelease := TRUE;
+    releaseResult := ReleaseResource(_execManagedGrant);
+    _execRelease := FALSE;
+    IF releaseResult <> E_Result.SUCCESS THEN RETURN; END_IF
+    _execOwnsResource := FALSE;
+    _execTerminalPending := E_ExecutionState.IDLE;
+END_IF
 SetCommandExecutionState(eState);
 _exec.bCanPause := FALSE;
 _exec.bCanResume := FALSE;
@@ -1639,6 +1700,12 @@ _exec.bCanAbort := FALSE;
 _execApproval := 0;
 _execCursor := (_execCursor MOD 16) + 1;
 _execHistory[_execCursor] := _exec;
+_execIOResults[_execCursor] := emptyNative;
+IF _execIsIO AND (eState = E_ExecutionState.COMPLETED) THEN
+    native := GetCommandResult(_execNative);
+    IF native.bValid AND (native.nCommandId = _execNative) AND (native.eProgress = E_Progress.FINALIZED)
+        AND (native.eResult = E_Result.SUCCESS) THEN _execIOResults[_execCursor] := native; END_IF
+END_IF
 result.bValid := TRUE;
 result.nExecutionId := _exec.nExecutionId;
 result.eFinalState := eState;
@@ -1662,9 +1729,16 @@ VAR
     success : BOOL;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CommandExecutionActive() THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[IF _rollbackPending THEN
+    IF ReleaseResource(_rollbackGrant) = E_Result.SUCCESS THEN _rollbackPending := FALSE; END_IF
+END_IF
+IF NOT CommandExecutionActive() THEN RETURN; END_IF
 IF _exec.tElapsed < T#24D THEN _exec.tElapsed := _exec.tElapsed + tCycle; END_IF
 IF _exec.tState < T#24D THEN _exec.tState := _exec.tState + tCycle; END_IF
+IF _execTerminalPending <> E_ExecutionState.IDLE THEN
+    FinishCommandExecution(_execTerminalPending);
+    RETURN;
+END_IF
 IF (_exec.eState = E_ExecutionState.EXECUTING) OR (_exec.eState = E_ExecutionState.RESUMING) THEN
     IF _exec.tExecuting < T#24D THEN _exec.tExecuting := _exec.tExecuting + tCycle; END_IF
 ELSIF _exec.eState = E_ExecutionState.PAUSED THEN
@@ -1746,11 +1820,11 @@ END_VAR
       <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
 IF _exec.bValid AND (_exec.nExecutionId = nExecutionId) THEN
     GetExecutionControlStatus := _exec;
-    IF CommandExecutionActive() THEN
+    IF CommandExecutionActive() AND (_execTerminalPending = E_ExecutionState.IDLE) THEN
         GetExecutionControlStatus.bCanPause := _execAbsolute AND
             ((_exec.eState = E_ExecutionState.ACCEPTED) OR (_exec.eState = E_ExecutionState.EXECUTING));
         GetExecutionControlStatus.bCanResume := CommandCanResume();
-        GetExecutionControlStatus.bCanAbort := (_exec.eState <> E_ExecutionState.ABORTING)
+        GetExecutionControlStatus.bCanAbort := NOT _execIsIO AND (_exec.eState <> E_ExecutionState.ABORTING)
             AND (_exec.eState <> E_ExecutionState.FAILING);
     END_IF
     RETURN;
@@ -1777,6 +1851,365 @@ FOR i := 1 TO 16 DO
     IF _execResults[i].bValid AND (_execResults[i].nExecutionId = nExecutionId) THEN
         GetExecutionResultById := _execResults[i];
         RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="10_Resources" Id="{6ccf813f-e7a0-4088-9ada-7be1cbf404c5}" />
+    <Method Name="GetReservation" Id="{37822fab-3e33-45ce-b329-ef46e81a9705}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC GetReservation : ST_ResourceReservation
+VAR
+    id : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+IF GetReservation.nResourceId = 0 THEN
+    id := GetIdentity();
+    GetReservation.nResourceId := id.nComponentId;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanUseResource" Id="{21b79b63-c43c-4848-a6de-915761603491}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC CanUseResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (MOTION.HasMotionLease(_resourceNativeToken));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReserveResource" Id="{1cab5406-2063-4410-b51d-5e957b155115}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReserveResource : ST_ResourceReservation
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    id : ST_ComponentIdentity;
+    current, candidate : ST_ResourceReservation;
+    rollback : ST_ResourceRequest;
+    ok : BOOL;
+    lease : ST_MotionLease;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[id := GetIdentity();
+IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
+current := _resource.GetReservation();
+IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
+IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
+lease := GetMotionLease();
+IF lease.bLocked THEN RETURN; END_IF
+candidate := _resource.ReserveResource(stRequest);
+IF candidate.nReservationId = 0 THEN RETURN; END_IF
+_resourceBridge := TRUE;
+_resourceNativeToken := AcquireMotion(E_MotionOwnerType.Skill, stRequest.nCallerId);
+ok := _resourceNativeToken <> 0;
+_resourceBridge := FALSE;
+IF ok THEN
+    ReserveResource := candidate;
+ELSE
+    // Native acquisition was not granted; no actuation was submitted.
+    rollback := stRequest;
+    rollback.nReservationId := candidate.nReservationId;
+    _resource.ReleaseResource(rollback);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseResource" Id="{55beeb62-3592-44c2-a8ea-ec01105b764a}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseResource : E_Result
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    nativeResult : E_Result;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReleaseResource := E_Result.FAILURE;
+IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+IF NOT ((NOT CommandExecutionActive() OR _execRelease) AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+IF NOT _resource.IsRootGrant() THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+    RETURN;
+END_IF
+_resource.MarkReleasing(stRequest);
+_resourceBridge := TRUE;
+nativeResult := ReleaseMotion(_resourceNativeToken);
+IF nativeResult = E_Result.SUCCESS THEN _resourceNativeToken := 0; END_IF
+_resourceBridge := FALSE;
+IF nativeResult = E_Result.SUCCESS THEN
+    ReleaseResource := _resource.ReleaseResource(stRequest);
+ELSE
+    // Keep grant and resource unavailable until native release is confirmed.
+    ReleaseResource := E_Result.NONE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateResource" Id="{64832279-9765-4038-b435-b09fb2e72bc7}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC DelegateResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RevokeResource" Id="{142d52b9-d780-416c-9f12-f63b4f324fbc}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PUBLIC RevokeResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ManagedResourceActive" Id="{4b4b3c4e-0107-472d-bbe7-b74935826696}" FolderPath="10_Resources\">
+      <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
+VAR
+    r : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[r := _resource.GetReservation();
+ManagedResourceActive := r.nReservationId <> 0;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CheckMotionParameters" Id="{48d69774-bb1e-4126-9ea3-5460ac0ee28f}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PRIVATE CheckMotionParameters : ST_ExecutionError
+VAR_INPUT
+    cmd : ST_CommandRequest;
+END_VAR
+    noError : ST_ExecutionError;
+VAR_OUTPUT
+    resolved : ST_CommandRequest;
+END_VAR
+VAR
+    limits : ST_Settings_MotionLimits;
+    dynamics : ST_Settings_Motion;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CheckMotionParameters := noError;
+IF NOT ResolveCommand(cmd, resolved => resolved) THEN
+    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    CheckMotionParameters.sMessage := 'Target or coordinate frame could not be resolved'; RETURN;
+END_IF
+IF NOT ValidateCommand(resolved) THEN
+    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    CheckMotionParameters.sMessage := 'Motion parameters or command type invalid for device'; RETURN;
+END_IF
+limits := MotionLimits;
+IF MOTION.SET <> 0 THEN dynamics := MOTION.GetMotionSettings(); limits := dynamics.Limits; END_IF
+IF NOT F_CheckMotionLimits(limits, resolved, stMotionStatus) THEN
+    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    CheckMotionParameters.sMessage := 'Motion limits check failed'; RETURN;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BuildExecutionCommand" Id="{7cc8e22a-94a7-4769-b7f3-0604f0622d4a}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PRIVATE BuildExecutionCommand : ST_ExecutionError
+VAR_INPUT
+    eCommand : E_Commands;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+    noError : ST_ExecutionError;
+VAR_OUTPUT
+    cmd : ST_CommandRequest;
+END_VAR
+VAR
+    empty : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[BuildExecutionCommand := noError;
+cmd := empty;
+cmd.eCommand := eCommand;
+cmd.nMotionToken := nMotionToken;
+cmd.stSettings.ID := NextDeviceCommandId();
+IF cmd.stSettings.ID = 0 THEN
+    BuildExecutionCommand.eCode := E_ExecutionError.NOT_READY;
+    BuildExecutionCommand.sMessage := 'Native command ID unavailable'; RETURN;
+END_IF
+cmd.stSettings.Name := Param.sName;
+CASE eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ:
+        IF Param.bUseJoints THEN
+            BuildExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+            BuildExecutionCommand.sMessage := 'Joint reference hint not supported by adapter contract'; RETURN;
+        END_IF
+        cmd.stSettings.Target := Param.stTarget;
+    E_Commands.MoveLRelativ, E_Commands.MoveJRelativ:
+        cmd.stSettings.Target.ref_frame := Param.stTarget.ref_frame;
+        cmd.stSettings.Pose := Param.stPose;
+    E_Commands.MoveJJoints:
+        cmd.stSettings.Joints := Param.stJoints;
+        cmd.stSettings.bValue := Param.bValue;
+    E_Commands.SetDO:
+        cmd.stSettings.Pin := Param.nPin;
+        cmd.stSettings.bValue := Param.bValue;
+    E_Commands.ReadDI:
+        cmd.stSettings.Pin := Param.nPin;
+    E_Commands.Homing, E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition:
+        // Device supplies the configured homing or named target.
+        cmd.stSettings.Target.ref_frame := E_RefFrame.BRF;
+    ELSE
+        BuildExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+        BuildExecutionCommand.sMessage := 'Command is not in the motion/IO family'; RETURN;
+END_CASE
+cmd.stSettings.Velocity := Param.fVelocity;
+cmd.stSettings.Acceleration := Param.fAcceleration;
+cmd.stSettings.Deceleration := Param.fDeceleration;
+cmd.stSettings.Jerk := Param.fJerk;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CheckExecutionAdmission" Id="{1de961a3-8ce2-4864-b8ff-d8dcc988f729}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PRIVATE CheckExecutionAdmission : ST_ExecutionError
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    nMotionToken : UDINT;
+END_VAR
+    noError : ST_ExecutionError;
+VAR_OUTPUT
+    grant : ST_ResourceRequest;
+    effectiveToken : UDINT;
+    bImplicit : BOOL;
+END_VAR
+VAR
+    empty : ST_ResourceRequest;
+    lease : ST_MotionLease;
+    reservation : ST_ResourceReservation;
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CheckExecutionAdmission := noError;
+grant := empty;
+effectiveToken := nMotionToken;
+bImplicit := FALSE;
+IF (stRequest.nCallerId = 0) OR (stRequest.nRequestId = 0)
+    OR ((stRequest.nCallerExecutionId = 0) <> (stRequest.nContextId = 0)) THEN
+    CheckExecutionAdmission.eCode := E_ExecutionError.INVALID_REQUEST;
+    CheckExecutionAdmission.sMessage := 'Invalid request identity or parent context'; RETURN;
+END_IF
+IF CommandExecutionActive() OR _commandPending OR _rollbackPending THEN
+    CheckExecutionAdmission.eCode := E_ExecutionError.BUSY;
+    CheckExecutionAdmission.sMessage := 'Motion command or resource cleanup active'; RETURN;
+END_IF
+IF NOT Operational() OR (GetState() <> E_ComponentState.EXECUTING) OR _stopRequested
+    OR NOT stMotionStatus.bMotionStopped OR NOT _evidence.bFeedbackValid THEN
+    CheckExecutionAdmission.eCode := E_ExecutionError.NOT_READY;
+    CheckExecutionAdmission.sMessage := 'Motion device not ready or standstill not confirmed'; RETURN;
+END_IF
+IF _execCounter = 16#FFFFFFFFFFFFFFFF THEN
+    CheckExecutionAdmission.eCode := E_ExecutionError.EXECUTION_ERROR;
+    CheckExecutionAdmission.sMessage := 'Execution ID space exhausted'; RETURN;
+END_IF
+lease := GetMotionLease();
+reservation := _resource.GetReservation();
+IF ManagedResourceActive() THEN
+    grant.nResourceId := reservation.nResourceId;
+    grant.nReservationId := reservation.nReservationId;
+    grant.nCallerId := stRequest.nCallerId;
+    grant.nExecutionId := stRequest.nCallerExecutionId;
+    grant.nContextId := stRequest.nContextId;
+    effectiveToken := _resourceNativeToken;
+    IF CanUseResource(grant) AND ((nMotionToken = 0) OR (nMotionToken = effectiveToken))
+        AND lease.bLocked AND (lease.nToken = effectiveToken)
+        AND (lease.eOwnerType = E_MotionOwnerType.Skill) AND NOT lease.bReleasePending AND NOT lease.bInhibited THEN RETURN; END_IF
+ELSIF lease.bLocked THEN
+    // Legacy explicit lease is usable only by the matching caller.
+    IF (nMotionToken <> 0) AND (lease.nToken = nMotionToken) AND (lease.nOwnerId = stRequest.nCallerId)
+        AND (lease.eOwnerType = E_MotionOwnerType.Skill) AND NOT lease.bReleasePending AND NOT lease.bInhibited THEN RETURN; END_IF
+ELSIF (nMotionToken = 0) AND NOT lease.bInhibited THEN
+    // Free resource: one-command reservation, with inherited context for a nested caller.
+    identity := GetIdentity();
+    grant.nResourceId := identity.nComponentId;
+    grant.nCallerId := stRequest.nCallerId;
+    IF stRequest.nCallerExecutionId <> 0 THEN
+        grant.nExecutionId := stRequest.nCallerExecutionId;
+        grant.nContextId := stRequest.nContextId;
+    ELSIF _execCounter < 16#FFFFFFFF THEN
+        grant.nExecutionId := _execCounter + 1;
+        grant.nContextId := UDINT_TO_ULINT(identity.nComponentId) * ULINT#4294967296 + grant.nExecutionId;
+    END_IF
+    IF (grant.nResourceId <> 0) AND (grant.nExecutionId <> 0) AND (grant.nContextId <> 0) THEN bImplicit := TRUE; RETURN; END_IF
+END_IF
+CheckExecutionAdmission.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+CheckExecutionAdmission.sMessage := 'Resource already owned, inhibited or matching grant unavailable';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ValidateExecutionCommand" Id="{2ddedf3d-20c3-4c0b-a7d0-b7b8f8b79fc5}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC ValidateExecutionCommand : ST_ExecutionError
+VAR_INPUT
+    eCommand : E_Commands;
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT := 0;
+END_VAR
+VAR
+    grant : ST_ResourceRequest;
+    token : UDINT;
+    implicitGrant : BOOL;
+    cmd, resolved : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Read-only preflight; no request ID is consumed, no resource reserved and no action dispatched.
+ValidateExecutionCommand := CheckExecutionAdmission(stRequest, nMotionToken, grant => grant,
+    effectiveToken => token, bImplicit => implicitGrant);
+IF ValidateExecutionCommand.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
+ValidateExecutionCommand := BuildExecutionCommand(eCommand, Param, token, cmd => cmd);
+IF ValidateExecutionCommand.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
+ValidateExecutionCommand := CheckMotionParameters(cmd, resolved => resolved);
+IF ValidateExecutionCommand.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
+IF NOT _boundComm.SupportsCommand(resolved.eCommand) THEN
+    ValidateExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+    ValidateExecutionCommand.sMessage := 'Adapter does not support resolved command'; RETURN;
+END_IF
+// Full adapter authorization depends on the actual token; no token is acquired in preflight.
+IF NOT implicitGrant AND NOT _boundComm.CanAcceptCommand(resolved) THEN
+    ValidateExecutionCommand.eCode := E_ExecutionError.NOT_READY;
+    ValidateExecutionCommand.sMessage := 'Adapter cannot currently accept command';
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetDOCommand" Id="{98290218-7cc1-48ab-b4b1-3406fd9c3152}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC SetDOCommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SetDOCommand := SubmitExecutionCommand(E_Commands.SetDO, stRequest, Param, nMotionToken);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReadDICommand" Id="{c468e2ea-9547-4d9c-8b1e-aa1dae98cd69}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC ReadDICommand : ST_ExecutionReceipt
+VAR_INPUT
+    stRequest : ST_ExecutionRequest;
+    Param : ST_CommandParam;
+    nMotionToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReadDICommand := SubmitExecutionCommand(E_Commands.ReadDI, stRequest, Param, nMotionToken);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetIOExecutionResult" Id="{14f403f4-f20b-4bda-a3b2-90c871b98ea9}" FolderPath="09_CommandExecution\">
+      <Declaration><![CDATA[METHOD PUBLIC GetIOExecutionResult : ST_CommandResult
+VAR_INPUT
+    nExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _execHistory[i].bValid AND (_execHistory[i].nExecutionId = nExecutionId)
+        AND (_execHistory[i].eState = E_ExecutionState.COMPLETED) THEN
+        GetIOExecutionResult := _execIOResults[i]; RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>

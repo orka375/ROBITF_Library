@@ -1,0 +1,173 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_U_Resource" Id="{de107670-2459-4e36-8b13-7af26d1d2fbd}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_Resource IMPLEMENTS I_Resource
+VAR
+    _reservation : ST_ResourceReservation;
+    _next : ULINT;
+    _depth : UINT;
+    _callerStack : ARRAY[1..8] OF UDINT;
+    _executionStack : ARRAY[1..8] OF ULINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+]]></ST></Implementation>
+    <Folder Name="01_Resource" Id="{1fbb5be7-2a27-4b30-b263-f8e3fd733cb1}" />
+    <Method Name="BindResource" Id="{165d129f-efed-4bfd-999c-7247257df49e}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC BindResource : BOOL
+VAR_INPUT
+    nResourceId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF nResourceId = 0 THEN RETURN; END_IF
+IF (_reservation.nResourceId <> 0) AND (_reservation.nResourceId <> nResourceId) THEN RETURN; END_IF
+_reservation.nResourceId := nResourceId;
+BindResource := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetReservation" Id="{48c373a6-0949-4964-abc9-4bfd14b7cdb2}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC GetReservation : ST_ResourceReservation
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetReservation := _reservation;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="MatchesGrant" Id="{e88842a4-adc7-4382-b328-f44ae6034ce7}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC MatchesGrant : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[MatchesGrant := (_reservation.nReservationId <> 0) AND
+    (stRequest.nResourceId = _reservation.nResourceId) AND
+    (stRequest.nReservationId = _reservation.nReservationId) AND
+    (stRequest.nContextId = _reservation.nContextId) AND
+    (stRequest.nCallerId = _reservation.nGrantedCallerId) AND
+    (stRequest.nExecutionId = _reservation.nGrantedExecutionId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanUseResource" Id="{089dc8d5-70d5-49d8-a5a3-ae4be659efc4}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC CanUseResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanUseResource := (_reservation.eState = E_ResourceState.RESERVED) AND MatchesGrant(stRequest);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReserveResource" Id="{c012d18f-5857-475e-ba1b-bef5c86397e1}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC ReserveResource : ST_ResourceReservation
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF CanUseResource(stRequest) THEN ReserveResource := _reservation; RETURN; END_IF
+IF (_reservation.eState <> E_ResourceState.FREE)
+    OR (_reservation.nResourceId = 0) OR (stRequest.nResourceId <> _reservation.nResourceId)
+    OR (stRequest.nReservationId <> 0) OR (stRequest.nContextId = 0)
+    OR (stRequest.nCallerId = 0) OR (stRequest.nExecutionId = 0)
+    OR (_next = 16#FFFFFFFFFFFFFFFF) THEN RETURN; END_IF
+_next := _next + 1;
+_reservation.nReservationId := _next;
+_reservation.nContextId := stRequest.nContextId;
+_reservation.nOwnerId := stRequest.nCallerId;
+_reservation.nOwnerExecutionId := stRequest.nExecutionId;
+_reservation.nGrantedCallerId := stRequest.nCallerId;
+_reservation.nGrantedExecutionId := stRequest.nExecutionId;
+_reservation.eState := E_ResourceState.RESERVED;
+_depth := 0;
+ReserveResource := _reservation;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="DelegateResource" Id="{bf4b59cb-82b7-45df-aa0e-62cf673e2888}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC DelegateResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT CanUseResource(stRequest) OR (nChildId = 0) OR (nChildExecutionId = 0)
+    OR (_depth >= 8) THEN RETURN; END_IF
+// Never create a cyclic ownership chain.
+IF (nChildId = _reservation.nGrantedCallerId) AND
+   (nChildExecutionId = _reservation.nGrantedExecutionId) THEN RETURN; END_IF
+FOR i := 1 TO _depth DO
+    IF (_callerStack[i] = nChildId) AND (_executionStack[i] = nChildExecutionId) THEN RETURN; END_IF
+END_FOR
+_depth := _depth + 1;
+_callerStack[_depth] := _reservation.nGrantedCallerId;
+_executionStack[_depth] := _reservation.nGrantedExecutionId;
+_reservation.nGrantedCallerId := nChildId;
+_reservation.nGrantedExecutionId := nChildExecutionId;
+DelegateResource := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RevokeResource" Id="{87346213-8b58-45a5-ae09-3d193878e1ba}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC RevokeResource : BOOL
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+    nChildId : UDINT;
+    nChildExecutionId : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _depth = 0 THEN RETURN; END_IF
+IF (_reservation.eState <> E_ResourceState.RESERVED)
+    OR (stRequest.nResourceId <> _reservation.nResourceId)
+    OR (stRequest.nReservationId <> _reservation.nReservationId)
+    OR (stRequest.nContextId <> _reservation.nContextId)
+    OR (stRequest.nCallerId <> _callerStack[_depth])
+    OR (stRequest.nExecutionId <> _executionStack[_depth])
+    OR (nChildId <> _reservation.nGrantedCallerId)
+    OR (nChildExecutionId <> _reservation.nGrantedExecutionId) THEN RETURN; END_IF
+_reservation.nGrantedCallerId := _callerStack[_depth];
+_reservation.nGrantedExecutionId := _executionStack[_depth];
+_depth := _depth - 1;
+RevokeResource := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsRootGrant" Id="{9cfb9bbc-f7da-478a-b58f-80e1d9ee4530}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC IsRootGrant : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsRootGrant := (_depth = 0) AND (_reservation.nReservationId <> 0);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="MarkReleasing" Id="{616fef07-a97a-4ee2-8545-a874dfc6ae23}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC MarkReleasing
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF MatchesGrant(stRequest) AND IsRootGrant() THEN _reservation.eState := E_ResourceState.RELEASING; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseResource" Id="{8e3d8a7e-c56e-4dae-abf3-ea4657561712}" FolderPath="01_Resource\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseResource : E_Result
+VAR_INPUT
+    stRequest : ST_ResourceRequest;
+END_VAR
+VAR
+    blank : ST_ResourceReservation;
+    id : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReleaseResource := E_Result.FAILURE;
+IF NOT MatchesGrant(stRequest) THEN RETURN; END_IF
+IF _depth > 0 THEN
+    IF _reservation.eState <> E_ResourceState.RESERVED THEN RETURN; END_IF
+    _reservation.nGrantedCallerId := _callerStack[_depth];
+    _reservation.nGrantedExecutionId := _executionStack[_depth];
+    _depth := _depth - 1;
+ELSE
+    id := _reservation.nResourceId;
+    _reservation := blank;
+    _reservation.nResourceId := id;
+    _reservation.eState := E_ResourceState.FREE;
+END_IF
+ReleaseResource := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
