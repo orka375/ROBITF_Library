@@ -13,6 +13,8 @@ VAR_INPUT
     PM           : FB_F2_PointManager;
     JOG          : FB_F2_Jog;
     bEnableJog   : BOOL;
+    // A closed application zone prevents dispatch, not idle resource reservation.
+    bApplicationMotionPermit : BOOL := TRUE;
     MotionLimits : ST_Settings_MotionLimits; // Application commissioning envelope
     sHomePoint   : STRING(80);
     sSafePoint   : STRING(80);
@@ -136,7 +138,7 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR (GetState() <> E_ComponentState.EXECUTING)
-    OR NOT Operational() THEN RETURN;
+    OR NOT Operational() OR NOT bApplicationMotionPermit THEN RETURN;
 END_IF
 cs := _boundComm.GetCommunicationStatus();
 IF NOT cs.bDispatchPermitted OR cs.bCommandOutcomeUnknown OR _commandPending THEN RETURN;
@@ -590,6 +592,10 @@ IF _commandPending THEN
         END_IF
     END_IF
 END_IF
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT bApplicationMotionPermit
+    AND (_commandPending OR NOT stMotionStatus.bMotionStopped OR NOT _evidence.bFeedbackValid) THEN
+    ReportFault(309, 'Application zone permission lost during motion or unknown standstill');
+END_IF
 IF (GetState() = E_ComponentState.EXECUTING) AND NOT Operational() THEN ReportFault(303,
                                                                                     'Device operational permission lost');
 END_IF
@@ -650,7 +656,7 @@ IF _featureSetup THEN
     IF SET_MD <> 0 THEN JOG.bEnable := SET_MD^.bEnableJog;
     ELSE JOG.bEnable := bEnableJog; END_IF
     JOG.nNextCommandId         := NextDeviceCommandId();
-    JOG.bPermission            := Operational() AND (GetState() = E_ComponentState.EXECUTING);
+    JOG.bPermission            := bApplicationMotionPermit AND Operational() AND (GetState() = E_ComponentState.EXECUTING);
     JOG.bRecoveryInhibit       := _stopRequested OR (GetState() <> E_ComponentState.EXECUTING);
     ident                      := JOG.GetIdentity();
     child                      := stContext;
@@ -872,7 +878,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _execDispatch THEN RETURN; END_IF
+        <ST><![CDATA[IF NOT bApplicationMotionPermit THEN RETURN; END_IF
+IF ManagedResourceActive() AND NOT _execDispatch THEN RETURN; END_IF
 IF CommandExecutionActive() AND NOT _execDispatch THEN RETURN; END_IF
 IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() THEN RETURN; END_IF
 IF (SET_MD <> 0) AND (MOTION.SET = 0) THEN RETURN; END_IF
@@ -1462,7 +1469,7 @@ IF bAccepted THEN
     IF bReserved THEN _exec.nContextId := grant.nContextId; END_IF
     _execSnapshot := _lastResolved;
     _execIsIO := (eCommand = E_Commands.SetDO) OR (eCommand = E_Commands.SetToolDO)
-        OR (eCommand = E_Commands.ReadDI);
+        OR (eCommand = E_Commands.ReadDI) OR (eCommand = E_Commands.SetTCP);
     _execAbsolute := ((eCommand = E_Commands.MoveL) OR (eCommand = E_Commands.MoveJ))
         AND (_execSnapshot.stSettings.Target.ref_frame = E_RefFrame.BRF);
     _execApproval := 0;
@@ -2057,6 +2064,8 @@ CASE eCommand OF
         cmd.stSettings.bValue := Param.bValue;
     E_Commands.ReadDI:
         cmd.stSettings.Pin := Param.nPin;
+    E_Commands.SetTCP:
+        cmd.stSettings.Pose := Param.stPose;
     E_Commands.Homing, E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition:
         // Device supplies the configured homing or named target.
         cmd.stSettings.Target.ref_frame := E_RefFrame.BRF;
@@ -2102,7 +2111,7 @@ IF CommandExecutionActive() OR _commandPending OR _rollbackPending THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.BUSY;
     CheckExecutionAdmission.sMessage := 'Motion command or resource cleanup active'; RETURN;
 END_IF
-IF NOT Operational() OR (GetState() <> E_ComponentState.EXECUTING) OR _stopRequested
+IF NOT bApplicationMotionPermit OR NOT Operational() OR (GetState() <> E_ComponentState.EXECUTING) OR _stopRequested
     OR NOT stMotionStatus.bMotionStopped OR NOT _evidence.bFeedbackValid THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.NOT_READY;
     CheckExecutionAdmission.sMessage := 'Motion device not ready or standstill not confirmed'; RETURN;
@@ -2252,6 +2261,37 @@ END_VAR
 IF CommandExecutionActive() OR NOT CanUseResource(stGrant) OR (sName = '')
     OR (stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN RETURN; END_IF
 SaveExecutionPoint := SaveSkillPoint(sName, stTarget, _resourceNativeToken);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ExecutionResourceAtStandstill" Id="{d09d75d5-f50b-4bb1-af9c-22b1ef9f86d8}">
+      <Declaration><![CDATA[METHOD PROTECTED ExecutionResourceAtStandstill : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ExecutionResourceAtStandstill := CanUseResource(stGrant) AND NOT CommandExecutionActive()
+    AND NOT _commandPending AND stMotionStatus.bFeedbackValid AND stMotionStatus.bMotionStopped
+    AND (GetState() = E_ComponentState.EXECUTING) AND NOT _stopRequested;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetExecutionCustomFrame" Id="{488b65ba-0b1a-4fe1-af76-cdf7f9cad51a}">
+      <Declaration><![CDATA[METHOD PUBLIC SetExecutionCustomFrame : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    stPose : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionResourceAtStandstill(stGrant) OR NOT F_IsFinitePose(stPose) THEN RETURN; END_IF
+SetExecutionCustomFrame := _frames.SetCustomFrame(stPose);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsStationaryForZone" Id="{738e6364-0124-4cdc-ae06-a2d273de0030}">
+      <Declaration><![CDATA[METHOD PUBLIC IsStationaryForZone : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Reservation/lease ownership does not indicate physical motion.
+// Unknown feedback, pending command or interrupted stop is never standstill.
+IsStationaryForZone := _evidence.bFeedbackValid AND stMotionStatus.bFeedbackValid AND stMotionStatus.bMotionStopped
+    AND NOT _commandPending AND NOT CommandExecutionActive() AND (NOT _stopRequested OR _stopConfirmed);
 ]]></ST></Implementation>
     </Method>
   </POU>

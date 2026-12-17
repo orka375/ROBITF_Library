@@ -77,6 +77,12 @@
     <Compile Include="POUs\Skills\FB_E3_Skill.TcPOU">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="POUs\Skills\FB_E4_ChangeTool.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Skills\FB_E4_Landmark.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\Skills\FB_E4_DetectColor.TcPOU">
       <SubType>Code</SubType>
     </Compile>

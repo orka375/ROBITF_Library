@@ -10,6 +10,7 @@ VAR_INPUT
     stRequest                    : ST_NativeRequest;
     bHardwareEnabled             : BOOL;
     bPowerEnable                 : BOOL;
+    bMotionPermitted : BOOL := TRUE; // Independent zone dispatch gate
     bRemoteAuthority             : BOOL;
     bNativeFeedbackValid         : BOOL;
     nNativeSampleSequence        : UDINT; // Actual NC/fieldbus sample generation, supplied by application.
@@ -176,7 +177,7 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
         E_NativeAction.Command:
             IF NOT _move AND NOT _nativeBusy AND NOT _stopRequested AND NOT _stopExecute
                 AND NOT _stopAwaitRelease
-                AND NOT _resetExecute AND NOT _resetAwaitClear AND _connected AND bRemoteAuthority
+                AND NOT _resetExecute AND NOT _resetAwaitClear AND _connected AND bRemoteAuthority AND bMotionPermitted
                 AND (_power.Status AND _power.Valid)
                 AND NOT _powerInhibit AND NOT _axisFault AND NOT _faultLatched
                 AND (stRequest.nCommandId <> 0) AND (stRequest.nOpcode >= 1) AND (stRequest.nOpcode <= 3)
@@ -225,7 +226,7 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
     END_CASE
 END_IF
 // A revoked functional permission never starts new work. Safety-rated stopping belongs outside this FB.
-IF _move AND (NOT bRemoteAuthority OR NOT bPowerEnable OR _axisFault OR NOT _valid) THEN
+IF _move AND (NOT bRemoteAuthority OR NOT bPowerEnable OR NOT bMotionPermitted OR _axisFault OR NOT _valid) THEN
     _move                             := FALSE;
     _powerInhibit                     := TRUE;
     _faultLatched                     := TRUE;

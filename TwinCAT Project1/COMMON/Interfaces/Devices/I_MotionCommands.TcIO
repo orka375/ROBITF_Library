@@ -61,5 +61,13 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     </Method>
+    <Method Name="SetExecutionCustomFrame" Id="{06dea8b1-265d-47d3-a58e-b1d97d7f5a2a}">
+      <Declaration><![CDATA[METHOD SetExecutionCustomFrame : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    stPose : ST_Pose;
+END_VAR
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>
