@@ -135,6 +135,12 @@ class State:
     outputs: list[bool] = field(default_factory=lambda: [False] * 8)
     inputs: list[bool] = field(default_factory=lambda: [False] * 8)
     tool_outputs: list[bool] = field(default_factory=lambda: [False] * 2)
+    remote_control: bool = True
+    gripper_feedback_valid: bool = False
+    gripper_closed: bool = False
+    gripper_stopped: bool = False
+    object_evidence_valid: bool = False
+    object_attached: bool = False
     robodk_connected: bool = False
     last_robodk_error: str = ""
 
@@ -144,7 +150,7 @@ class State:
                     actual_TCP_speed=list(self.tcp_speed), actual_qd=list(self.qd),
                     robot_mode=7 if self.powered and self.brakes else
                                (5 if self.powered else 3),
-                    runtime_state=2 if self.program_running else 1,
+                    runtime_state=2 if self.program_running or self.moving else 1,
                     robot_status_bits=(1 if self.powered else 0) |
                                       (2 if self.program_running else 0),
                     safety_status_bits=self.safety_bits,
@@ -207,6 +213,17 @@ class Robo:
         else:
             raise ValueError(kind)
 
+    def at_target(self, target):
+        rep, values, *_ = target
+        if rep == "joints":
+            actual = [math.radians(v) for v in self.item.Joints().list()]
+            return max(abs(a - b) for a, b in zip(actual, values)) <= 1e-3
+        from robodk.robomath import invH
+        current = self.item.PoseFrame() * self.item.Pose()
+        delta = mat_to_ur_pose(invH(ur_pose_to_mat(values)) * current)
+        return math.sqrt(sum(v*v for v in delta[:3])) <= .001 and math.sqrt(
+            sum(v*v for v in delta[3:])) <= .002
+
     def set_tcp(self, p):
         # Keep the generic grasping tool synchronized with URScript SetTCP.
         from robodk_tool import apply_sim_tcp
@@ -223,12 +240,11 @@ class Robo:
     def grip_nearest(self, tolerance_mm, keyword):
         """RoboDK attaches the nearest eligible object to this tool."""
         if self.held_object is not None and self.held_object.Valid():
-            raise RuntimeError("A part is already attached to this gripper")
+            return self.held_object.Name()
         item = self.sim_tool.AttachClosest(
             keyword=keyword, tolerance_mm=tolerance_mm)
         if not item.Valid():
-            raise RuntimeError(
-                "No grabbable part within %.1f mm of tool TCP" % tolerance_mm)
+            return None  # Closed gripper, but no object detected.
         self.held_object = item
         return item.Name()
 
@@ -309,6 +325,7 @@ class Simulator:
         self.cfg = cfg
         self.state = State()
         self.state.safety_bits = int(cfg.get('initial_safety_bits', 1))
+        self.state.remote_control = bool(cfg.get('remote_control', True))
         for pin, value in cfg.get('digital_inputs', {}).items():
             if not 0 <= int(pin) < 8:
                 raise ValueError('Invalid digital input pin')
@@ -321,6 +338,7 @@ class Simulator:
         self.stop_requested = asyncio.Event()
         self.robot_lock = asyncio.Lock()
         self.worker_task = None
+        self.ever_connected = False
 
     async def call_robot(self, method_name, *args):
         async with self.robot_lock:
@@ -336,6 +354,7 @@ class Simulator:
                         "connection" in str(exc).lower() or "socket" in str(exc).lower()):
                     self.robot = None
                     self.state.robodk_connected = False
+                    self.invalidate_tool_feedback()
                     self.state.last_robodk_error = str(exc)
                     event("ROBODK", "Connection lost: %s", exc, level=logging.ERROR)
                 raise
@@ -351,6 +370,14 @@ class Simulator:
                     self.cfg.get("reference_frame_name", "UR_SIM"))
                 self.robot = robot
                 self.state.robodk_connected = True
+                self.invalidate_tool_feedback()
+                if not self.ever_connected and (self.cfg.get("tool_gripper") or {}).get("enabled", True):
+                    # New virtual actuator starts in a known released state.
+                    # Reconnection after loss needs explicit reconciliation instead.
+                    self.state.gripper_closed = False
+                    self.state.gripper_stopped = self.state.gripper_feedback_valid = True
+                    self.state.object_evidence_valid = True
+                self.ever_connected = True
                 self.state.last_robodk_error = ""
                 event("ROBODK", "CONNECTED | Robot '%s'", self.cfg["robot_name"])
                 return True
@@ -404,40 +431,69 @@ class Simulator:
                     self.state.tcp_speed = [0.] * 6
                 self.state.feedback_timestamp = t - self.state.epoch
                 self.state.moving = bool(busy)
+                if (busy or self.state.program_running) and self.state.safety_bits & 0x7F4:
+                    await self.execute(dict(op="stop"))
                 old_q, old_p, old_t = q, p, t
             except Exception as exc:
                 event("ROBODK", "Sampling failed: %s", exc, level=logging.WARNING)
                 old_q = old_p = None
             await asyncio.sleep(1.0 / self.cfg["sampling_hz"])
 
+    def invalidate_tool_feedback(self):
+        s = self.state
+        s.gripper_feedback_valid = s.gripper_stopped = False
+        s.object_evidence_valid = s.object_attached = False
+
     async def tool_io(self, cmd):
-        """Tool flange I/O from GRIPPER_GIMATIC; drives the RoboDK gripper."""
+        """Native flange I/O; command completion and object evidence are separate."""
+        s = self.state
+        if self.robot is None:
+            raise ConnectionError("RoboDK unavailable")
         if cmd["op"] == "tool_config":
+            # Virtual controller configuration is accepted; no physical voltage is driven.
             return
         pin, val = cmd["target"]
-        if not 0 <= pin < len(self.state.tool_outputs):
+        if not 0 <= pin < len(s.tool_outputs):
             raise ValueError("Invalid tool output pin")
-        self.state.tool_outputs[pin] = val
+        s.tool_outputs[pin] = val
         grip_cfg = self.cfg.get("tool_gripper") or {}
         if not grip_cfg.get("enabled", True) or pin != int(grip_cfg.get("output", 0)):
             return
-        # Same rule as Skill_GripperGimatic: output == bGripLevel means grip.
-        if val == bool(grip_cfg.get("grip_level", False)):
-            try:
+        # Valid feedback can report an actuator in motion. Clearing validity
+        # would withdraw V2 bActuationPermitted while the command is active.
+        s.object_evidence_valid = False
+        s.gripper_stopped = False
+        try:
+            closed = val == bool(grip_cfg.get("grip_level", False))
+            if closed:
                 name = await self.call_robot(
                     "grip_nearest", float(grip_cfg.get("pickup_tolerance_mm", 20.0)),
                     str(grip_cfg.get("workpiece_keyword", "Part_")))
-                event("TOOL", "GRIP tool_out[%d]=%s attached %s", pin, val, name)
-            except Exception as exc:
-                event("TOOL", "GRIP tool_out[%d]=%s nothing attached: %s", pin, val, exc,
-                      level=logging.WARNING)
-        else:
-            try:
+                s.object_attached = name is not None
+                event("TOOL", "GRIP attached=%s", name)
+            else:
                 name = await self.call_robot("release_held")
-                event("TOOL", "RELEASE tool_out[%d]=%s detached %s", pin, val, name)
-            except Exception as exc:
-                event("TOOL", "RELEASE tool_out[%d]=%s failed: %s", pin, val, exc,
-                      level=logging.WARNING)
+                s.object_attached = False
+                event("TOOL", "RELEASE detached=%s", name)
+            if self.stop_requested.is_set() or s.safety_bits & 0x7F4:
+                raise RuntimeError("Tool operation interrupted")
+            s.gripper_closed = closed
+            s.gripper_stopped = s.gripper_feedback_valid = s.object_evidence_valid = True
+        except Exception:
+            self.invalidate_tool_feedback()
+            raise
+
+    async def stop_confirmed(self):
+        if not await self.execute(dict(op="stop")):
+            return False
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline:
+            if self.robot is None:
+                return False
+            if not await self.call_robot("busy") and not self.state.program_running:
+                return True
+            await asyncio.sleep(.02)
+        return False
 
     async def execute(self, cmd):
         s = self.state
@@ -456,6 +512,9 @@ class Simulator:
             # Do not overwrite the active command's native evidence.
             return False
         self.stop_requested.clear()
+        # Latch acceptance before another socket coroutine may dispatch a command.
+        s.cmd_id, s.cmd_type, s.cmd_status, s.cmd_result = cmd["id"], cmd["type"], 1, 0
+        s.program_running = True
         self.worker_task = asyncio.create_task(self.work(cmd))
         return True
 
@@ -467,6 +526,13 @@ class Simulator:
               cmd["id"], cmd["op"], cmd["target"], cmd["velocity"], cmd["acceleration"])
         try:
             op = cmd["op"]
+            if self.robot is None or not s.robodk_connected:
+                raise ConnectionError("RoboDK unavailable")
+            if self.stop_requested.is_set() or s.safety_bits & 0x7F4 or not s.remote_control:
+                raise RuntimeError("Controller stopped or unavailable")
+            if not s.powered:
+                raise RuntimeError("Robot not powered")
+            s.cmd_status = 2
             if op in ("movej", "movel"):
                 if self.robot is None:
                     raise ConnectionError("RoboDK unavailable; command rejected, RTDE remains online")
@@ -485,14 +551,18 @@ class Simulator:
                 deadline = time.monotonic() + 120
                 saw_busy = False
                 while time.monotonic() < deadline:
-                    if self.stop_requested.is_set():
+                    if self.stop_requested.is_set() or s.safety_bits & 0x7F4 or not s.remote_control:
+                        await self.execute(dict(op="stop"))
                         raise RuntimeError("Motion stopped")
                     busy = await self.call_robot("busy")
                     saw_busy |= bool(busy)
                     if not busy and (saw_busy or time.monotonic() > deadline - 119.8):
                         if self.stop_requested.is_set():
                             raise RuntimeError("Motion stopped")
-                        break
+                        if await self.call_robot("at_target", cmd["target"]):
+                            break
+                        if saw_busy:
+                            raise RuntimeError("RoboDK stopped before reaching target")
                     await asyncio.sleep(.02)
                 else:
                     await self.execute(dict(op="stop"))
@@ -509,6 +579,12 @@ class Simulator:
                 if not 0 <= pin < len(s.inputs):
                     raise ValueError("Invalid input pin")
                 s.cmd_result = int(s.inputs[pin])
+            elif op in TOOL_OPS:
+                await self.tool_io(cmd)
+            else:
+                raise ValueError("Unsupported operation: " + op)
+            if self.stop_requested.is_set() or s.safety_bits & 0x7F4 or not s.robodk_connected:
+                raise RuntimeError("Command interrupted before completion")
             s.cmd_status = 3
             event("MOTION", "FINISHED id=%d", cmd["id"])
         except Exception as exc:
@@ -529,16 +605,19 @@ class Simulator:
                 event("DASHBOARD", "RX %s", command)
                 s = self.state
                 if command == "power on":
-                    s.powered = True
-                    reply = "Powering on"
+                    if s.remote_control and not s.safety_bits & 0x7F4:
+                        s.powered = True
+                        reply = "Powering on"
+                    else:
+                        reply = "Power on rejected"
                 elif command == "power off":
-                    stopped = await self.execute(dict(op="stop"))
+                    stopped = await self.stop_confirmed()
                     if stopped:
                         s.powered, s.brakes = False, False
                     reply = "Powering off" if stopped else "Failed to stop robot"
                 elif command == "brake release":
-                    if s.safety_bits & 0x7F4:
-                        reply = "Brake release rejected: safety stop/fault"
+                    if s.safety_bits & 0x7F4 or not s.remote_control or not s.powered:
+                        reply = "Brake release rejected: controller not ready"
                     else:
                         s.powered, s.brakes = True, True
                         reply = "Brake releasing"
@@ -549,7 +628,7 @@ class Simulator:
                 elif command == "programstate":
                     reply = "PLAYING" if s.program_running else "STOPPED"
                 elif command == "is in remote control":
-                    reply = "true"
+                    reply = "true" if s.remote_control else "false"
                 elif command == "get operational mode":
                     reply = "AUTOMATIC"
                 elif command == "play":
@@ -557,10 +636,10 @@ class Simulator:
                 elif command == "pause":
                     reply = "Pausing program"
                 elif command == "stop":
-                    stopped = await self.execute(dict(op="stop"))
+                    stopped = await self.stop_confirmed()
                     reply = "Stopped" if stopped else "Failed to stop robot"
                 elif command == "restart safety":
-                    if s.safety_bits & 0xE4 or s.safety_bits & 0x410:
+                    if not s.remote_control or s.program_running or s.moving or s.safety_bits & 0xE4 or s.safety_bits & 0x410:
                         reply = "Cannot restart safety during a safety stop"
                     elif s.safety_bits & 0x300:
                         s.safety_bits = 1
@@ -569,7 +648,12 @@ class Simulator:
                     else:
                         reply = "No safety fault to restart"
                 elif command == "unlock protective stop":
-                    reply = "Protective stop releasing"
+                    if (s.remote_control and not s.program_running and not s.moving
+                            and s.safety_bits & 0x414 and not s.safety_bits & 0x3E0):
+                        s.safety_bits = (s.safety_bits & ~0x414) | 1
+                        reply = "Protective stop releasing"
+                    else:
+                        reply = "Cannot unlock protective stop"
                 elif command == "close safety popup" or command == "close popup":
                     reply = "closing popup"
                 else:
@@ -597,7 +681,7 @@ class Simulator:
                     break
                 chunks.append(chunk)
                 # PLC closes after sending. For persistent clients, recognize a complete program.
-                if b"\nend\n" in b"".join(chunks):
+                if re.search(rb"(?m)^end\r?\n", b"".join(chunks)):
                     break
                 if sum(map(len, chunks)) > 65536:
                     raise ValueError("URScript exceeds 64 KiB")
@@ -605,10 +689,9 @@ class Simulator:
             if script.strip():
                 cmd = parse_script(script)
                 event("SCRIPT", "RECEIVED id=%d op=%s %s", cmd["id"], cmd["op"], cmd["target"])
-                if cmd["op"] in TOOL_OPS:
-                    await self.tool_io(cmd)
-                else:
-                    await self.execute(cmd)
+                if cmd["op"] != "stop" and cmd["id"] <= 0:
+                    raise ValueError("Missing native command token")
+                await self.execute(cmd)
         except Exception as exc:
             event("SCRIPT", "Malformed script / transport error: %s", exc, level=logging.ERROR)
             LOG.debug("Script traceback", exc_info=True)
@@ -741,9 +824,15 @@ async def main():
     else:
         event("UR", "UR5e simulation disabled; no UR sockets or RoboDK connection")
     tool_cfg = cfg.get("tool_ads", {})
+    runtime_cfg = cfg.get("runtime_ads", {})
+    if tool_cfg.get("enabled", False) and runtime_cfg.get("enabled", False):
+        raise ValueError("Choose only one tool feedback ADS bridge")
     if ur_enabled and tool_cfg.get("enabled", False):
         from tool_ads import ToolAdsBridge
         tasks.append(asyncio.create_task(ToolAdsBridge(sim, tool_cfg).run()))
+    if ur_enabled and runtime_cfg.get("enabled", False):
+        from runtime_ads import RuntimeAdsBridge
+        tasks.append(asyncio.create_task(RuntimeAdsBridge(sim, runtime_cfg).run()))
     meca_cfg = cfg.get("meca_ads", {})
     if meca_cfg.get("enabled", False):
         # A separate RoboDK client and ADS socket for MECA_SIM.  Import only
@@ -757,6 +846,7 @@ async def main():
             robot_name=meca_cfg.get("robot_name", "MECA_SIM"),
             poll_seconds=float(meca_cfg.get("poll_seconds", 0.05)),
             reference_frame_name=meca_cfg.get("reference_frame_name", "MECA_SIM"),
+            fifo_capacity=meca_cfg.get("fifo_capacity"),
         )
         meca_task = asyncio.create_task(meca.run(), name="MECA_SIM ADS bridge")
         def report_meca_exit(task):

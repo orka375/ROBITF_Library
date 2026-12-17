@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HEADER_V1 = ("id", "name", "pose_kind", "ref_frame", "x", "y", "z", "rx", "ry", "rz", "unit_version")
+HEADER_LEGACY = HEADER_V1[:-1]
 HEADER = HEADER_V1 + ('joints_valid', 'j1', 'j2', 'j3', 'j4', 'j5', 'j6')
 LIMIT = 10
 
@@ -29,7 +30,7 @@ class Point:
             raise ValueError(f"Invalid point name: {self.name!r}")
         if self.pose_kind != "POSE_3D":
             raise ValueError(f"Unsupported point kind: {self.pose_kind}")
-        if self.ref_frame not in (0, 1, 2, 3):
+        if self.ref_frame not in (0, 1, 3):
             raise ValueError(f"Unsupported reference frame number: {self.ref_frame}")
         if len(self.pose) != 6 or not all(math.isfinite(x) for x in self.pose):
             raise ValueError(f"Non-finite/invalid pose for {self.name}")
@@ -52,17 +53,24 @@ def validate(points):
 def loads(content: str) -> list[Point]:
     reader = csv.reader(io.StringIO(content, newline=""), delimiter=";", strict=True)
     rows = list(reader)
-    if not rows or tuple(rows[0]) not in (HEADER_V1, HEADER):
+    if not rows:
+        raise ValueError("Empty PointManager file")
+    header = tuple("ref_frame" if i == 3 and name == "frame_id" else name
+                   for i, name in enumerate(rows[0]))
+    if header not in (HEADER_LEGACY, HEADER_V1, HEADER):
         raise ValueError("PointManager CSV header mismatch")
-    new_format = tuple(rows[0]) == HEADER
-    header = HEADER if new_format else HEADER_V1
+    new_format = header == HEADER
+    legacy = header == HEADER_LEGACY
     points = []
     for line, row in enumerate(rows[1:], 2):
         if len(row) != len(header):
             raise ValueError(f"Line {line}: expected {len(header)} fields")
         try:
             pid, name, kind, frame, *tail = row
-            values, version = tail[:6], tail[6]
+            values = list(map(float, tail[:6]))
+            version = None if legacy else tail[6]
+            if legacy:
+                values[:3] = [v * 1000 for v in values[:3]]
             joints = None
             if new_format:
                 if version != "mm_rad_v2" or tail[7] not in ("0", "1"):
@@ -72,7 +80,7 @@ def loads(content: str) -> list[Point]:
                     raise ValueError("Invalid joint reference")
                 if tail[7] == "1":
                     joints = parsed
-            elif version != "mm_rad_v1":
+            elif not legacy and version != "mm_rad_v1":
                 raise ValueError(f"unsupported unit_version {version}")
             points.append(Point(int(pid), name, int(frame), tuple(map(float, values)), kind, joints))
         except (TypeError, ValueError) as exc:
@@ -85,12 +93,12 @@ def dumps(points: list[Point]) -> str:
     validate(points)
     stream = io.StringIO(newline="")
     writer = csv.writer(stream, delimiter=";", lineterminator="\r\n", quoting=csv.QUOTE_MINIMAL)
-    writer.writerow(HEADER)
+    writer.writerow(HEADER_V1)
     for p in sorted(points, key=lambda p: p.id):
+        if p.joints is not None:
+            raise ValueError("V2 PointManager cannot store taught joint references; explicit migration required")
         writer.writerow((p.id, p.name, p.pose_kind, p.ref_frame,
-                         *(format(x, ".15g") for x in p.pose), "mm_rad_v2",
-                         "1" if p.joints is not None else "0",
-                         *(format(x, ".15g") for x in (p.joints or (0.,) * 6))))
+                         *(format(x, ".15g") for x in p.pose), "mm_rad_v1"))
     return stream.getvalue()
 
 

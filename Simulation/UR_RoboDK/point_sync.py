@@ -10,6 +10,7 @@ import hashlib
 import logging
 import re
 from pathlib import Path
+from dataclasses import replace
 
 from point_store import Point, atomic_write, read, validate
 from plc_pose import plc_pose_to_mat, mat_to_plc_pose
@@ -160,7 +161,7 @@ class PointSync:
             LOG.info("%-10s id=%02d %s", status, pid, new.name if new else old.name)
         return actual, original
 
-    def export(self, *, confirm=False):
+    def export(self, *, confirm=False, drop_joint_references=False):
         """Export ONLY with explicit confirmation and unchanged source file."""
         if not confirm:
             raise PermissionError("Export requires explicit --confirm; use preview first")
@@ -172,6 +173,12 @@ class PointSync:
                 raise RuntimeError("Import from the current PointManager file first")
             if self.point_file.read_bytes() != self.snapshot:
                 raise RuntimeError("PointManager file changed since import; refusing overwrite")
+        original = read(self.point_file) if self.point_file.exists() else []
+        if any(p.joints is not None for p in original + points):
+            if not drop_joint_references:
+                raise RuntimeError("V1 taught joint references cannot be saved by V2; "
+                                   "use --drop-joint-references to migrate with backup")
+            points = [replace(p, joints=None) for p in points]
         backup = atomic_write(self.point_file, points, expected_bytes=self.snapshot)
         self.snapshot = self.point_file.read_bytes()
         LOG.info("Exported %d points to %s (backup=%s)", len(points), self.point_file, backup)
@@ -186,6 +193,8 @@ def main():
     parser.add_argument("--frame", default=None,
                         help="Deprecated; robot's native base is always used")
     parser.add_argument("--confirm", action="store_true", help="Required for export")
+    parser.add_argument("--drop-joint-references", action="store_true",
+                        help="Explicitly migrate V1 joint-reference CSV to V2; original backed up")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(message)s")
     from robodk.robolink import Robolink, ITEM_TYPE_ROBOT
@@ -204,7 +213,7 @@ def main():
         if args.file.exists():
             sync.snapshot = args.file.read_bytes()
         sync.preview()
-        sync.export(confirm=args.confirm)
+        sync.export(confirm=args.confirm, drop_joint_references=args.drop_joint_references)
 
 
 if __name__ == "__main__":

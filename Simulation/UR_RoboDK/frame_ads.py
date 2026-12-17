@@ -44,15 +44,20 @@ def frame_name(robot, ref):
 
 
 def read_geometry(conn, prefix):
-    names = [prefix+"."+field+"."+k for field in ("T_W_B", "_T_B_CRF") for k in FIELDS]
-    valid = prefix+"._crfConfigured"
-    # Two matching sum reads reduce the risk of a torn PLC update.
-    first = conn.read_list_by_name(names+[valid])
-    second = conn.read_list_by_name(names+[valid])
+    # The V2 motion device owns a private FB_U_FrameManager instance.
+    manager = prefix + "._frames"
+    names = [manager+"."+field+"."+key
+             for field in ("_worldBase", "_baseCustom") for key in FIELDS]
+    world_valid, custom_valid = manager+"._worldValid", manager+"._customValid"
+    symbols = names + [world_valid, custom_valid]
+    first = conn.read_list_by_name(symbols)
+    second = conn.read_list_by_name(symbols)
     if first != second:
         raise ValueError("PLC geometry changed during read")
+    if not first[world_valid]:
+        raise ValueError("V2 WRF is not configured: " + prefix)
     world = matrix([first[n] for n in names[:12]])
-    custom = matrix([first[n] for n in names[12:]]) if first[valid] else None
+    custom = matrix([first[n] for n in names[12:]]) if first[custom_valid] else None
     return world, custom
 
 

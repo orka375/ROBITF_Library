@@ -1,6 +1,6 @@
 """RoboDK Meca500 R3 simulator backed by TwinCAT ADS symbols.
 
-Only use with an unlinked MAIN.MECA_SIM.MECA_COMM process image.
+Only use with an isolated V2 FB_A0_Transport_Mecademic instance and unlinked PDOs.
 This software is not a safety-rated robot controller.
 """
 from __future__ import annotations
@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import logging
 import math
+import time
 
 from robodk_tool import apply_sim_tcp, get_sim_tool
 
@@ -94,6 +95,9 @@ OUTPUT_TYPES = {
 }
 FEEDBACK_TYPES = {
     "bInProcessDataValid": "BOOL", "bInBusy": "BOOL",
+    "nNativeSampleSequence": "UDINT", "bVelocityFeedbackValid": "BOOL",
+    "nVelocitySampleSequence": "UDINT",
+    **{f"stJointVelocity.joint{i}": "LREAL" for i in range(1, 7)},
     "bInActivated": "BOOL", "bInHomed": "BOOL",
     "bInCollision": "BOOL", "bInWorkZone": "BOOL",
     "bInMonitoringMode": "BOOL", "nInErrorCode": "UINT",
@@ -122,7 +126,7 @@ def is_new_sequence_id(value, previous, lower, upper):
 
 
 def is_internal_move_id(value):
-    """Settings/checkpoint MoveIDs 1..1000.
+    """V2 wire MoveIDs 1..1000 for all commands.
 
     The PLC restarts this counter in ClearNativeCommand, so ordering cannot be
     enforced. Like the native controller, any change from the last echoed
@@ -134,12 +138,19 @@ def is_internal_move_id(value):
 class MecaAdsSimulator:
     def __init__(self, ams_net_id, ads_port=851, plc_ip="127.0.0.1",
                  prefix="MAIN.MECA_SIM.MECA_COMM", robot_name="MECA_SIM",
-                 poll_seconds=0.05, reference_frame_name=None):
+                 poll_seconds=0.05, reference_frame_name=None, fifo_capacity=None):
         self.ams_net_id, self.ads_port, self.plc_ip = ams_net_id, ads_port, plc_ip
         self.desired_configuration = None
         self.prefix, self.robot_name = prefix, robot_name
         self.reference_frame_name = reference_frame_name or robot_name
         self.poll_seconds = poll_seconds
+        self.config_fifo_capacity = int(fifo_capacity) if fifo_capacity is not None else None
+        self.fifo_capacity = None
+        self.sample_sequence = 0
+        self.previous_joints = None
+        self.previous_time = None
+        self.joint_velocity = [0.0] * 6
+        self.velocity_valid = False
         self.plc = None
         self.rdk = None
         self.robot = None
@@ -189,11 +200,17 @@ class MecaAdsSimulator:
         unknown = set(data) - set(FEEDBACK_TYPES)
         if unknown:
             raise KeyError(f"Unknown feedback fields: {sorted(unknown)}")
+        # Publish the generation last, after the sampled image and velocity.
+        data = dict(data)
+        sequence = data.pop("nNativeSampleSequence", None)
         result = self.plc.write_list_by_name(
             {self._name(field): value for field, value in data.items()})
         failed = {name: code for name, code in result.items() if code != "no error"}
         if failed:
             raise RuntimeError(f"ADS sum-write failed: {failed}")
+        if sequence is not None:
+            import pyads
+            self.plc.write_by_name(self._name("nNativeSampleSequence"), sequence, pyads.PLCTYPE_UDINT)
 
     async def _robot_call(self, fn, *args, **kwargs):
         async with self.robot_lock:
@@ -201,17 +218,27 @@ class MecaAdsSimulator:
 
     async def _snapshot(self):
         if self.robot is None:
-            return
-        joints = await self._robot_call(self.robot.Joints)
-        pose = await self._robot_call(self.robot.Pose)
-        self.joints = [float(x) for x in joints.list()[:6]]
-        self.tcp = mat_to_meca_native(pose)
-        # Preserve in-flight command state until its worker confirms completion.
-        # A transient RoboDK Busy=False must not cause premature PLC EOM.
-        robodk_busy = bool(await self._robot_call(self.robot.Busy))
+            raise ConnectionError("RoboDK Meca robot unavailable")
+
+        def read_image():
+            joints = [float(x) for x in self.robot.Joints().list()[:6]]
+            tcp = mat_to_meca_native(self.robot.Pose())
+            return joints, tcp, bool(self.robot.Busy()), time.monotonic()
+
+        joints, tcp, robodk_busy, timestamp = await self._robot_call(read_image)
+        if len(joints) != 6 or len(tcp) != 6 or not all(map(math.isfinite, joints + tcp)):
+            raise ValueError("Invalid Meca feedback sample")
+        dt = timestamp - self.previous_time if self.previous_time is not None else 0
+        self.velocity_valid = self.previous_joints is not None and dt > 0
+        if self.velocity_valid:
+            self.joint_velocity = [math.radians(q - old) / dt
+                                   for q, old in zip(joints, self.previous_joints)]
+            self.velocity_valid = all(map(math.isfinite, self.joint_velocity))
+        self.previous_joints, self.previous_time = joints, timestamp
+        self.joints, self.tcp = joints, tcp
         self.moving = robodk_busy or (
-            self.motion_task is not None and not self.motion_task.done()
-        )
+            self.motion_task is not None and not self.motion_task.done())
+        self.sample_sequence = self.sample_sequence % 0xFFFFFFFF + 1
 
     def _update_checkpoint(self, discard=False):
         if not self.pending_checkpoint:
@@ -348,7 +375,7 @@ class MecaAdsSimulator:
             return
         # Never reexecute a command ID already accepted, even when the PLC
         # drops bOutSetPoint between polls or the ADS connection reconnects.
-        if move_id == self.last_move_id:
+        if move_id == self.last_move_id or self.previous_setpoint:
             return
         if self.paused or not self.activated or self.error:
             return
@@ -401,7 +428,7 @@ class MecaAdsSimulator:
             return
         if self.moving or self.pending_checkpoint:
             return
-        if not is_new_sequence_id(move_id, self.last_motion_move_id, 1001, 65534):
+        if not is_internal_move_id(move_id):
             return
         if command not in (MOVE_JOINTS, MOVE_POSE, MOVE_LIN, SET_TRF,
                            MOVE_LIN_REL_TRF, MOVE_LIN_REL_WRF):
@@ -461,7 +488,14 @@ class MecaAdsSimulator:
             "bInMonitoringMode": False, "nInErrorCode": self.error,
             "nInCheckpointReached": self.checkpoint_reached,
             "nInCheckpointDiscarded": self.checkpoint_discarded,
-            "nInMoveId": self.last_move_id, "nInFifoSpace": 1 if not self.moving else 0,
+            "nInMoveId": self.last_move_id,
+            # The executing move is no longer queued; allow a following checkpoint.
+            "nInFifoSpace": max(0, self.fifo_capacity - int(bool(self.pending_checkpoint))),
+            "nNativeSampleSequence": self.sample_sequence,
+            "nVelocitySampleSequence": self.sample_sequence,
+            "bVelocityFeedbackValid": self.velocity_valid,
+            **{f"stJointVelocity.joint{i}": self.joint_velocity[i-1]
+               for i in range(1, 7)},
             "bInPaused": self.paused, "bInEob": not self.moving,
             "bInEom": not self.moving, "bInCleared": self.cleared,
             "bInExcessiveTorque": False, "bInEStop": False,
@@ -476,10 +510,39 @@ class MecaAdsSimulator:
                       for i, key in enumerate(("X", "Y", "Z", "Rx", "Ry", "Rz"))})
         await asyncio.to_thread(self._write, state)
 
+    async def _disconnect(self):
+        self.session_armed = self.previous_setpoint = False
+        self.velocity_valid = False
+        self.previous_joints = self.previous_time = None
+        self.motion_discarded = True
+        self._update_checkpoint(discard=True)
+        if self.motion_task is not None and not self.motion_task.done():
+            self.motion_task.cancel()
+            await asyncio.gather(self.motion_task, return_exceptions=True)
+        try:
+            if self.robot is not None:
+                await self._robot_call(self.robot.Stop)
+        except Exception as exc:
+            LOG.warning("MECA | Could not stop virtual robot: %s", exc)
+        self.moving = False
+        if self.plc is not None:
+            try:
+                await asyncio.to_thread(self._write, {
+                    "bInProcessDataValid": False, "bVelocityFeedbackValid": False,
+                    "bInConnectionDropped": True})
+            except Exception:
+                pass  # The V2 generation watchdog also detects loss of writes.
+            try:
+                await asyncio.to_thread(self.plc.close)
+            except Exception:
+                pass
+            self.plc = None
+
     async def run(self):
         import pyads
-        from robodk.robolink import Robolink, ITEM_TYPE_ROBOT
+        from robodk.robolink import Robolink, ITEM_TYPE_ROBOT, RUNMODE_SIMULATE
         self.rdk = await asyncio.to_thread(Robolink)
+        await asyncio.to_thread(self.rdk.setRunMode, RUNMODE_SIMULATE)
         self.robot = await asyncio.to_thread(self.rdk.Item, self.robot_name, ITEM_TYPE_ROBOT)
         if not self.robot.Valid():
             raise RuntimeError(f"RoboDK robot '{self.robot_name}' not found")
@@ -494,28 +557,30 @@ class MecaAdsSimulator:
                 if self.plc is None:
                     self.plc = pyads.Connection(self.ams_net_id, self.ads_port, self.plc_ip)
                     await asyncio.to_thread(self.plc.open)
+                    # Read the commissioned capacity or require an explicit simulation override.
+                    self.fifo_capacity = self.config_fifo_capacity
+                    if self.fifo_capacity is None:
+                        self.fifo_capacity = int(await asyncio.to_thread(
+                            self.plc.read_by_name, self._name("nFifoCapacity"), pyads.PLCTYPE_UINT))
+                    if not 1 <= self.fifo_capacity <= 65535:
+                        raise ValueError("Set meca_ads.fifo_capacity to the V2 commissioned FIFO capacity")
+                    self.sample_sequence = int(await asyncio.to_thread(
+                        self.plc.read_by_name, self._name("nNativeSampleSequence"), pyads.PLCTYPE_UDINT))
+                    self.session_armed = self.previous_setpoint = False
+                    self.previous_joints = self.previous_time = None
+                    self.velocity_valid = False
                     LOG.info("Connected to TwinCAT %s:%d, prefix %s",
                              self.ams_net_id, self.ads_port, self.prefix)
                 output = await asyncio.to_thread(self._read)
                 await self._cycle(output)
             except asyncio.CancelledError:
+                await self._disconnect()
                 raise
-            except (OSError, RuntimeError, pyads.ADSError) as exc:
-                LOG.warning("MECA | ⚠ ADS connection unavailable: %s; retrying", exc)
-                if self.plc:
-                    try:
-                        await asyncio.to_thread(self.plc.close)
-                    except Exception:
-                        pass
-                self.plc = None
-                await asyncio.sleep(2.0)
             except Exception as exc:
-                # A transient RoboDK/snapshot/ADS exception must not kill
-                # the companion UR simulation task or the Meca ADS loop.
-                LOG.warning("MECA | ⚠ Cycle skipped: %s: %s",
-                            type(exc).__name__, str(exc) or "unknown error")
+                LOG.warning("MECA | V2 feedback cycle unavailable: %s; retrying", exc)
                 LOG.debug("MECA cycle diagnostic", exc_info=True)
-                await asyncio.sleep(0.5)
+                await self._disconnect()
+                await asyncio.sleep(2.0)
             await asyncio.sleep(self.poll_seconds)
 
 
@@ -527,11 +592,12 @@ def main():
     parser.add_argument("--robot", default="MECA_SIM")
     parser.add_argument("--prefix", default="MAIN.MECA_SIM.MECA_COMM")
     parser.add_argument("--frame", default="MECA_SIM")
+    parser.add_argument("--fifo-capacity", type=int)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     simulator = MecaAdsSimulator(args.ams_net_id, args.ads_port,
                                   args.plc_ip, args.prefix, args.robot,
-                                  reference_frame_name=args.frame)
+                                  reference_frame_name=args.frame, fifo_capacity=args.fifo_capacity)
     asyncio.run(simulator.run())
 
 
