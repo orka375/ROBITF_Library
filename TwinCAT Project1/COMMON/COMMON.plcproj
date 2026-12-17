@@ -25,7 +25,16 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
-        <Compile Include="DUTs\Settings\ST_Settings_Device.TcDUT">
+        <Compile Include="Interfaces\Devices\I_IOCommands.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Interfaces\Devices\I_CameraCommands.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="Interfaces\Devices\I_GripperCommands.TcIO">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\Settings\ST_Settings_Device.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_Motion.TcDUT">
