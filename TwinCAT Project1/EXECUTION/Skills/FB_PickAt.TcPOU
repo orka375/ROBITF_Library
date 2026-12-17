@@ -1,35 +1,10 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_PickAt" Id="{34a0a040-55ae-4a1d-9aca-011794be21aa}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_PickAt EXTENDS FB_StandardSkill
+    <Declaration><![CDATA[// EXECUTION entry point; the canonical V2 skill is implemented in CORE.
+FUNCTION_BLOCK FB_PickAt EXTENDS FB_E4_PickAt
 ]]></Declaration>
-    <Implementation>
-      <ST><![CDATA[// No local variables, device pointers or command handling.
-]]></ST>
-    </Implementation>
-    <Folder Name="02_Lifecycle" Id="{474bba37-453d-5bf8-be10-6ced62652e11}" />
-    <Folder Name="04_DeviceOperations" Id="{1f272819-8777-5a97-909f-4321ce0e9781}" />
-    <Method Name="InitialGrip" Id="{d0b21217-71fd-4bff-8505-a009dc02ac16}" FolderPath="04_DeviceOperations\">
-      <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[InitialGrip := E_SkillGripExpectation.Released;
-]]></ST>
-      </Implementation>
-    </Method>
-    <Method Name="OnExecuteSequence" Id="{b129ffef-7856-4e7b-8f59-58d5d03fd3eb}" FolderPath="02_Lifecycle\">
-      <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
-]]></Declaration>
-      <Implementation>
-        <ST><![CDATA[CASE GetSequenceState() OF
-    0  : MoveJ(Approach(), 10);
-    10 : MoveL(Target(), 20);
-    20 : Grip(30);
-    30 : MoveL(Approach(), 40);
-    40 : CompleteSkill();
-END_CASE
-]]></ST>
-      </Implementation>
-    </Method>
+    <Implementation><ST><![CDATA[// No duplicate sequence or legacy standard-skill layer.
+]]></ST></Implementation>
   </POU>
 </TcPlcObject>
