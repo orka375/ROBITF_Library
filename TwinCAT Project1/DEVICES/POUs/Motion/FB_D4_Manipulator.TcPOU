@@ -424,5 +424,31 @@ END_IF
 SubmitGripperOutput := receipt;
 ]]></ST></Implementation>
     </Method>
+    <Method Name="ConfirmReservedTool" Id="{a5c35a0e-8d2d-46cf-a8c1-d65da1c6d780}">
+      <Declaration><![CDATA[METHOD PUBLIC ConfirmReservedTool : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    NewTool : I_Tool;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Caller must independently confirm physical mounting and actual controller TCP.
+// This never sends a native SetTCP command or actuates a changer.
+IF NOT bPhysicalToolConfirmed OR (NewTool = 0) OR _tcpPending
+    OR NOT ExecutionResourceAtStandstill(stGrant) OR NOT NewTool.TCPReady() THEN RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _registeredTools[i] = NewTool THEN
+        TOOL := NewTool;
+        _activeTool := NewTool;
+        _tcpCommandId := 0;
+        _tcpSynchronized := TRUE;
+        ConfirmReservedTool := TRUE;
+        RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

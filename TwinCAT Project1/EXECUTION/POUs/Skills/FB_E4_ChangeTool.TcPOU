@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E4_ChangeTool" Id="{4370e66a-f008-4d84-a6e7-3c15c29609fe}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_ChangeTool EXTENDS FB_E3_Skill
+VAR_INPUT
+    ROBOT, AXIS : I_MotionCommands;
+    ROBOT_FEEDBACK, AXIS_FEEDBACK : I_OperationMotion;
+    ROBOT_RESOURCE, AXIS_RESOURCE : I_Resource;
+    MANIPULATOR : I_Manipulator;
+    sSafePoint : STRING(80) := 'SAFE';
+    sApproachPoint : STRING(80) := 'APPROACH_CHANGER';
+    sChangePoint : STRING(80) := 'CHANGER';
+    sAxisPoint : STRING(80);
+    nTargetToolId : UDINT;
+    fRobotVelocity, fRobotAcceleration, fAxisVelocity, fAxisAcceleration : LREAL;
+    tStepTimeout : TIME := T#60S;
+    bApplicationPermit, bRobotMotionPermit, bAxisMotionPermit : BOOL;
+    bOldToolConfirmed, bNewToolConfirmed : BOOL;
+    nConfirmedExecutionId, nConfirmedContextId : ULINT;
+END_VAR
+VAR_OUTPUT
+    bExchangeRequested : BOOL;
+    nExchangeExecutionId, nExchangeContextId : ULINT;
+    nRequestedToolId : UDINT;
+END_VAR
+VAR
+    _robot, _axis : I_MotionCommands;
+    _rf, _af : I_OperationMotion;
+    _rr, _ar : I_Resource;
+    _manipulator : I_Manipulator;
+    _safe, _approach, _change, _axisMove : ST_CommandParam;
+    _oldTool, _targetTool : UDINT;
+    _timeout : TIME;
+    _id : ULINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit inherited cycle.
+]]></ST></Implementation>
+    <Method Name="OnValidateExecution" Id="{bc1b443c-7435-46ae-ad8b-157ed11eec99}">
+      <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+VAR
+    r,a,rf,af : ST_ComponentIdentity;
+    rr,ar : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bOldToolConfirmed OR (ROBOT = 0) OR (AXIS = 0) OR (MANIPULATOR = 0)
+    OR (ROBOT_RESOURCE = 0) OR (AXIS_RESOURCE = 0) OR (ROBOT_FEEDBACK = 0) OR (AXIS_FEEDBACK = 0) THEN RETURN; END_IF
+r := ROBOT.GetIdentity(); a := AXIS.GetIdentity(); rf := ROBOT_FEEDBACK.GetIdentity(); af := AXIS_FEEDBACK.GetIdentity();
+rr := ROBOT_RESOURCE.GetReservation(); ar := AXIS_RESOURCE.GetReservation();
+OnValidateExecution := (r.nComponentId <> 0) AND (a.nComponentId <> 0) AND (r.nComponentId <> a.nComponentId)
+    AND (r.nComponentId = rf.nComponentId) AND (a.nComponentId = af.nComponentId)
+    AND (r.nComponentId = rr.nResourceId) AND (a.nComponentId = ar.nResourceId)
+    AND (nTargetToolId <> 0) AND (fRobotVelocity > 0.0) AND (fRobotAcceleration > 0.0)
+    AND (fAxisVelocity > 0.0) AND (fAxisAcceleration > 0.0) AND (tStepTimeout > T#0S);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAcceptParameters" Id="{6f77a254-e894-44e5-a49a-01b8b7e9a482}">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[_robot := ROBOT; _axis := AXIS; _rr := ROBOT_RESOURCE; _ar := AXIS_RESOURCE;
+_rf := ROBOT_FEEDBACK; _af := AXIS_FEEDBACK; _manipulator := MANIPULATOR; _targetTool := nTargetToolId;
+_oldTool := MANIPULATOR.GetActiveToolId(); _timeout := tStepTimeout;
+_safe.fVelocity := fRobotVelocity; _safe.fAcceleration := fRobotAcceleration; _approach := _safe; _change := _safe;
+_axisMove.fVelocity := fAxisVelocity; _axisMove.fAcceleration := fAxisAcceleration;
+IF (_oldTool = 0) OR (_rf.LoadSkillPoint(sSafePoint, stTarget => _safe.stTarget) <> E_Result.SUCCESS)
+    OR (_rf.LoadSkillPoint(sApproachPoint, stTarget => _approach.stTarget) <> E_Result.SUCCESS)
+    OR (_rf.LoadSkillPoint(sChangePoint, stTarget => _change.stTarget) <> E_Result.SUCCESS)
+    OR (_af.LoadSkillPoint(sAxisPoint, stTarget => _axisMove.stTarget) <> E_Result.SUCCESS) THEN RETURN; END_IF
+OnAcceptParameters := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnDefineResources" Id="{b2dd748f-a96a-45a0-afdd-ad55310256b3}">
+      <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequireResource(_rr); RequireResource(_ar);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnStart" Id="{80b322c5-3bfa-4194-a27d-65c51e6fb907}">
+      <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[nExchangeExecutionId := 0; nExchangeContextId := 0; nRequestedToolId := 0; bExchangeRequested := FALSE; _id := 0;
+OnStart := bApplicationPermit AND bOldToolConfirmed AND SetStep(0, 'Robot safe position');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="MoveStep" Id="{a7aac10a-8dab-4687-a16a-0005996cfd5b}">
+      <Declaration><![CDATA[METHOD PRIVATE MoveStep
+VAR_INPUT
+    device : I_MotionCommands;
+    param : ST_CommandParam;
+    bJoint, bMotionPermit : BOOL;
+    nextStep : DINT;
+    sLabel : STRING(80);
+END_VAR
+VAR
+    req : ST_ExecutionRequest;
+    rec : ST_ExecutionReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bMotionPermit THEN RETURN; END_IF
+IF _id = 0 THEN
+    req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Tool change motion request unavailable'); RETURN; END_IF
+    IF bJoint THEN rec := device.MoveJ(req, param, 0); ELSE rec := device.MoveL(req, param, 0); END_IF
+    _id := rec.nExecutionId; RegisterExecution(device, rec);
+ELSIF WaitForExecution(device, _id) THEN
+    _id := 0; SetStep(nextStep, sLabel);
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetExchangeGrant" Id="{4b204fe8-f13c-41d4-a3d3-889d4bdafaee}">
+      <Declaration><![CDATA[METHOD PUBLIC GetExchangeGrant : ST_ResourceRequest
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF bExchangeRequested AND (status.eState = E_ExecutionState.EXECUTING) AND (GetStep() = 40) THEN GetExchangeGrant := GetResourceGrant(_rr); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecute" Id="{6588b353-15ff-4a98-ae36-5bea25667e8f}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecute
+VAR
+    st : ST_ExecutionControlStatus;
+    rm, am : ST_MotionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN bExchangeRequested := FALSE; Fail('Tool change permit lost'); RETURN; END_IF
+IF GetStepTime() >= _timeout THEN bExchangeRequested := FALSE; Fail('Tool change step timeout'); RETURN; END_IF
+IF (GetStep() < 40) AND (NOT bOldToolConfirmed OR (_manipulator.GetActiveToolId() <> _oldTool)) THEN Fail('Old tool confirmation lost'); RETURN; END_IF
+CASE GetStep() OF
+0: IF _oldTool = _targetTool THEN Complete(); ELSE MoveStep(_robot, _safe, TRUE, bRobotMotionPermit, 10, 'Position changer axis'); END_IF
+10: MoveStep(_axis, _axisMove, FALSE, bAxisMotionPermit, 20, 'Approach changer');
+20: MoveStep(_robot, _approach, TRUE, bRobotMotionPermit, 30, 'Enter changer');
+30: MoveStep(_robot, _change, TRUE, bRobotMotionPermit, 40, 'Wait for physical tool and TCP confirmation');
+40:
+    rm := _rf.GetMotionStatus(); am := _af.GetMotionStatus();
+    IF NOT rm.bFeedbackValid OR NOT rm.bMotionStopped OR NOT am.bFeedbackValid OR NOT am.bMotionStopped THEN
+        bExchangeRequested := FALSE; Fail('Changer standstill lost'); RETURN;
+    END_IF
+    st := GetExecutionContext(); nExchangeExecutionId := st.nExecutionId; nExchangeContextId := st.nContextId; nRequestedToolId := _targetTool;
+    bExchangeRequested := TRUE;
+    IF bNewToolConfirmed AND (nConfirmedExecutionId = nExchangeExecutionId) AND (nConfirmedContextId = nExchangeContextId)
+        AND (_manipulator.GetActiveToolId() = _targetTool) THEN
+        bExchangeRequested := FALSE; SetStep(50, 'Withdraw from changer');
+    END_IF
+50:
+    IF NOT bNewToolConfirmed OR (_manipulator.GetActiveToolId() <> _targetTool) THEN Fail('New tool confirmation lost'); RETURN; END_IF
+    MoveStep(_robot, _approach, TRUE, bRobotMotionPermit, 60, 'Complete');
+60: Complete();
+ELSE Fail('Unknown tool change step');
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnCheckContinuation" Id="{7907b95d-c28a-41b9-a7ec-1073e9702eb9}">
+      <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE; // Reconcile tool and station after interruption.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAbortExecution" Id="{3896857c-9613-4a0d-a163-a865838ba56e}">
+      <Declaration><![CDATA[METHOD PROTECTED OnAbortExecution
+]]></Declaration>
+      <Implementation><ST><![CDATA[bExchangeRequested := FALSE; SUPER^.OnAbortExecution();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecutionFinished" Id="{c7bc48b1-8f42-4d54-bd91-f462012a1702}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecutionFinished
+VAR_INPUT
+    stResult : ST_ExecutionResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[bExchangeRequested := FALSE;
+SUPER^.OnExecutionFinished(stResult);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -9,6 +9,7 @@ VAR_INPUT
     Param : ST_ManipulationParameters;
     bApplicationPermit : BOOL;
     bConditionFeedbackValid, bPressed, bRetractPermitted : BOOL;
+    bHoldPermitted : BOOL := TRUE; // External process interlock; not a safety function.
 END_VAR
 VAR
     _robot : I_MotionCommands;
@@ -168,6 +169,7 @@ IF WaitForExecution(_robot, _motionId) THEN SetStep(nNext, sStepLabel); END_IF
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('Application permission lost'); RETURN; END_IF
 IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('Skill step timeout'); RETURN; END_IF
+IF (GetStep() = 30) AND (NOT bHoldPermitted OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN Fail('Button hold feedback or permit lost'); RETURN; END_IF
 IF (GetStep() = 40) AND (NOT bConditionFeedbackValid OR NOT bRetractPermitted) THEN Fail('Retract permission lost'); RETURN; END_IF
 CASE GetStep() OF
     0: MoveStep(_approach, TRUE, 0.0, 10, 'Press target');
@@ -192,6 +194,7 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE;
 IF NOT bApplicationPermit THEN RETURN; END_IF
+IF (GetStep() = 30) AND (NOT bHoldPermitted OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN RETURN; END_IF
 IF (GetStep() = 40) AND (NOT bConditionFeedbackValid OR NOT bRetractPermitted) THEN RETURN; END_IF
 OnCheckContinuation := SUPER^.OnCheckContinuation();
 ]]></ST></Implementation>
@@ -216,6 +219,21 @@ child := GetRegisteredExecutionStatus(_robot, _motionId);
 IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN RETURN; END_IF
 identity := GetIdentity();
 ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnLifecycleObserved" Id="{c7bc48b1-8f42-4d54-bd91-f462012a1701}">
+      <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
+VAR
+    status : ST_ExecutionControlStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[status := GetExecutionContext();
+IF ((status.eState = E_ExecutionState.PAUSED) OR (status.eState = E_ExecutionState.PAUSING))
+    AND (GetStep() = 30) AND (NOT bApplicationPermit OR NOT bHoldPermitted
+    OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN
+    Fail('Button hold feedback or permit lost while paused');
+END_IF
+SUPER^.OnLifecycleObserved();
 ]]></ST></Implementation>
     </Method>
   </POU>

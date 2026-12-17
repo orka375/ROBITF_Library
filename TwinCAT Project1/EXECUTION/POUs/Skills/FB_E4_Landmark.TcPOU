@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_E4_Landmark" Id="{62e35839-41d7-4bd1-ab61-3cc0b29d7b63}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_Landmark EXTENDS FB_E3_Skill
+VAR_INPUT
+    ROBOT : I_MotionCommands;
+    ROBOT_FEEDBACK : I_OperationMotion;
+    ROBOT_RESOURCE, CAMERA_RESOURCE : I_Resource;
+    CAMERA : I_CameraCommands;
+    sPhotoPoint : STRING(80) := 'PHOTO_STATION1';
+    nScene : INT := 2;
+    fJointVelocity, fJointAcceleration : LREAL;
+    tStepTimeout : TIME := T#120S;
+    bApplicationPermit, bDocked, bCalibrationConfirmed : BOOL;
+    // Vision integration must validate geometry and return the exact measurement and context.
+    bObservationValid : BOOL;
+    nObservationExecutionId, nObservationContextId : ULINT;
+    stObservedBaseCRF : ST_Pose;
+END_VAR
+VAR_OUTPUT
+    nMeasurementExecutionId, nMeasurementContextId : ULINT;
+    Measurement : ST_CameraResponse;
+    stPhotoTCP, stBaseCRF : ST_Pose;
+    bResultValid : BOOL;
+END_VAR
+VAR
+    _robot : I_MotionCommands;
+    _feedback : I_OperationMotion;
+    _rr, _cr : I_Resource;
+    _camera : I_CameraCommands;
+    _move : ST_CommandParam;
+    _runScene : INT;
+    _timeout : TIME;
+    _id : ULINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit inherited cycle.
+]]></ST></Implementation>
+    <Method Name="OnValidateExecution" Id="{321bbb87-5d1a-4350-a369-5833734e4a13}">
+      <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+VAR
+    a,b,c : ST_ComponentIdentity;
+    r1,r2 : ST_ResourceReservation;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed OR (ROBOT = 0) OR (ROBOT_FEEDBACK = 0)
+    OR (ROBOT_RESOURCE = 0) OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
+a := ROBOT.GetIdentity(); b := ROBOT_FEEDBACK.GetIdentity(); c := CAMERA.GetIdentity();
+r1 := ROBOT_RESOURCE.GetReservation(); r2 := CAMERA_RESOURCE.GetReservation();
+OnValidateExecution := (a.nComponentId <> 0) AND (a.nComponentId = b.nComponentId)
+    AND (a.nComponentId = r1.nResourceId) AND (c.nComponentId <> 0) AND (c.nComponentId = r2.nResourceId)
+    AND (sPhotoPoint <> '') AND (nScene >= 0) AND (fJointVelocity > 0.0) AND (fJointAcceleration > 0.0) AND (tStepTimeout > T#0S);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnAcceptParameters" Id="{fc2d0909-9feb-4242-ab8f-368f390fe528}">
+      <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[_robot := ROBOT; _feedback := ROBOT_FEEDBACK; _rr := ROBOT_RESOURCE; _camera := CAMERA; _cr := CAMERA_RESOURCE;
+_runScene := nScene; _timeout := tStepTimeout; _move.fVelocity := fJointVelocity; _move.fAcceleration := fJointAcceleration;
+OnAcceptParameters := _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget) = E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnDefineResources" Id="{1d963904-522e-429a-a632-00ccda388c04}">
+      <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
+]]></Declaration>
+      <Implementation><ST><![CDATA[RequireResource(_rr); RequireResource(_cr);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnStart" Id="{78f545fc-2e8b-427e-a004-611599907465}">
+      <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[bResultValid := FALSE; nMeasurementExecutionId := 0; nMeasurementContextId := 0; _id := 0;
+OnStart := bApplicationPermit AND bDocked AND bCalibrationConfirmed AND SetStep(0, 'Move to photo point');
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnExecute" Id="{af889d74-02a4-4f7c-a969-c968583a7a0d}">
+      <Declaration><![CDATA[METHOD PROTECTED OnExecute
+VAR
+    req : ST_ExecutionRequest;
+    rec : ST_ExecutionReceipt;
+    param : ST_CommandParam;
+    status : ST_ExecutionControlStatus;
+    motion : ST_MotionStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed THEN Fail('Landmark permit or docking lost'); RETURN; END_IF
+IF GetStepTime() >= _timeout THEN Fail('Landmark step timeout'); RETURN; END_IF
+CASE GetStep() OF
+0:
+    IF IsFirstScan() THEN
+        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Photo move request unavailable'); RETURN; END_IF
+        rec := _robot.MoveJ(req, _move, 0); _id := rec.nExecutionId; RegisterExecution(_robot, rec);
+    ELSIF WaitForExecution(_robot, _id) THEN SetStep(10, 'Select camera scene'); END_IF
+10, 20:
+    motion := _feedback.GetMotionStatus();
+    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    IF IsFirstScan() THEN
+        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Camera request unavailable'); RETURN; END_IF
+        param.nValue := _runScene;
+        IF GetStep() = 10 THEN rec := _camera.SwitchSceneCommand(req, param); ELSE rec := _camera.MeasureCommand(req, param); END_IF
+        _id := rec.nExecutionId; RegisterExecution(_camera, rec);
+    ELSIF WaitForExecution(_camera, _id) THEN
+        IF GetStep() = 10 THEN SetStep(20, 'Measure landmark');
+        ELSE
+            status := GetRegisteredExecutionStatus(_camera, _id);
+            Measurement := _camera.GetCameraExecutionResponse(_id);
+            IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN Fail('Camera response not correlated'); RETURN; END_IF
+            stPhotoTCP := motion.stTCPPosition;
+            nMeasurementExecutionId := _id;
+            status := GetExecutionContext(); nMeasurementContextId := status.nContextId;
+            SetStep(30, 'Wait for calibrated landmark result');
+        END_IF
+    END_IF
+30:
+    motion := _feedback.GetMotionStatus();
+    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    IF bObservationValid AND (nObservationExecutionId = nMeasurementExecutionId)
+        AND (nObservationContextId = nMeasurementContextId) AND (nMeasurementExecutionId <> 0) THEN
+        IF NOT F_IsFinitePose(stObservedBaseCRF) THEN Fail('Invalid landmark frame'); RETURN; END_IF
+        IF NOT _robot.SetExecutionCustomFrame(GetResourceGrant(_rr), stObservedBaseCRF) THEN Fail('Custom frame rejected'); RETURN; END_IF
+        stBaseCRF := stObservedBaseCRF; bResultValid := TRUE; Complete();
+    END_IF
+ELSE Fail('Unknown landmark step');
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnCheckContinuation" Id="{ee36e5c3-40fb-42c3-acb0-0f7effad408a}">
+      <Declaration><![CDATA[METHOD PROTECTED OnCheckContinuation : E_ContinuationMode
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE; // Fresh acquisition required after interruption.
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -2254,5 +2254,27 @@ IF CommandExecutionActive() OR NOT CanUseResource(stGrant) OR (sName = '')
 SaveExecutionPoint := SaveSkillPoint(sName, stTarget, _resourceNativeToken);
 ]]></ST></Implementation>
     </Method>
+    <Method Name="ExecutionResourceAtStandstill" Id="{d09d75d5-f50b-4bb1-af9c-22b1ef9f86d8}">
+      <Declaration><![CDATA[METHOD PROTECTED ExecutionResourceAtStandstill : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ExecutionResourceAtStandstill := CanUseResource(stGrant) AND NOT CommandExecutionActive()
+    AND NOT _commandPending AND stMotionStatus.bFeedbackValid AND stMotionStatus.bMotionStopped
+    AND (GetState() = E_ComponentState.EXECUTING) AND NOT _stopRequested;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SetExecutionCustomFrame" Id="{488b65ba-0b1a-4fe1-af76-cdf7f9cad51a}">
+      <Declaration><![CDATA[METHOD PUBLIC SetExecutionCustomFrame : BOOL
+VAR_INPUT
+    stGrant : ST_ResourceRequest;
+    stPose : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT ExecutionResourceAtStandstill(stGrant) OR NOT F_IsFinitePose(stPose) THEN RETURN; END_IF
+SetExecutionCustomFrame := _frames.SetCustomFrame(stPose);
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>
