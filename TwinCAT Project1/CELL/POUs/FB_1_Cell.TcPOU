@@ -501,8 +501,8 @@ ReadEntry.bWarning := FALSE;
 FOR i := 1 TO st.nDiagnosticCount DO
     diag := ip.GetDiagnostic(i);
     IF diag.bValid AND diag.bActive THEN
-        IF diag.eSeverity = E_Severity.Warning THEN ReadEntry.bWarning := TRUE; END_IF
-        IF (diag.eSeverity = E_Severity.Error) OR (diag.eSeverity = E_Severity.Critical) THEN ReadEntry.bError := TRUE; END_IF
+        IF diag.eSeverity = COMMON.E_Severity.Warning THEN ReadEntry.bWarning := TRUE; END_IF
+        IF (diag.eSeverity = COMMON.E_Severity.Error) OR (diag.eSeverity = COMMON.E_Severity.Critical) THEN ReadEntry.bError := TRUE; END_IF
     END_IF
 END_FOR
 IF ReadEntry.bError THEN ReadEntry.bReady := FALSE; END_IF

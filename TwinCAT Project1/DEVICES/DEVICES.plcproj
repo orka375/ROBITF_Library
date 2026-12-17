@@ -27,10 +27,10 @@
     <Compile Include="POUs\Device\FB_D1_Device.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_D2_MotionDevice.TcPOU">
+    <Compile Include="POUs\Motion\FB_U_FrameManager.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_U_FrameManager.TcPOU">
+    <Compile Include="POUs\Motion\FB_D2_MotionDevice.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Motion\FB_D3_Robot.TcPOU">
