@@ -1,6 +1,11 @@
 <?xml version="1.0"?>
 <TcSmProject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.24">
 	<Project ProjectGUID="{1B3CA6B4-372B-496B-99AD-224F2B27A720}" Target64Bit="true" ShowHideConfigurations="#x6">
+		<System>
+			<TypeSystem>
+				<AdditionalTmcFile Name="Events" File="Events.tmc"/>
+			</TypeSystem>
+		</System>
 		<Plc>
 			<Project GUID="{4B5AD463-5570-44EB-9C1E-78A17286BE21}" Name="CORE" PrjFilePath="CORE\CORE.plcproj" TmcFilePath="CORE\CORE.tmc" ReloadTmc="true" AmsPort="851" FileArchiveSettings="#x000e" SymbolicMapping="true">
 				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{2048F657-2133-E192-264F-ECBB0655B7C2}" TmcPath="CORE\CORE.tmc">
