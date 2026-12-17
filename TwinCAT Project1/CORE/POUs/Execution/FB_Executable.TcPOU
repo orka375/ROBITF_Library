@@ -66,6 +66,8 @@ IF _active AND (GetState() = E_ComponentState.EXECUTING) AND NOT _holdRequested 
     _sequence       := nNext;
     _childCount     := 0;
     AdvanceSequence := TRUE;
+    MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION',
+        sMessage := CONCAT('Step ', DINT_TO_STRING(nNext)));
 END_IF
 ]]></ST>
       </Implementation>
@@ -332,6 +334,9 @@ IF Execute.bAccepted AND NOT old.bValid THEN
     _continuation        := E_ContinuationPolicy.ContinueExecution;
     _childCount          := 0;
     OnAcceptedExecution(); // Copy typed inputs here. Never repeat on duplicate request.
+    MESSENGER.WriteTagged(sSource := MESSENGER.sDefaultSource, sGroup := 'EXECUTION',
+        Component := LEFT(MESSENGER.sDefaultGroup, 32), Detail := UDINT_TO_STRING(_executionId),
+        Message := 'Execution accepted');
 END_IF
 ]]></ST>
       </Implementation>
@@ -360,6 +365,14 @@ _needsRecovery     := FALSE;
 _resumePending     := FALSE;
 _completeRequested := FALSE;
 _childCount        := 0;
+CASE eOutcome OF
+    E_ExecutionOutcome.Completed:
+        MESSENGER.Info(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution completed');
+    E_ExecutionOutcome.Stopped:
+        MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution stopped');
+    E_ExecutionOutcome.Failed:
+        MESSENGER.Error(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION', sMessage := 'Execution failed');
+END_CASE
 ]]></ST>
       </Implementation>
     </Method>

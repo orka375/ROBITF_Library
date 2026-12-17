@@ -7,7 +7,7 @@ VAR
     _fsm                  : FB_StateMachine;
     _dispatcher           : FB_TransitionManager;
     _requests             : FB_RequestManager;
-    _messenger            : FB_Messenger;
+    MESSENGER            : FB_Messenger;
     _setup                : ST_SetupContext;
     _settings             : ST_Settings_Base;
     _candidate            : ST_Settings_Base;
@@ -24,6 +24,8 @@ VAR
 END_VAR
 
 VAR_INPUT
+    sLogSource : STRING(255); // Optional configured source.
+    sLogGroup  : STRING(80);  // Optional configured first tag.
     bHmiControlEnabled : BOOL := FALSE;
     nHmiCallerId : UDINT;
 END_VAR
@@ -255,7 +257,7 @@ ELSE
                 d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Completion);
                 IF (d = E_TransitionDecision.Allow) AND NOT _fault THEN
                     _recoveryAcknowledged := FALSE;
-                    _messenger.Clear();
+                    MESSENGER.Clear();
                     _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
                 END_IF
             END_IF
@@ -279,7 +281,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetDiagnostic := _messenger.Get(nIndex);
+        <ST><![CDATA[GetDiagnostic := MESSENGER.Get(nIndex);
 ]]></ST>
       </Implementation>
     </Method>
@@ -328,7 +330,7 @@ GetStatus.bRecoveryPending := _fault OR (GetStatus.eState = E_ComponentState.FAU
                               = E_ComponentState.RECOVERING);
 stActive                   := _requests.Active();
 GetStatus.nActiveRequestId := stActive.nRequestId;
-GetStatus.nDiagnosticCount := _messenger.Count();
+GetStatus.nDiagnosticCount := MESSENGER.Count();
 ]]></ST>
       </Implementation>
     </Method>
@@ -375,7 +377,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[_fault                := TRUE;
 _recoveryAcknowledged := FALSE;
-_messenger.SetFault(_setup.stIdentity.nComponentId, nDiagnosticId, sMessage);
+MESSENGER.SetFault(_setup.stIdentity.nComponentId, nDiagnosticId, sMessage);
 ]]></ST>
       </Implementation>
     </Method>
@@ -412,6 +414,14 @@ IF _setupValid THEN
 END_IF
 _setup      := stContext;
 _setupValid := TRUE;
+MESSENGER.sDefaultSource := sLogSource;
+IF MESSENGER.sDefaultSource = '' THEN
+    MESSENGER.sDefaultSource := CONCAT(CONCAT(stContext.stIdentity.sName, '#'), UDINT_TO_STRING(stContext.stIdentity.nComponentId));
+END_IF
+MESSENGER.sDefaultGroup := sLogGroup;
+IF MESSENGER.sDefaultGroup = '' THEN
+    MESSENGER.sDefaultGroup := stContext.stIdentity.sName;
+END_IF
 _dispatcher.Seal();
 Setup.bPassed := TRUE;
 ]]></ST>
@@ -540,6 +550,8 @@ eEnter := _dispatcher.DispatchEnter(stc);
 IF (eExit <> E_Result.SUCCESS) OR (eEnter <> E_Result.SUCCESS) THEN ReportFault(102, 'State hook failed');
 END_IF
 TRANSITION := E_TransitionDecision.Allow;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'LIFECYCLE',
+    sMessage := CONCAT(TO_STRING(stc.eFromState), CONCAT(' -> ', TO_STRING(eTarget))));
 ]]></ST>
       </Implementation>
     </Method>
@@ -554,7 +566,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_messenger.Raise(_setup.stIdentity.nComponentId,
+        <ST><![CDATA[MESSENGER.Raise(_setup.stIdentity.nComponentId,
                  nDiagnosticId,
                  eSeverity,
                  eCategory,
@@ -578,7 +590,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_messenger.Resolve(_setup.stIdentity.nComponentId, nDiagnosticId);
+        <ST><![CDATA[MESSENGER.Resolve(_setup.stIdentity.nComponentId, nDiagnosticId);
 ]]></ST>
       </Implementation>
     </Method>
@@ -589,7 +601,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[AcknowledgeDiagnostic := _messenger.Acknowledge(nIndex);
+        <ST><![CDATA[AcknowledgeDiagnostic := MESSENGER.Acknowledge(nIndex);
 ]]></ST>
       </Implementation>
     </Method>
@@ -605,7 +617,7 @@ VAR_INPUT
     nCauseDiagnosticId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_messenger.RaiseDetailed(_setup.stIdentity.nComponentId,
+      <Implementation><ST><![CDATA[MESSENGER.RaiseDetailed(_setup.stIdentity.nComponentId,
                          nDiagnosticId,
                          eSeverity,
                          eCategory,
@@ -630,7 +642,7 @@ VAR_INPUT
     stNativeError : ST_NativeError;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_messenger.ResolveDetailed(_setup.stIdentity.nComponentId, nDiagnosticId, stNativeError);
+      <Implementation><ST><![CDATA[MESSENGER.ResolveDetailed(_setup.stIdentity.nComponentId, nDiagnosticId, stNativeError);
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetOwnerId" Id="{2ca79764-10fb-44be-b5cb-000000000072}" FolderPath="04_Status\">
@@ -721,15 +733,15 @@ HMI_COMPONENT_S.bCanStart := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E
 HMI_COMPONENT_S.bCanStop := HMI_COMPONENT_S.bControlEnabled AND (GetState() <> E_ComponentState.UNAVAILABLE) AND (GetState() <> E_ComponentState.STOPPED);
 HMI_COMPONENT_S.bCanReset := HMI_COMPONENT_S.bControlEnabled AND ((GetState() = E_ComponentState.FAULTED) OR (GetState() = E_ComponentState.STOPPED));
 HMI_COMPONENT_S.bCanRecover := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.RECOVERY_REQUIRED);
-HMI_COMPONENT_S.bError := _messenger.HasActiveErrors() OR (GetState() = E_ComponentState.FAULTED);
+HMI_COMPONENT_S.bError := MESSENGER.HasActiveErrors() OR (GetState() = E_ComponentState.FAULTED);
 HMI_COMPONENT_S.bWarning := FALSE;
-FOR i := 1 TO _messenger.Count() DO
-    diag := _messenger.Get(i);
+FOR i := 1 TO MESSENGER.Count() DO
+    diag := MESSENGER.Get(i);
     IF diag.bActive AND (diag.eSeverity = E_Severity.Warning) THEN HMI_COMPONENT_S.bWarning := TRUE; END_IF
 END_FOR
 HMI_MESSENGER_S.bErrorActive := HMI_COMPONENT_S.bError;
 HMI_MESSENGER_S.bWarningActive := HMI_COMPONENT_S.bWarning;
-HMI_MESSENGER_S.nMessageCount := _messenger.Count();
+HMI_MESSENGER_S.nMessageCount := MESSENGER.Count();
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{ae3252d8-eda4-4459-9bd0-79bc07106d32}" FolderPath="HMI\">

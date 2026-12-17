@@ -320,6 +320,7 @@ VAR_INPUT
 END_VAR
 
 VAR
+    previousConnection : E_CommState;
     identity : ST_ComponentIdentity;
     reqres   : ST_RequestResult;
 END_VAR
@@ -350,7 +351,22 @@ ProcessDeviceFeedback(stContext.tCycleTime);
 ProcessErrors();
 ProcessReaction(stContext.tCycleTime);
 ProcessAutomaticRecovery(stContext.tCycleTime);
+previousConnection := _connection;
 ProcessLink(stContext.tCycleTime);
+IF _connection <> previousConnection THEN
+    CASE _connection OF
+        E_CommState.eConnected:
+            MESSENGER.Info(sSource := MESSENGER.sDefaultSource, Category := 'COMM', sMessage := 'Connected');
+        E_CommState.eDisconnected:
+            IF previousConnection = E_CommState.eConnected THEN
+                MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'COMM', sMessage := 'Connection lost');
+            ELSE
+                MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'COMM', sMessage := 'Disconnected');
+            END_IF
+        ELSE
+            MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'COMM', sMessage := 'Connection transitioning');
+    END_CASE
+END_IF
 ProcessSynchronization(stContext.tCycleTime);
 // Lifecycle stop/fault is processed before any new native command dispatch.
 SUPER^.Cyclic(stContext);

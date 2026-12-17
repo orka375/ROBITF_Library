@@ -3,6 +3,17 @@
   <POU Name="FB_Messenger" Id="{4e6478dd-bde0-4a16-9f8b-000000000014}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_Messenger
 
+VAR_INPUT
+    sDefaultSource : STRING(255);
+    sDefaultGroup  : STRING(80);
+END_VAR
+VAR_OUTPUT
+    bLogPublicationFailed       : BOOL;
+    bEventSourceInvalid         : BOOL;
+    hrLastLogPublicationFailure : HRESULT;
+    hrLastEventLogger           : HRESULT;
+END_VAR
+
 VAR
     _entries  : ARRAY[1..16] OF ST_DiagnosticEntry;
     _count    : UINT;
@@ -14,6 +25,7 @@ END_VAR
     <Folder Name="01_Messages" Id="{7eec2abd-72f5-4f17-8925-000000000029}" />
     <Folder Name="02_Resolution" Id="{7eec2abd-72f5-4f17-8925-00000000002a}" />
     <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-00000000002b}" />
+    <Folder Name="04_EventLogger" Id="{f27b0e7c-008d-48ba-b73f-d20614aac6c2}" />
     <Method Name="SetFault" Id="{4e6478dd-bde0-4a16-9f8b-000000000015}" FolderPath="01_Messages\">
       <Declaration><![CDATA[METHOD PUBLIC SetFault
 VAR_INPUT
@@ -189,6 +201,9 @@ _entries[idx].eCategory                                                     := e
 _entries[idx].sMessage                                                      := sMessage;
 IF _entries[idx].nOccurrences < 16#FFFFFFFF THEN _entries[idx].nOccurrences := _entries[idx].nOccurrences + 1;
 END_IF
+// Only publish a new or reactivated diagnostic, never repeat an active entry each cycle.
+PublishDiagnostic(nSourceId := nSourceId, nDiagnosticId := nDiagnosticId,
+    eSeverity := eSeverity, eCategory := eCategory, sMessage := sMessage);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ResolveDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000011}" FolderPath="02_Resolution\">
@@ -211,6 +226,211 @@ END_VAR
         AND (_entries[i].stNativeError.nChannel = stNativeError.nChannel) THEN _entries[i].bActive := FALSE;
     END_IF
 END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Trace" Id="{6196b5c2-246f-4d3b-8624-ed542aacccd3}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC Trace : BOOL
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Trace := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
+    Severity := TcEventSeverity.Verbose);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Info" Id="{968ec514-dcc4-4150-b536-86684706d94b}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC Info : BOOL
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Info := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
+    Severity := TcEventSeverity.Info);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Warning" Id="{03952aeb-f52b-463c-bcf6-b47d06dfd92e}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC Warning : BOOL
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Warning := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
+    Severity := TcEventSeverity.Warning);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Error" Id="{913e5bb1-6d73-4f7b-9c4e-b5b3d05fb3b6}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC Error : BOOL
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Error := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
+    Severity := TcEventSeverity.Error);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="WriteTagged" Id="{712f9647-c0fc-4f18-a626-c1d4c2cdc66d}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC WriteTagged : BOOL
+VAR_INPUT
+    sSource   : STRING(255);
+    sGroup    : STRING(80);
+    Component : STRING(32) := '';
+    Detail    : STRING(32) := '';
+    Message   : STRING(255);
+    Severity  : TcEventSeverity := TcEventSeverity.Info;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[WriteTagged := WriteLog(sSource := sSource,
+    sMessage := FormatTags(sGroup := sGroup, Component := Component, Detail := Detail, Message := Message),
+    Severity := Severity);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FormatTags" Id="{1e7a0610-05cb-44c1-9737-32c957418bba}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC FormatTags : STRING(255)
+VAR_INPUT
+    sGroup    : STRING(80);
+    Component : STRING(32) := '';
+    Detail    : STRING(32) := '';
+    Message   : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FormatTags := F_FormatMessageTags(sGroup := sGroup, Component := Component, Detail := Detail, Message := Message);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="WriteLog" Id="{f46a330f-2546-41db-a204-c566ab468212}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PUBLIC WriteLog : BOOL
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+    Severity : TcEventSeverity := TcEventSeverity.Info;
+END_VAR
+VAR
+    eventEntry : TcEventEntry;
+    line       : STRING(255);
+    hr         : HRESULT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[WriteLog := FALSE;
+IF (Severity = TcEventSeverity.Verbose) AND NOT GVL_Messaging.COMMAND_TRACE THEN
+    WriteLog := TRUE;
+    RETURN;
+END_IF
+IF sSource = '' THEN
+    bEventSourceInvalid := TRUE;
+    RETURN;
+END_IF
+CASE Severity OF
+    TcEventSeverity.Verbose: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeTrace;
+    TcEventSeverity.Info: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeInfo;
+    TcEventSeverity.Warning: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeWarning;
+    TcEventSeverity.Error: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeError;
+    TcEventSeverity.Critical: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeCritical;
+ELSE
+    RETURN;
+END_CASE
+line := FormatMessage(sSource := sSource, Category := Category, sMessage := sMessage);
+hr := PublishMessage(Event := eventEntry, SourcePath := sSource, Text := line);
+hrLastEventLogger := hr;
+WriteLog := SUCCEEDED(hr);
+IF NOT WriteLog THEN
+    hrLastLogPublicationFailure := hr;
+    bLogPublicationFailed := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FormatMessage" Id="{54ea8e34-0f68-42f1-a334-d481f8c904f1}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PRIVATE FormatMessage : STRING(255)
+VAR_INPUT
+    sSource  : STRING(255);
+    Category : STRING(32) := '';
+    sMessage : STRING(255);
+END_VAR
+VAR
+    root      : STRING(255);
+    groupName : STRING(80);
+    part      : STRING(32);
+    separator : INT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF LEFT(sMessage, 1) = '[' THEN
+    FormatMessage := sMessage;
+    RETURN;
+END_IF
+IF (sDefaultGroup <> '') AND (sSource = sDefaultSource) THEN
+    groupName := sDefaultGroup;
+ELSE
+    root := sSource;
+    separator := FIND(root, 'MAIN.');
+    IF separator > 0 THEN
+        root := RIGHT(root, LEN(root) - separator - 4);
+    END_IF
+    separator := FIND(root, '.');
+    IF separator > 0 THEN root := LEFT(root, separator - 1); END_IF
+    groupName := LEFT(root, 80);
+END_IF
+IF groupName = '' THEN groupName := 'UNKNOWN'; END_IF
+part := Category;
+IF part = 'UNIT' THEN part := ''; END_IF
+FormatMessage := FormatTags(sGroup := groupName, Component := part, Message := sMessage);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PublishMessage" Id="{95251c4e-6074-4dff-8993-c306fb18f184}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PRIVATE PublishMessage : HRESULT
+VAR_INPUT
+    Event      : TcEventEntry;
+    SourcePath : STRING(255);
+    Text       : STRING(255);
+END_VAR
+VAR
+    messageFB : FB_TcMessage;
+    sourceFB  : FB_TcSourceInfo;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[sourceFB.Clear();
+sourceFB.sName := SourcePath;
+sourceFB.nId := 0;
+PublishMessage := messageFB.CreateEx(stEventEntry := Event, ipSourceInfo := sourceFB);
+IF FAILED(PublishMessage) THEN RETURN; END_IF
+messageFB.ipArguments.Clear().AddString(Text);
+PublishMessage := messageFB.Send(0);
+messageFB.Release();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PublishDiagnostic" Id="{caa15447-8155-407a-83b6-2d34077c26ec}" FolderPath="04_EventLogger\">
+      <Declaration><![CDATA[METHOD PRIVATE PublishDiagnostic
+VAR_INPUT
+    nSourceId     : UDINT;
+    nDiagnosticId : UDINT;
+    eSeverity     : E_Severity;
+    eCategory     : E_MessageCategories;
+    sMessage      : STRING(255);
+END_VAR
+VAR
+    source : STRING(255);
+    level  : TcEventSeverity;
+    body   : STRING(255);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[source := sDefaultSource;
+IF source = '' THEN source := CONCAT('Component#', UDINT_TO_STRING(nSourceId)); END_IF
+CASE eSeverity OF
+    E_Severity.Info: level := TcEventSeverity.Info;
+    E_Severity.Warning: level := TcEventSeverity.Warning;
+    E_Severity.Error: level := TcEventSeverity.Error;
+    E_Severity.Critical: level := TcEventSeverity.Critical;
+ELSE
+    RETURN;
+END_CASE
+body := CONCAT(CONCAT('Diagnostic ', UDINT_TO_STRING(nDiagnosticId)), CONCAT(': ', sMessage));
+WriteLog(sSource := source, Category := TO_STRING(eCategory), sMessage := body, Severity := level);
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -26,6 +26,20 @@
       <SubType>Content</SubType>
     </None>
   </ItemGroup>
+  <ItemGroup>
+    <PlaceholderReference Include="CORE">
+      <DefaultResolution>[CORE], * (Robitf)</DefaultResolution>
+      <Namespace>CORE</Namespace>
+    </PlaceholderReference>
+    <PlaceholderReference Include="COMMON">
+      <DefaultResolution>[COMMON], * (Robitf)</DefaultResolution>
+      <Namespace>COMMON</Namespace>
+    </PlaceholderReference>
+    <PlaceholderReference Include="Tc3_EventLogger">
+      <DefaultResolution>Tc3_EventLogger, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc3_EventLogger</Namespace>
+    </PlaceholderReference>
+  </ItemGroup>
   <ProjectExtensions>
     <PlcProjectOptions>
       <XmlArchive>

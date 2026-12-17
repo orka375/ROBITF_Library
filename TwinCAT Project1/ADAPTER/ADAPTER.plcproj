@@ -116,6 +116,10 @@
     <Folder Include="POUs\Tool" />
   </ItemGroup>
   <ItemGroup>
+    <PlaceholderReference Include="Tc3_EventLogger">
+      <DefaultResolution>Tc3_EventLogger, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc3_EventLogger</Namespace>
+    </PlaceholderReference>
     <PlaceholderReference Include="JSC_MC_Lib">
       <DefaultResolution>JSC_MC_Lib, * (Jenny Science AG)</DefaultResolution>
       <Namespace>Jenny_Science_Motion_Control_Library_TwinCAT3</Namespace>

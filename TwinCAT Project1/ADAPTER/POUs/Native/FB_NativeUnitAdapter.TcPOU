@@ -78,6 +78,8 @@ _sequence             := _sequence + 1;
 stNativeOut           := stRequest;
 stNativeOut.nSequence := _sequence;
 PublishNative         := TRUE;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'ADAPTER',
+    sMessage := CONCAT('Native request published: ', UDINT_TO_STRING(_sequence)));
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_Connect" Id="{af64b3c9-82d1-4e95-a731-00000000000a}" FolderPath="02_Lifecycle\">

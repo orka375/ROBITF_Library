@@ -25,6 +25,12 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="GVLs\GVL_Messaging.TcGVL">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Diagnostics\F_FormatMessageTags.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\HMI\Component\ST_HMI_COMPONENT_C.TcDUT">
       <SubType>Code</SubType>
     </Compile>
@@ -558,6 +564,8 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <Folder Include="GVLs" />
+    <Folder Include="POUs\Diagnostics" />
     <Folder Include="POUs" />
     <Folder Include="POUs\Geometry" />
     <Folder Include="POUs\Math" />
@@ -607,6 +615,10 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <PlaceholderReference Include="Tc2_Standard">
+      <DefaultResolution>Tc2_Standard, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc2_Standard</Namespace>
+    </PlaceholderReference>
     <PlaceholderReference Include="Tc2_Utilities">
       <DefaultResolution>Tc2_Utilities, * (Beckhoff Automation GmbH)</DefaultResolution>
       <Namespace>Tc2_Utilities</Namespace>

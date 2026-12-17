@@ -676,22 +676,38 @@ ctx.nOwnerId                := identity.nComponentId;
 ctx.nCycleOwnerId           := nCycleOwnerId;
 ctx.stIdentity.nComponentId := nMotionId;
 ctx.stIdentity.sName        := 'Motion';
-check                       := MOTION.Setup(ctx);
+IF MOTION.sLogGroup = '' THEN MOTION.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF MOTION.sLogSource = '' THEN
+    MOTION.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Motion#', UDINT_TO_STRING(nMotionId)));
+END_IF
+check := MOTION.Setup(ctx);
 IF NOT check.bPassed THEN RETURN;
 END_IF
 ctx.stIdentity.nComponentId := nSafetyId;
 ctx.stIdentity.sName        := 'Safety';
-check                       := SAFETY.Setup(ctx);
+IF SAFETY.sLogGroup = '' THEN SAFETY.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF SAFETY.sLogSource = '' THEN
+    SAFETY.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Safety#', UDINT_TO_STRING(nSafetyId)));
+END_IF
+check := SAFETY.Setup(ctx);
 IF NOT check.bPassed THEN RETURN;
 END_IF
 ctx.stIdentity.nComponentId := nPointId;
 ctx.stIdentity.sName        := 'Points';
-check                       := PM.Setup(ctx);
+IF PM.sLogGroup = '' THEN PM.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF PM.sLogSource = '' THEN
+    PM.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Points#', UDINT_TO_STRING(nPointId)));
+END_IF
+check := PM.Setup(ctx);
 IF NOT check.bPassed THEN RETURN;
 END_IF
 ctx.stIdentity.nComponentId := nJogId;
 ctx.stIdentity.sName        := 'Jog';
-check                       := JOG.Setup(ctx);
+IF JOG.sLogGroup = '' THEN JOG.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF JOG.sLogSource = '' THEN
+    JOG.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Jog#', UDINT_TO_STRING(nJogId)));
+END_IF
+check := JOG.Setup(ctx);
 IF NOT check.bPassed THEN RETURN;
 END_IF
 ipSelf := THIS^;
@@ -816,6 +832,8 @@ END_IF
 SubmitCommand                        := _boundComm.SubmitCommand(resolved);
 IF SubmitCommand THEN _lastCommandId := resolved.stSettings.ID;
     _commandPending := TRUE;
+    MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+        sMessage := CONCAT('Motion command accepted: ', UINT_TO_STRING(_lastCommandId)));
 END_IF
 ]]></ST>
       </Implementation>

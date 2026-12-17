@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <GVL Name="GVL_Messaging" Id="{05ca1286-cd3a-43ee-8206-1be978c842b6}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+    COMMAND_TRACE : BOOL := TRUE;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

@@ -90,6 +90,8 @@ _lease.nToken          := _nextToken;
 _lease.bReleasePending := FALSE;
 sLastRejectReason      := '';
 AcquireMotion          := _lease.nToken;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+    sMessage := CONCAT('Motion granted to ', UDINT_TO_STRING(nOwnerId)));
 ]]></ST></Implementation>
     </Method>
     <Method Name="HasMotionLease" Id="{b77b901e-415b-43ea-b5c0-00000000006a}" FolderPath="01_MotionOwnership\">
@@ -132,6 +134,8 @@ _lease.nOwnerId        := 0;
 _lease.eOwnerType      := E_MotionOwnerType.None;
 sLastRejectReason      := '';
 ReleaseMotion          := E_Result.SUCCESS;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+    sMessage := CONCAT('Motion released: ', UDINT_TO_STRING(nToken)));
 ]]></ST></Implementation>
     </Method>
     <Method Name="Inhibit" Id="{b77b901e-415b-43ea-b5c0-00000000006d}" FolderPath="04_Recovery\">

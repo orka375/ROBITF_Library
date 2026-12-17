@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="F_FormatMessageTags" Id="{8d633073-96d3-40cf-8940-2779115f0308}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION F_FormatMessageTags : STRING(255)
+VAR_INPUT
+    sGroup    : STRING(80);
+    Component : STRING(32) := '';
+    Detail    : STRING(32) := '';
+    Message   : STRING(255);
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_FormatMessageTags := CONCAT('[', CONCAT(sGroup, ']'));
+IF Component <> '' THEN
+    F_FormatMessageTags := CONCAT(F_FormatMessageTags, CONCAT(' [', CONCAT(Component, ']')));
+END_IF
+IF Detail <> '' THEN
+    F_FormatMessageTags := CONCAT(F_FormatMessageTags, CONCAT(' [', CONCAT(Detail, ']')));
+END_IF
+F_FormatMessageTags := CONCAT(F_FormatMessageTags, CONCAT(' ', Message));
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

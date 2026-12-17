@@ -67,6 +67,14 @@
     <Folder Include="POUs\Camera" />
   </ItemGroup>
   <ItemGroup>
+    <PlaceholderReference Include="Tc3_EventLogger">
+      <DefaultResolution>Tc3_EventLogger, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc3_EventLogger</Namespace>
+    </PlaceholderReference>
+    <PlaceholderReference Include="Tc2_Standard">
+      <DefaultResolution>Tc2_Standard, * (Beckhoff Automation GmbH)</DefaultResolution>
+      <Namespace>Tc2_Standard</Namespace>
+    </PlaceholderReference>
     <PlaceholderReference Include="COMMON">
       <DefaultResolution>[COMMON], * (Robitf)</DefaultResolution>
       <Namespace>COMMON</Namespace>
