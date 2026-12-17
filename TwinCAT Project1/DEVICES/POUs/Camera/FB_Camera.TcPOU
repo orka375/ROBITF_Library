@@ -28,7 +28,12 @@ END_VAR
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
 ]]></ST>
     </Implementation>
-    <Method Name="Setup" Id="{f39b82d1-70a4-4a9e-8d63-0000000000aa}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000006a}" />
+    <Folder Name="02_Commands" Id="{7eec2abd-72f5-4f17-8925-00000000006b}" />
+    <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-00000000006c}" />
+    <Folder Name="04_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000006d}" />
+    <Folder Name="05_SkillInterface" Id="{7eec2abd-72f5-4f17-8925-00000000006e}" />
+    <Method Name="Setup" Id="{f39b82d1-70a4-4a9e-8d63-0000000000aa}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
 VAR_INPUT
     stContext : ST_SetupContext;
@@ -48,7 +53,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ab}">
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ab}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 VAR
     status     : ST_ControllerStatus;
@@ -68,7 +73,7 @@ OnReadyCheck := (status.bConnected AND status.bOperational AND status.bControlle
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Measure" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ac}">
+    <Method Name="Measure" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ac}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Measure : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -85,7 +90,7 @@ Measure      := SubmitCamera(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SwitchScene" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ad}">
+    <Method Name="SwitchScene" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ad}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SwitchScene : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -102,7 +107,7 @@ SwitchScene  := SubmitCamera(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SubmitCamera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ae}">
+    <Method Name="SubmitCamera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000ae}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PRIVATE SubmitCamera : BOOL
 VAR_INPUT
     cmd      : ST_CommandRequest;
@@ -131,7 +136,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000af}">
+    <Method Name="TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000af}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC TakePicture : BOOL
 ]]></Declaration>
       <Implementation>
@@ -147,7 +152,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="HW_TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b0}">
+    <Method Name="HW_TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b0}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED HW_TakePicture : BOOL
 ]]></Declaration>
       <Implementation>
@@ -155,7 +160,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="HW_CaptureComplete" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b1}">
+    <Method Name="HW_CaptureComplete" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b1}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PROTECTED HW_CaptureComplete : BOOL
 ]]></Declaration>
       <Implementation>
@@ -163,7 +168,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetCommandResult" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b2}">
+    <Method Name="GetCommandResult" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b2}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCommandResult : ST_CommandResult
 VAR_INPUT
     nCommandId : UINT;
@@ -175,7 +180,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetCameraResponse" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b3}">
+    <Method Name="GetCameraResponse" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b3}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCameraResponse : ST_CameraResponse
 VAR_INPUT
     nCommandId : UINT;
@@ -187,7 +192,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b4}">
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b4}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -257,7 +262,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b5}">
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b5}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -265,7 +270,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b6}">
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b6}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -273,7 +278,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CameraAvailable" Id="{c8bc3c7b-095e-4b72-ae38-000000000114}">
+    <Method Name="CameraAvailable" Id="{c8bc3c7b-095e-4b72-ae38-000000000114}" FolderPath="05_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC CameraAvailable : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -284,7 +289,7 @@ END_VAR
                    = E_ComponentState.EXECUTING) AND OnReadyCheck();
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ReserveCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000115}">
+    <Method Name="ReserveCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000115}" FolderPath="05_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC ReserveCamera : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -296,7 +301,7 @@ _skillCameraOwner := nOwnerId;
 ReserveCamera     := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CameraSettled" Id="{c8bc3c7b-095e-4b72-ae38-000000000116}">
+    <Method Name="CameraSettled" Id="{c8bc3c7b-095e-4b72-ae38-000000000116}" FolderPath="05_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC CameraSettled : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -313,7 +318,7 @@ CameraSettled := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) A
                  AND NOT cs.bCommandOutcomeUnknown;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ReleaseCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000117}">
+    <Method Name="ReleaseCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000117}" FolderPath="05_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC ReleaseCamera : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -325,7 +330,7 @@ _skillCameraOwner := 0;
 ReleaseCamera     := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SubmitSkillCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000118}">
+    <Method Name="SubmitSkillCamera" Id="{c8bc3c7b-095e-4b72-ae38-000000000118}" FolderPath="05_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC SubmitSkillCamera : UINT
 VAR_INPUT
     nOwnerId   : UDINT;

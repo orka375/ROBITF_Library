@@ -74,7 +74,16 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST></Implementation>
-    <Method Name="CheckConnectionConfig" Id="{b77b901e-415b-43ea-b5c0-000000000002}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000008e}" />
+    <Folder Name="02_Connection" Id="{7eec2abd-72f5-4f17-8925-00000000008f}" />
+    <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000090}" />
+    <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-000000000091}" />
+    <Folder Name="05_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000092}" />
+    <Folder Name="06_Hardware" Id="{7eec2abd-72f5-4f17-8925-000000000093}" />
+    <Folder Name="07_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000094}" />
+    <Folder Name="08_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000095}" />
+    <Folder Name="09_Continuation" Id="{7eec2abd-72f5-4f17-8925-000000000096}" />
+    <Method Name="CheckConnectionConfig" Id="{b77b901e-415b-43ea-b5c0-000000000002}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC CheckConnectionConfig : ST_CheckReport
 VAR_INPUT
     stConfig : ST_Settings_Comm;
@@ -89,7 +98,7 @@ IF NOT CheckConnectionConfig.bPassed THEN CheckConnectionConfig.sReason := 'Inva
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfigConnection" Id="{b77b901e-415b-43ea-b5c0-000000000003}">
+    <Method Name="ConfigConnection" Id="{b77b901e-415b-43ea-b5c0-000000000003}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC ConfigConnection : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -117,7 +126,7 @@ IF ConfigConnection.bAccepted THEN _candidateComm := stConfig;
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Connect" Id="{b77b901e-415b-43ea-b5c0-000000000004}">
+    <Method Name="Connect" Id="{b77b901e-415b-43ea-b5c0-000000000004}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Connect : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -126,7 +135,7 @@ END_VAR
       <Implementation><ST><![CDATA[Connect := QueueLink(stRequest, E_RequestType.Connect);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Disconnect" Id="{b77b901e-415b-43ea-b5c0-000000000005}">
+    <Method Name="Disconnect" Id="{b77b901e-415b-43ea-b5c0-000000000005}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Disconnect : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -135,7 +144,7 @@ END_VAR
       <Implementation><ST><![CDATA[Disconnect := QueueLink(stRequest, E_RequestType.Disconnect);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Reconnect" Id="{b77b901e-415b-43ea-b5c0-000000000006}">
+    <Method Name="Reconnect" Id="{b77b901e-415b-43ea-b5c0-000000000006}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Reconnect : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -144,7 +153,7 @@ END_VAR
       <Implementation><ST><![CDATA[Reconnect := QueueLink(stRequest, E_RequestType.Reconnect);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResetCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000007}">
+    <Method Name="ResetCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000007}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC ResetCommunication : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -153,7 +162,7 @@ END_VAR
       <Implementation><ST><![CDATA[ResetCommunication := QueueLink(stRequest, E_RequestType.Recover);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="QueueLink" Id="{b77b901e-415b-43ea-b5c0-000000000008}">
+    <Method Name="QueueLink" Id="{b77b901e-415b-43ea-b5c0-000000000008}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED QueueLink : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -211,7 +220,7 @@ IF QueueLink.bAccepted AND NOT known THEN _linkPhase := 0;
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetRequestResult" Id="{b77b901e-415b-43ea-b5c0-000000000009}">
+    <Method Name="GetRequestResult" Id="{b77b901e-415b-43ea-b5c0-000000000009}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetRequestResult : ST_RequestResult
 VAR_INPUT
     nRequestId : UDINT;
@@ -222,13 +231,13 @@ IF NOT GetRequestResult.bValid THEN GetRequestResult := SUPER^.GetRequestResult(
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetConnectionState" Id="{b77b901e-415b-43ea-b5c0-00000000000a}">
+    <Method Name="GetConnectionState" Id="{b77b901e-415b-43ea-b5c0-00000000000a}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC GetConnectionState : E_CommState
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetConnectionState := _connection;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetControllerStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000b}">
+    <Method Name="GetControllerStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000b}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetControllerStatus : ST_ControllerStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetControllerStatus                                         := _controller;
@@ -237,13 +246,13 @@ IF NOT _feedbackFresh THEN GetControllerStatus.bOperational := FALSE;
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCommandStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000c}">
+    <Method Name="GetCommandStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000c}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCommandStatus : ST_CommandStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCommandStatus := _native;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCommandResult" Id="{b77b901e-415b-43ea-b5c0-00000000000d}">
+    <Method Name="GetCommandResult" Id="{b77b901e-415b-43ea-b5c0-00000000000d}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCommandResult : ST_CommandResult
 VAR_INPUT
     nCommandId : UINT;
@@ -253,7 +262,7 @@ END_VAR
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CanAcceptCommand" Id="{b77b901e-415b-43ea-b5c0-00000000000e}">
+    <Method Name="CanAcceptCommand" Id="{b77b901e-415b-43ea-b5c0-00000000000e}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC CanAcceptCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -266,7 +275,7 @@ END_VAR
                     AND (stCommand.stSettings.ID > _lastCommandId);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SubmitCommand" Id="{b77b901e-415b-43ea-b5c0-00000000000f}">
+    <Method Name="SubmitCommand" Id="{b77b901e-415b-43ea-b5c0-00000000000f}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SubmitCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -294,7 +303,7 @@ _commandElapsed          := T#0S;
 SubmitCommand            := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ServiceCycle" Id="{b77b901e-415b-43ea-b5c0-000000000010}">
+    <Method Name="ServiceCycle" Id="{b77b901e-415b-43ea-b5c0-000000000010}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -350,7 +359,7 @@ ELSIF NOT _errorPending AND _commandActive THEN
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessLink" Id="{b77b901e-415b-43ea-b5c0-000000000011}">
+    <Method Name="ProcessLink" Id="{b77b901e-415b-43ea-b5c0-000000000011}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessLink
 VAR_INPUT
     dtt : TIME;
@@ -464,7 +473,7 @@ CASE _linkPhase OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="FailLink" Id="{b77b901e-415b-43ea-b5c0-000000000012}">
+    <Method Name="FailLink" Id="{b77b901e-415b-43ea-b5c0-000000000012}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED FailLink
 ]]></Declaration>
       <Implementation><ST><![CDATA[_wantConnected := FALSE;
@@ -475,7 +484,7 @@ END_IF
 ReportFault(212, 'Native connection request failed or timed out');
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessCommand" Id="{b77b901e-415b-43ea-b5c0-000000000013}">
+    <Method Name="ProcessCommand" Id="{b77b901e-415b-43ea-b5c0-000000000013}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessCommand
 VAR_INPUT
     dtt : TIME;
@@ -540,7 +549,7 @@ IF (timeout > T#0S) AND (_commandElapsed >= timeout) THEN FailCommand(216, 'Nati
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="FailCommand" Id="{b77b901e-415b-43ea-b5c0-000000000014}">
+    <Method Name="FailCommand" Id="{b77b901e-415b-43ea-b5c0-000000000014}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED FailCommand
 VAR_INPUT
     nErrorId : UDINT;
@@ -566,7 +575,7 @@ RegisterError(GenericError(E_MessageCategories.HardwareFailure, sReason), 216);
 _sync := E_SynchronizationState.Inconsistent;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessDeviceFeedback" Id="{b77b901e-415b-43ea-b5c0-000000000015}">
+    <Method Name="ProcessDeviceFeedback" Id="{b77b901e-415b-43ea-b5c0-000000000015}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessDeviceFeedback
 VAR_INPUT
     dtt : TIME;
@@ -575,49 +584,49 @@ END_VAR
       <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
     </Method>
-    <Method Name="LinkLost" Id="{b77b901e-415b-43ea-b5c0-000000000016}">
+    <Method Name="LinkLost" Id="{b77b901e-415b-43ea-b5c0-000000000016}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED LinkLost
 ]]></Declaration>
       <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
     </Method>
-    <Method Name="InterruptDevice" Id="{b77b901e-415b-43ea-b5c0-000000000017}">
+    <Method Name="InterruptDevice" Id="{b77b901e-415b-43ea-b5c0-000000000017}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED InterruptDevice
 ]]></Declaration>
       <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
     </Method>
-    <Method Name="LinkChangeAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000018}">
+    <Method Name="LinkChangeAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000018}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED LinkChangeAllowed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[LinkChangeAllowed := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CommandDispatchAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000019}">
+    <Method Name="CommandDispatchAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000019}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED CommandDispatchAllowed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[CommandDispatchAllowed := GetState() = E_ComponentState.EXECUTING;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CommandCompletionConfirmed" Id="{b77b901e-415b-43ea-b5c0-00000000001a}">
+    <Method Name="CommandCompletionConfirmed" Id="{b77b901e-415b-43ea-b5c0-00000000001a}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED CommandCompletionConfirmed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[CommandCompletionConfirmed := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000001b}">
+    <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000001b}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnReadyCheck := _commConfigured;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000001c}">
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000001c}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmStopped := NOT _commandActive AND NOT _unresolved;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000001d}">
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000001d}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmRecovered := NOT _errorPending AND NOT _unresolved AND _controller.bOperational AND (_sync
@@ -625,7 +634,7 @@ END_VAR
     = E_CommRecoveryState.eIdle);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="EvaluateTransition" Id="{b77b901e-415b-43ea-b5c0-00000000001e}">
+    <Method Name="EvaluateTransition" Id="{b77b901e-415b-43ea-b5c0-00000000001e}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC EvaluateTransition : ST_TransitionVote
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -640,25 +649,25 @@ IF (stContext.eToState = E_ComponentState.READY) OR (stContext.eToState = E_Comp
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_Connect" Id="{b77b901e-415b-43ea-b5c0-00000000001f}">
+    <Method Name="HW_Connect" Id="{b77b901e-415b-43ea-b5c0-00000000001f}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_Connect : E_Result
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_Connect := E_Result.FAILURE; // Native adapter required.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_Disconnect" Id="{b77b901e-415b-43ea-b5c0-000000000020}">
+    <Method Name="HW_Disconnect" Id="{b77b901e-415b-43ea-b5c0-000000000020}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_Disconnect : E_Result
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_Disconnect := E_Result.FAILURE; // Native adapter required.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ResetCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000021}">
+    <Method Name="HW_ResetCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000021}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ResetCommunication : E_Result
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ResetCommunication := E_Result.FAILURE; // Native adapter required.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_StartCommand" Id="{b77b901e-415b-43ea-b5c0-000000000022}">
+    <Method Name="HW_StartCommand" Id="{b77b901e-415b-43ea-b5c0-000000000022}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_StartCommand : E_Result
 VAR_INPUT
     CmdID : UINT;
@@ -667,7 +676,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_StartCommand := E_Result.FAILURE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_AbortCommand" Id="{b77b901e-415b-43ea-b5c0-000000000023}">
+    <Method Name="HW_AbortCommand" Id="{b77b901e-415b-43ea-b5c0-000000000023}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_AbortCommand : E_Result
 VAR_INPUT
     CmdID : UINT;
@@ -676,7 +685,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_AbortCommand := E_Result.FAILURE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_PrepareCommand" Id="{b77b901e-415b-43ea-b5c0-000000000024}">
+    <Method Name="HW_PrepareCommand" Id="{b77b901e-415b-43ea-b5c0-000000000024}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_PrepareCommand : E_Result
 VAR_INPUT
     CmdID    : UINT;
@@ -687,19 +696,19 @@ END_VAR
       <Implementation><ST><![CDATA[HW_PrepareCommand := E_Result.FAILURE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadControllerStatus" Id="{b77b901e-415b-43ea-b5c0-000000000025}">
+    <Method Name="HW_ReadControllerStatus" Id="{b77b901e-415b-43ea-b5c0-000000000025}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadControllerStatus : ST_ControllerStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Default invalid/disconnected.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadCommandStatus" Id="{b77b901e-415b-43ea-b5c0-000000000026}">
+    <Method Name="HW_ReadCommandStatus" Id="{b77b901e-415b-43ea-b5c0-000000000026}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadCommandStatus : ST_CommandStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadCommandStatus.bValid := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="LinkRequestPending" Id="{b77b901e-415b-43ea-b5c0-0000000000fa}">
+    <Method Name="LinkRequestPending" Id="{b77b901e-415b-43ea-b5c0-0000000000fa}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED LinkRequestPending : BOOL
 VAR
     reqres : ST_RequestResult;
@@ -709,7 +718,7 @@ END_VAR
 LinkRequestPending := reqres.bValid;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="InterruptCommand" Id="{b77b901e-415b-43ea-b5c0-0000000000fb}">
+    <Method Name="InterruptCommand" Id="{b77b901e-415b-43ea-b5c0-0000000000fb}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED InterruptCommand
 VAR_INPUT
     dtt : TIME;
@@ -748,7 +757,7 @@ IF _commandElapsed >= _commConfig.tRecoveryTimeout THEN FailCommand(218, 'Native
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCommunicationStatus" Id="{c129fce7-2d84-4a09-8b63-000000000065}">
+    <Method Name="GetCommunicationStatus" Id="{c129fce7-2d84-4a09-8b63-000000000065}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCommunicationStatus : ST_CommunicationStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCommunicationStatus.eConnection            := _connection;
@@ -775,7 +784,7 @@ GetCommunicationStatus.bRecoveryAuthorizationRequired := _errorPending AND (_err
     = E_ErrorProcessingState.WaitAuthorization);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000066}">
+    <Method Name="SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000066}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SupportsCommand : BOOL
 VAR_INPUT
     eCommand : E_Commands;
@@ -784,7 +793,7 @@ END_VAR
       <Implementation><ST><![CDATA[SupportsCommand := HW_SupportsCommand(eCommand);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000067}">
+    <Method Name="HW_SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000067}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_SupportsCommand : BOOL
 VAR_INPUT
     eCommand : E_Commands;
@@ -793,19 +802,19 @@ END_VAR
       <Implementation><ST><![CDATA[HW_SupportsCommand := FALSE; // Adapter must explicitly declare supported commands.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_Update" Id="{c129fce7-2d84-4a09-8b63-000000000068}">
+    <Method Name="HW_Update" Id="{c129fce7-2d84-4a09-8b63-000000000068}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_Update
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Nonblocking native transport service; adapter override.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadFeedback" Id="{c129fce7-2d84-4a09-8b63-000000000069}">
+    <Method Name="HW_ReadFeedback" Id="{c129fce7-2d84-4a09-8b63-000000000069}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadFeedback : ST_CommFeedback
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Default invalid. Never synthesize fresh native evidence.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessFeedbackFreshness" Id="{c129fce7-2d84-4a09-8b63-00000000006a}">
+    <Method Name="ProcessFeedbackFreshness" Id="{c129fce7-2d84-4a09-8b63-00000000006a}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessFeedbackFreshness
 VAR_INPUT
     dtt : TIME;
@@ -827,7 +836,7 @@ _feedbackFresh := _commConfigured AND _feedback.bValid AND (_feedback.nSequence 
     <> 0) AND (_feedbackAge < _commConfig.tFeedbackTimeout);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessErrors" Id="{c129fce7-2d84-4a09-8b63-00000000006b}">
+    <Method Name="ProcessErrors" Id="{c129fce7-2d84-4a09-8b63-00000000006b}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessErrors
 VAR
     idx                : UINT;
@@ -882,7 +891,7 @@ ELSIF _feedbackFresh AND (_feedback.eAuthority
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessSynchronization" Id="{c129fce7-2d84-4a09-8b63-00000000006c}">
+    <Method Name="ProcessSynchronization" Id="{c129fce7-2d84-4a09-8b63-00000000006c}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessSynchronization
 VAR_INPUT
     dtt : TIME;
@@ -921,7 +930,7 @@ ELSE
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="DispatchPermitted" Id="{c129fce7-2d84-4a09-8b63-00000000006d}">
+    <Method Name="DispatchPermitted" Id="{c129fce7-2d84-4a09-8b63-00000000006d}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED DispatchPermitted : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[DispatchPermitted := NOT _errorPending AND NOT _planOverflow AND _feedbackFresh AND (_sync
@@ -932,13 +941,13 @@ END_IF
                      AND _controller.bControllerReady;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="RecoveryTerminationConfirmed" Id="{c129fce7-2d84-4a09-8b63-00000000006e}">
+    <Method Name="RecoveryTerminationConfirmed" Id="{c129fce7-2d84-4a09-8b63-00000000006e}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED RecoveryTerminationConfirmed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[RecoveryTerminationConfirmed := NOT _commandActive;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessRecovery" Id="{c129fce7-2d84-4a09-8b63-00000000006f}">
+    <Method Name="ProcessRecovery" Id="{c129fce7-2d84-4a09-8b63-00000000006f}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessRecovery
 VAR_INPUT
     dtt : TIME;
@@ -1024,7 +1033,7 @@ CASE _recovery OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CategorizeError" Id="{0b8e21fa-d942-4d72-9e18-000000000006}">
+    <Method Name="CategorizeError" Id="{0b8e21fa-d942-4d72-9e18-000000000006}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED CategorizeError : ST_ErrorClassification
 VAR_INPUT
     stError : ST_NativeError;
@@ -1039,7 +1048,7 @@ CategorizeError.aRecovery[2] := E_ErrorRecovery.ResetError;
 CategorizeError.nRecoverySteps := 2;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GenericError" Id="{0b8e21fa-d942-4d72-9e18-000000000007}">
+    <Method Name="GenericError" Id="{0b8e21fa-d942-4d72-9e18-000000000007}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED GenericError : ST_ErrorClassification
 VAR_INPUT
     eCategory    : E_MessageCategories;
@@ -1061,7 +1070,7 @@ IF eCategory = E_MessageCategories.LostConnection THEN GenericError.aRecovery[1]
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="RegisterError" Id="{0b8e21fa-d942-4d72-9e18-000000000008}">
+    <Method Name="RegisterError" Id="{0b8e21fa-d942-4d72-9e18-000000000008}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED RegisterError
 VAR_INPUT
     stPolicy      : ST_ErrorClassification;
@@ -1145,7 +1154,7 @@ ReportDetailedDiagnostic(nDiagnosticId,
                          0);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000009}">
+    <Method Name="ProcessReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000009}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessReaction
 VAR_INPUT
     dtt : TIME;
@@ -1185,7 +1194,7 @@ CASE _errorState OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ExecuteReaction" Id="{0b8e21fa-d942-4d72-9e18-00000000000a}">
+    <Method Name="ExecuteReaction" Id="{0b8e21fa-d942-4d72-9e18-00000000000a}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ExecuteReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;
@@ -1197,7 +1206,7 @@ END_IF
 ExecuteReaction := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmReaction" Id="{0b8e21fa-d942-4d72-9e18-00000000000b}">
+    <Method Name="ConfirmReaction" Id="{0b8e21fa-d942-4d72-9e18-00000000000b}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;
@@ -1208,7 +1217,7 @@ END_IF
 ConfirmReaction := NOT _commandActive;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmManualIntervention" Id="{0b8e21fa-d942-4d72-9e18-00000000000c}">
+    <Method Name="ConfirmManualIntervention" Id="{0b8e21fa-d942-4d72-9e18-00000000000c}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ConfirmManualIntervention : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Operator declaration does not replace live controller or safety evidence.
@@ -1218,7 +1227,7 @@ IF _errorPending AND ((_errorState = E_ErrorProcessingState.WaitAuthorization) O
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessAutomaticRecovery" Id="{0b8e21fa-d942-4d72-9e18-00000000000d}">
+    <Method Name="ProcessAutomaticRecovery" Id="{0b8e21fa-d942-4d72-9e18-00000000000d}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessAutomaticRecovery
 VAR_INPUT
     dtt : TIME;
@@ -1248,7 +1257,7 @@ req.nRequestId := _autoRequestId;
 receipt        := ResetCommunication(req);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ExecuteRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-00000000000e}">
+    <Method Name="ExecuteRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-00000000000e}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ExecuteRecoveryAction : BOOL
 VAR_INPUT
     eAction         : E_ErrorRecovery;
@@ -1282,7 +1291,7 @@ CASE eAction OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-00000000000f}">
+    <Method Name="ConfirmRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-00000000000f}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecoveryAction : BOOL
 VAR_INPUT
     eAction         : E_ErrorRecovery;
@@ -1309,7 +1318,7 @@ CASE eAction OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_RequestRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-000000000010}">
+    <Method Name="HW_RequestRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-000000000010}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_RequestRecoveryAction : E_Result
 VAR_INPUT
     eAction         : E_ErrorRecovery;
@@ -1319,7 +1328,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_RequestRecoveryAction := E_Result.FAILURE; // Native implementation must correlate completion.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ExternalConditionConfirmed" Id="{0b8e21fa-d942-4d72-9e18-000000000011}">
+    <Method Name="HW_ExternalConditionConfirmed" Id="{0b8e21fa-d942-4d72-9e18-000000000011}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ExternalConditionConfirmed : BOOL
 VAR_INPUT
     eAction : E_ErrorRecovery;
@@ -1328,7 +1337,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_ExternalConditionConfirmed := FALSE; // No automatic safety reset.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="EvaluateContinuation" Id="{0b8e21fa-d942-4d72-9e18-000000000012}">
+    <Method Name="EvaluateContinuation" Id="{0b8e21fa-d942-4d72-9e18-000000000012}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PROTECTED EvaluateContinuation : E_ContinuationPolicy
 ]]></Declaration>
       <Implementation><ST><![CDATA[EvaluateContinuation := E_ContinuationPolicy.AbortExecution;
@@ -1352,7 +1361,7 @@ CASE _errorPolicy.eContinuation OF
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ObserveNativeError" Id="{2ca79764-10fb-44be-b5cb-000000000065}">
+    <Method Name="ObserveNativeError" Id="{2ca79764-10fb-44be-b5cb-000000000065}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED ObserveNativeError
 VAR_INPUT
     stError : ST_NativeError;
@@ -1382,7 +1391,7 @@ policy.nNativeErrorCode          := stError.nCode;
 RegisterError(policy, 230);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SameError" Id="{2ca79764-10fb-44be-b5cb-000000000066}">
+    <Method Name="SameError" Id="{2ca79764-10fb-44be-b5cb-000000000066}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED SameError : BOOL
 VAR_INPUT
     a : ST_NativeError;
@@ -1393,7 +1402,7 @@ END_VAR
     = b.nChannel);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SupportsReaction" Id="{2ca79764-10fb-44be-b5cb-000000000067}">
+    <Method Name="SupportsReaction" Id="{2ca79764-10fb-44be-b5cb-000000000067}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC SupportsReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;
@@ -1406,7 +1415,7 @@ ELSE SupportsReaction := FALSE;
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SupportsRecoveryAction" Id="{2ca79764-10fb-44be-b5cb-000000000068}">
+    <Method Name="SupportsRecoveryAction" Id="{2ca79764-10fb-44be-b5cb-000000000068}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC SupportsRecoveryAction : BOOL
 VAR_INPUT
     eAction : E_ErrorRecovery;
@@ -1419,7 +1428,7 @@ ELSE SupportsRecoveryAction := FALSE;
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ValidateRecoveryPlans" Id="{2ca79764-10fb-44be-b5cb-000000000069}">
+    <Method Name="ValidateRecoveryPlans" Id="{2ca79764-10fb-44be-b5cb-000000000069}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ValidateRecoveryPlans : BOOL
 VAR
     i, j : UINT;
@@ -1445,7 +1454,7 @@ END_FOR
 ValidateRecoveryPlans := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetErrorPlan" Id="{2ca79764-10fb-44be-b5cb-00000000006a}">
+    <Method Name="GetErrorPlan" Id="{2ca79764-10fb-44be-b5cb-00000000006a}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC GetErrorPlan : ST_ErrorPlan
 VAR_INPUT
     nIndex : UINT;
@@ -1455,7 +1464,7 @@ END_VAR
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CaptureInterrupted" Id="{2ca79764-10fb-44be-b5cb-00000000006b}">
+    <Method Name="CaptureInterrupted" Id="{2ca79764-10fb-44be-b5cb-00000000006b}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PROTECTED CaptureInterrupted
 VAR
     empty : ST_InterruptedCommand;
@@ -1472,7 +1481,7 @@ END_IF
 _interrupted.eContinuation := E_ContinuationPolicy.AbortExecution;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="UpdateInterruptedOutcome" Id="{2ca79764-10fb-44be-b5cb-00000000006c}">
+    <Method Name="UpdateInterruptedOutcome" Id="{2ca79764-10fb-44be-b5cb-00000000006c}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PROTECTED UpdateInterruptedOutcome
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _interrupted.bValid THEN RETURN;
@@ -1489,13 +1498,13 @@ IF _feedback.bCommandOutcomeValid AND (_feedback.nOutcomeCommandId = _interrupte
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetInterruptedCommand" Id="{2ca79764-10fb-44be-b5cb-00000000006d}">
+    <Method Name="GetInterruptedCommand" Id="{2ca79764-10fb-44be-b5cb-00000000006d}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC GetInterruptedCommand : ST_InterruptedCommand
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetInterruptedCommand := _interrupted;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CheckContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000006e}">
+    <Method Name="CheckContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000006e}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC CheckContinuation : ST_CheckReport
 ]]></Declaration>
       <Implementation><ST><![CDATA[CheckContinuation.bPassed := _interrupted.bValid AND NOT _errorPending AND NOT _planOverflow
@@ -1510,7 +1519,7 @@ IF NOT CheckContinuation.bPassed THEN CheckContinuation.sReason := 'Continuation
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="AuthorizeContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000006f}">
+    <Method Name="AuthorizeContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000006f}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC AuthorizeContinuation : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -1535,7 +1544,7 @@ _interrupted.nAuthorizationId   := stRequest.nRequestId;
 AuthorizeContinuation.bAccepted := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResumeInterrupted" Id="{2ca79764-10fb-44be-b5cb-000000000070}">
+    <Method Name="ResumeInterrupted" Id="{2ca79764-10fb-44be-b5cb-000000000070}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC ResumeInterrupted : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -1545,7 +1554,7 @@ END_VAR
 ResumeInterrupted.sReason    := 'Retained native resume not supported by current lifecycle';
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResendInterrupted" Id="{2ca79764-10fb-44be-b5cb-000000000071}">
+    <Method Name="ResendInterrupted" Id="{2ca79764-10fb-44be-b5cb-000000000071}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC ResendInterrupted : ST_RequestReceipt
 VAR_INPUT
     stRequest     : ST_Request;

@@ -5,7 +5,9 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
 ]]></ST></Implementation>
-    <Method Name="HW_SupportsCommand" Id="{af64b3c9-82d1-4e95-a731-000000000028}">
+    <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000004}" />
+    <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000005}" />
+    <Method Name="HW_SupportsCommand" Id="{af64b3c9-82d1-4e95-a731-000000000028}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC HW_SupportsCommand : BOOL
 VAR_INPUT
     eCommand : E_Commands;
@@ -14,7 +16,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_SupportsCommand := SUPER^.HW_SupportsCommand(eCommand); // Native opcode 3 maps to JS_MC_Reference, not MC_Home.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CategorizeError" Id="{ace376b4-d45f-4ada-981f-000000000004}">
+    <Method Name="CategorizeError" Id="{ace376b4-d45f-4ada-981f-000000000004}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED CategorizeError : ST_ErrorClassification
 VAR_INPUT
     stError : ST_NativeError;

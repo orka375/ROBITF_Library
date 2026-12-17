@@ -36,7 +36,16 @@ END_VAR
       <ST><![CDATA[// Concrete skills only implement their application sequence.
 ]]></ST>
     </Implementation>
-    <Method Name="Approach" Id="{d945c19c-c4df-4b31-93d2-000000000071}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000058}" />
+    <Folder Name="02_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000059}" />
+    <Folder Name="03_Targets" Id="{7eec2abd-72f5-4f17-8925-00000000005a}" />
+    <Folder Name="04_Motion" Id="{7eec2abd-72f5-4f17-8925-00000000005b}" />
+    <Folder Name="05_Gripper" Id="{7eec2abd-72f5-4f17-8925-00000000005c}" />
+    <Folder Name="06_Camera" Id="{7eec2abd-72f5-4f17-8925-00000000005d}" />
+    <Folder Name="07_Search" Id="{7eec2abd-72f5-4f17-8925-00000000005e}" />
+    <Folder Name="08_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000005f}" />
+    <Folder Name="09_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000060}" />
+    <Method Name="Approach" Id="{d945c19c-c4df-4b31-93d2-000000000071}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED Approach : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -44,7 +53,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BindRuntime" Id="{d945c19c-c4df-4b31-93d2-000000000052}">
+    <Method Name="BindRuntime" Id="{d945c19c-c4df-4b31-93d2-000000000052}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindRuntime : BOOL
 VAR_INPUT
     ipRuntime    : I_SkillRuntime;
@@ -64,7 +73,7 @@ BindRuntime  := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildAllTargets" Id="{c8bc3c7b-095e-4b72-ae38-000000000023}">
+    <Method Name="BuildAllTargets" Id="{c8bc3c7b-095e-4b72-ae38-000000000023}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PRIVATE BuildAllTargets : BOOL
 VAR_INPUT
     p : ST_ManipulationParameters;
@@ -121,7 +130,7 @@ BuildAllTargets := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildTargets" Id="{d945c19c-c4df-4b31-93d2-000000000059}">
+    <Method Name="BuildTargets" Id="{d945c19c-c4df-4b31-93d2-000000000059}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PRIVATE BuildTargets : BOOL
 VAR_INPUT
     p : ST_ManipulationParameters;
@@ -201,7 +210,7 @@ BuildTargets := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckContinuation" Id="{d945c19c-c4df-4b31-93d2-000000000081}">
+    <Method Name="CheckContinuation" Id="{d945c19c-c4df-4b31-93d2-000000000081}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
 ]]></Declaration>
       <Implementation>
@@ -210,7 +219,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckParameters" Id="{d945c19c-c4df-4b31-93d2-000000000060}">
+    <Method Name="CheckParameters" Id="{d945c19c-c4df-4b31-93d2-000000000060}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
 VAR
     target, approach, home, second, secondApproach, middle : ST_Target;
@@ -231,7 +240,7 @@ CheckParameters := BuildAllTargets(Param,
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ClassifyColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000030}">
+    <Method Name="ClassifyColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000030}" FolderPath="06_Camera\">
       <Declaration><![CDATA[METHOD PROTECTED ClassifyColor
 VAR_INPUT
     nNext : DINT;
@@ -249,7 +258,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CompleteSkill" Id="{d945c19c-c4df-4b31-93d2-000000000075}">
+    <Method Name="CompleteSkill" Id="{d945c19c-c4df-4b31-93d2-000000000075}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED CompleteSkill
 ]]></Declaration>
       <Implementation>
@@ -269,7 +278,7 @@ CompleteExecution();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmHeld" Id="{d945c19c-c4df-4b31-93d2-000000000080}">
+    <Method Name="ConfirmHeld" Id="{d945c19c-c4df-4b31-93d2-000000000080}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
 ]]></Declaration>
       <Implementation>
@@ -278,7 +287,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{d945c19c-c4df-4b31-93d2-000000000082}">
+    <Method Name="ConfirmRecovered" Id="{d945c19c-c4df-4b31-93d2-000000000082}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 VAR
     stExecutionStatus : ST_ExecutionStatus;
@@ -295,7 +304,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{d945c19c-c4df-4b31-93d2-000000000084}">
+    <Method Name="ConfirmStopped" Id="{d945c19c-c4df-4b31-93d2-000000000084}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 VAR
     stChildExecutionStatus : ST_ExecutionStatus;
@@ -316,7 +325,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Cyclic" Id="{d945c19c-c4df-4b31-93d2-000000000054}">
+    <Method Name="Cyclic" Id="{d945c19c-c4df-4b31-93d2-000000000054}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC Cyclic
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -382,7 +391,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetOperationStatus" Id="{d945c19c-c4df-4b31-93d2-000000000085}">
+    <Method Name="GetOperationStatus" Id="{d945c19c-c4df-4b31-93d2-000000000085}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC GetOperationStatus : ST_ExecutionStatus
 ]]></Declaration>
       <Implementation>
@@ -390,7 +399,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Grip" Id="{d945c19c-c4df-4b31-93d2-000000000066}">
+    <Method Name="Grip" Id="{d945c19c-c4df-4b31-93d2-000000000066}" FolderPath="05_Gripper\">
       <Declaration><![CDATA[METHOD PROTECTED Grip
 VAR_INPUT
     nNext : DINT;
@@ -407,7 +416,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="HomeTarget" Id="{d945c19c-c4df-4b31-93d2-000000000072}">
+    <Method Name="HomeTarget" Id="{d945c19c-c4df-4b31-93d2-000000000072}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED HomeTarget : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -415,7 +424,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="InitialGrip" Id="{d945c19c-c4df-4b31-93d2-000000000056}">
+    <Method Name="InitialGrip" Id="{d945c19c-c4df-4b31-93d2-000000000056}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
 ]]></Declaration>
       <Implementation>
@@ -423,7 +432,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Measure" Id="{c8bc3c7b-095e-4b72-ae38-000000000029}">
+    <Method Name="Measure" Id="{c8bc3c7b-095e-4b72-ae38-000000000029}" FolderPath="06_Camera\">
       <Declaration><![CDATA[METHOD PROTECTED Measure
 VAR_INPUT
     nNext : DINT;
@@ -441,7 +450,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="MiddleTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000026}">
+    <Method Name="MiddleTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000026}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED MiddleTarget : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -449,7 +458,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="MoveJ" Id="{d945c19c-c4df-4b31-93d2-000000000064}">
+    <Method Name="MoveJ" Id="{d945c19c-c4df-4b31-93d2-000000000064}" FolderPath="04_Motion\">
       <Declaration><![CDATA[METHOD PROTECTED MoveJ
 VAR_INPUT
     stTarget : ST_Target;
@@ -470,7 +479,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="MoveL" Id="{d945c19c-c4df-4b31-93d2-000000000065}">
+    <Method Name="MoveL" Id="{d945c19c-c4df-4b31-93d2-000000000065}" FolderPath="04_Motion\">
       <Declaration><![CDATA[METHOD PROTECTED MoveL
 VAR_INPUT
     stTarget : ST_Target;
@@ -491,7 +500,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="NeedsHome" Id="{d945c19c-c4df-4b31-93d2-000000000057}">
+    <Method Name="NeedsHome" Id="{d945c19c-c4df-4b31-93d2-000000000057}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsHome : BOOL
 ]]></Declaration>
       <Implementation>
@@ -499,7 +508,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000006}">
+    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000006}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
 ]]></Declaration>
       <Implementation>
@@ -507,7 +516,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="NeedsSecond" Id="{c8bc3c7b-095e-4b72-ae38-000000000022}">
+    <Method Name="NeedsSecond" Id="{c8bc3c7b-095e-4b72-ae38-000000000022}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsSecond : BOOL
 ]]></Declaration>
       <Implementation>
@@ -515,7 +524,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="NeedsTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000021}">
+    <Method Name="NeedsTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000021}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsTarget : BOOL
 ]]></Declaration>
       <Implementation>
@@ -523,7 +532,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnAcceptedExecution" Id="{d945c19c-c4df-4b31-93d2-000000000061}">
+    <Method Name="OnAcceptedExecution" Id="{d945c19c-c4df-4b31-93d2-000000000061}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
 VAR
     stExecutionStatus : ST_ExecutionStatus;
@@ -546,7 +555,7 @@ _finishElapsed    := T#0S;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHeld" Id="{d945c19c-c4df-4b31-93d2-000000000077}">
+    <Method Name="OnHeld" Id="{d945c19c-c4df-4b31-93d2-000000000077}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHeld
 ]]></Declaration>
       <Implementation>
@@ -555,7 +564,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHold" Id="{d945c19c-c4df-4b31-93d2-000000000076}">
+    <Method Name="OnHold" Id="{d945c19c-c4df-4b31-93d2-000000000076}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHold
 ]]></Declaration>
       <Implementation>
@@ -564,7 +573,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnPrepareExecution" Id="{d945c19c-c4df-4b31-93d2-000000000062}">
+    <Method Name="OnPrepareExecution" Id="{d945c19c-c4df-4b31-93d2-000000000062}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
 VAR
     ident : ST_ComponentIdentity;
@@ -581,7 +590,7 @@ OnPrepareExecution := _runBegun;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{d945c19c-c4df-4b31-93d2-000000000055}">
+    <Method Name="OnReadyCheck" Id="{d945c19c-c4df-4b31-93d2-000000000055}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
@@ -590,7 +599,7 @@ OnPrepareExecution := _runBegun;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnRecover" Id="{d945c19c-c4df-4b31-93d2-000000000078}">
+    <Method Name="OnRecover" Id="{d945c19c-c4df-4b31-93d2-000000000078}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnRecover
 ]]></Declaration>
       <Implementation>
@@ -599,7 +608,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnResume" Id="{d945c19c-c4df-4b31-93d2-000000000083}">
+    <Method Name="OnResume" Id="{d945c19c-c4df-4b31-93d2-000000000083}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
 VAR
     stChildExecutionStatus : ST_ExecutionStatus;
@@ -626,7 +635,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnStop" Id="{d945c19c-c4df-4b31-93d2-000000000079}">
+    <Method Name="OnStop" Id="{d945c19c-c4df-4b31-93d2-000000000079}" FolderPath="09_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnStop
 ]]></Declaration>
       <Implementation>
@@ -635,7 +644,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PositiveZOnly" Id="{6e8ab725-c17f-4c61-a572-000000000007}">
+    <Method Name="PositiveZOnly" Id="{6e8ab725-c17f-4c61-a572-000000000007}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED PositiveZOnly : BOOL
 ]]></Declaration>
       <Implementation>
@@ -643,7 +652,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PrepareSearch" Id="{6e8ab725-c17f-4c61-a572-000000000009}">
+    <Method Name="PrepareSearch" Id="{6e8ab725-c17f-4c61-a572-000000000009}" FolderPath="07_Search\">
       <Declaration><![CDATA[METHOD PROTECTED PrepareSearch
 VAR_INPUT
     nNext : DINT;
@@ -661,7 +670,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Release" Id="{d945c19c-c4df-4b31-93d2-000000000067}">
+    <Method Name="Release" Id="{d945c19c-c4df-4b31-93d2-000000000067}" FolderPath="05_Gripper\">
       <Declaration><![CDATA[METHOD PROTECTED Release
 VAR_INPUT
     nNext : DINT;
@@ -678,7 +687,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RequirePressFeedback" Id="{d945c19c-c4df-4b31-93d2-000000000073}">
+    <Method Name="RequirePressFeedback" Id="{d945c19c-c4df-4b31-93d2-000000000073}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED RequirePressFeedback : BOOL
 ]]></Declaration>
       <Implementation>
@@ -686,7 +695,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RetractSearch" Id="{6e8ab725-c17f-4c61-a572-000000000012}">
+    <Method Name="RetractSearch" Id="{6e8ab725-c17f-4c61-a572-000000000012}" FolderPath="07_Search\">
       <Declaration><![CDATA[METHOD PROTECTED RetractSearch
 VAR_INPUT
     nNext : DINT;
@@ -706,7 +715,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReturnHome" Id="{d945c19c-c4df-4b31-93d2-000000000074}">
+    <Method Name="ReturnHome" Id="{d945c19c-c4df-4b31-93d2-000000000074}" FolderPath="04_Motion\">
       <Declaration><![CDATA[METHOD PROTECTED ReturnHome : BOOL
 ]]></Declaration>
       <Implementation>
@@ -714,7 +723,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RunStep" Id="{d945c19c-c4df-4b31-93d2-000000000063}">
+    <Method Name="RunStep" Id="{d945c19c-c4df-4b31-93d2-000000000063}" FolderPath="08_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED RunStep
 VAR_INPUT
     stStep : ST_SkillStep;
@@ -768,7 +777,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SaveSearchPoint" Id="{6e8ab725-c17f-4c61-a572-000000000011}">
+    <Method Name="SaveSearchPoint" Id="{6e8ab725-c17f-4c61-a572-000000000011}" FolderPath="07_Search\">
       <Declaration><![CDATA[METHOD PROTECTED SaveSearchPoint
 VAR_INPUT
     nNext : DINT;
@@ -786,7 +795,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SavesSearch" Id="{6e8ab725-c17f-4c61-a572-000000000008}">
+    <Method Name="SavesSearch" Id="{6e8ab725-c17f-4c61-a572-000000000008}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED SavesSearch : BOOL
 ]]></Declaration>
       <Implementation>
@@ -794,7 +803,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SearchLinear" Id="{6e8ab725-c17f-4c61-a572-000000000010}">
+    <Method Name="SearchLinear" Id="{6e8ab725-c17f-4c61-a572-000000000010}" FolderPath="07_Search\">
       <Declaration><![CDATA[METHOD PROTECTED SearchLinear
 VAR_INPUT
     nNext : DINT;
@@ -818,7 +827,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SecondApproach" Id="{c8bc3c7b-095e-4b72-ae38-000000000025}">
+    <Method Name="SecondApproach" Id="{c8bc3c7b-095e-4b72-ae38-000000000025}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED SecondApproach : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -826,7 +835,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SecondTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000024}">
+    <Method Name="SecondTarget" Id="{c8bc3c7b-095e-4b72-ae38-000000000024}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED SecondTarget : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -834,7 +843,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SelectScene" Id="{c8bc3c7b-095e-4b72-ae38-000000000028}">
+    <Method Name="SelectScene" Id="{c8bc3c7b-095e-4b72-ae38-000000000028}" FolderPath="06_Camera\">
       <Declaration><![CDATA[METHOD PROTECTED SelectScene
 VAR_INPUT
     nNext : DINT;
@@ -852,7 +861,7 @@ RunStep(stBuiltStep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Setup" Id="{d945c19c-c4df-4b31-93d2-000000000053}">
+    <Method Name="Setup" Id="{d945c19c-c4df-4b31-93d2-000000000053}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
 VAR_INPUT
     stContext : ST_SetupContext;
@@ -897,7 +906,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Target" Id="{d945c19c-c4df-4b31-93d2-000000000070}">
+    <Method Name="Target" Id="{d945c19c-c4df-4b31-93d2-000000000070}" FolderPath="03_Targets\">
       <Declaration><![CDATA[METHOD PROTECTED Target : ST_Target
 ]]></Declaration>
       <Implementation>
@@ -905,7 +914,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="UseMiddle" Id="{c8bc3c7b-095e-4b72-ae38-000000000027}">
+    <Method Name="UseMiddle" Id="{c8bc3c7b-095e-4b72-ae38-000000000027}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED UseMiddle : BOOL
 ]]></Declaration>
       <Implementation>
@@ -913,7 +922,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ValidPose" Id="{d945c19c-c4df-4b31-93d2-000000000058}">
+    <Method Name="ValidPose" Id="{d945c19c-c4df-4b31-93d2-000000000058}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PRIVATE ValidPose : BOOL
 VAR_INPUT
     p : ST_Pose;
@@ -925,7 +934,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="WaitPressed" Id="{d945c19c-c4df-4b31-93d2-000000000068}">
+    <Method Name="WaitPressed" Id="{d945c19c-c4df-4b31-93d2-000000000068}" FolderPath="05_Gripper\">
       <Declaration><![CDATA[METHOD PROTECTED WaitPressed
 VAR_INPUT
     nNext : DINT;
@@ -942,7 +951,7 @@ RunStep(skillstep, nNext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="WaitRetract" Id="{d945c19c-c4df-4b31-93d2-000000000069}">
+    <Method Name="WaitRetract" Id="{d945c19c-c4df-4b31-93d2-000000000069}" FolderPath="05_Gripper\">
       <Declaration><![CDATA[METHOD PROTECTED WaitRetract
 VAR_INPUT
     nNext : DINT;

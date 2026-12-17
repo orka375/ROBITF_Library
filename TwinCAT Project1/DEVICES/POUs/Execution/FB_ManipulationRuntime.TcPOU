@@ -46,7 +46,14 @@ END_VAR
       <ST><![CDATA[// Cycled by calls from the sole standard skill; device service cycles remain external.
 ]]></ST>
     </Implementation>
-    <Method Name="AuthorizeReplan" Id="{d945c19c-c4df-4b31-93d2-000000000109}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000074}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000075}" />
+    <Folder Name="03_Search" Id="{7eec2abd-72f5-4f17-8925-000000000076}" />
+    <Folder Name="04_Gripper" Id="{7eec2abd-72f5-4f17-8925-000000000077}" />
+    <Folder Name="05_Motion" Id="{7eec2abd-72f5-4f17-8925-000000000078}" />
+    <Folder Name="06_Status" Id="{7eec2abd-72f5-4f17-8925-000000000079}" />
+    <Folder Name="07_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000007a}" />
+    <Method Name="AuthorizeReplan" Id="{d945c19c-c4df-4b31-93d2-000000000109}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC AuthorizeReplan : BOOL
 VAR_INPUT
     nExecutionId : UDINT;
@@ -72,7 +79,7 @@ AuthorizeReplan  := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BeginRun" Id="{d945c19c-c4df-4b31-93d2-000000000101}">
+    <Method Name="BeginRun" Id="{d945c19c-c4df-4b31-93d2-000000000101}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC BeginRun : BOOL
 VAR_INPUT
     nOwnerId     : UDINT;
@@ -127,7 +134,7 @@ BeginRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Bind" Id="{d945c19c-c4df-4b31-93d2-000000000097}">
+    <Method Name="Bind" Id="{d945c19c-c4df-4b31-93d2-000000000097}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
 VAR_INPUT
     ipRobot   : I_ManipulationDevice;
@@ -143,7 +150,7 @@ Bind     := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BindMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000098}">
+    <Method Name="BindMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000098}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindMotion : BOOL
 VAR_INPUT
     ipMotion : I_OperationMotion;
@@ -157,7 +164,7 @@ BindMotion := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BindOwner" Id="{f9a4019a-6bf0-4bac-9fda-000000000002}">
+    <Method Name="BindOwner" Id="{f9a4019a-6bf0-4bac-9fda-000000000002}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindOwner : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -171,7 +178,7 @@ BindOwner   := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CanContinue" Id="{d945c19c-c4df-4b31-93d2-000000000111}">
+    <Method Name="CanContinue" Id="{d945c19c-c4df-4b31-93d2-000000000111}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC CanContinue : BOOL
 VAR
     rr : ST_RequestResult;
@@ -222,7 +229,7 @@ CanContinue := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckReady" Id="{d945c19c-c4df-4b31-93d2-000000000100}">
+    <Method Name="CheckReady" Id="{d945c19c-c4df-4b31-93d2-000000000100}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC CheckReady : BOOL
 VAR_INPUT
     eGrip : E_SkillGripExpectation;
@@ -235,7 +242,7 @@ CheckReady := DeviceCanContinue(0) AND GripperMatches(eGrip, TRUE);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceAcquire" Id="{c8bc3c7b-095e-4b72-ae38-000000000102}">
+    <Method Name="DeviceAcquire" Id="{c8bc3c7b-095e-4b72-ae38-000000000102}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceAcquire : UDINT
 VAR_INPUT
     nOwner : UDINT;
@@ -248,7 +255,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceCanContinue" Id="{c8bc3c7b-095e-4b72-ae38-000000000110}">
+    <Method Name="DeviceCanContinue" Id="{c8bc3c7b-095e-4b72-ae38-000000000110}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceCanContinue : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -261,7 +268,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceCanReplan" Id="{c8bc3c7b-095e-4b72-ae38-000000000112}">
+    <Method Name="DeviceCanReplan" Id="{c8bc3c7b-095e-4b72-ae38-000000000112}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceCanReplan : BOOL
 VAR_INPUT
     nToken     : UDINT;
@@ -275,7 +282,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceHasLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000103}">
+    <Method Name="DeviceHasLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000103}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceHasLease : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -288,7 +295,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000109}">
+    <Method Name="DeviceHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000109}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceHeld : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -301,7 +308,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000108}">
+    <Method Name="DeviceHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000108}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceHold : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -314,7 +321,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000101}">
+    <Method Name="DeviceLease" Id="{c8bc3c7b-095e-4b72-ae38-000000000101}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceLease : ST_MotionLease
 ]]></Declaration>
       <Implementation>
@@ -324,7 +331,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceLoad" Id="{c8bc3c7b-095e-4b72-ae38-000000000105}">
+    <Method Name="DeviceLoad" Id="{c8bc3c7b-095e-4b72-ae38-000000000105}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceLoad : E_Result
 VAR_INPUT
     sName : STRING(80);
@@ -341,7 +348,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceMotionStatus" Id="{c8bc3c7b-095e-4b72-ae38-000000000100}">
+    <Method Name="DeviceMotionStatus" Id="{c8bc3c7b-095e-4b72-ae38-000000000100}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceMotionStatus : ST_MotionStatus
 ]]></Declaration>
       <Implementation>
@@ -351,7 +358,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceRelease" Id="{c8bc3c7b-095e-4b72-ae38-000000000104}">
+    <Method Name="DeviceRelease" Id="{c8bc3c7b-095e-4b72-ae38-000000000104}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceRelease : E_Result
 VAR_INPUT
     nToken : UDINT;
@@ -364,7 +371,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000107}">
+    <Method Name="DeviceResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000107}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceResult : ST_CommandResult
 VAR_INPUT
     nCommandId : UINT;
@@ -377,7 +384,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceResume" Id="{c8bc3c7b-095e-4b72-ae38-000000000111}">
+    <Method Name="DeviceResume" Id="{c8bc3c7b-095e-4b72-ae38-000000000111}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceResume : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -390,7 +397,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceState" Id="{c8bc3c7b-095e-4b72-ae38-000000000099}">
+    <Method Name="DeviceState" Id="{c8bc3c7b-095e-4b72-ae38-000000000099}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceState : E_ComponentState
 ]]></Declaration>
       <Implementation>
@@ -400,7 +407,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeviceSubmit" Id="{c8bc3c7b-095e-4b72-ae38-000000000106}">
+    <Method Name="DeviceSubmit" Id="{c8bc3c7b-095e-4b72-ae38-000000000106}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE DeviceSubmit : UINT
 VAR_INPUT
     eCommand   : E_Commands;
@@ -415,7 +422,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="EndRun" Id="{d945c19c-c4df-4b31-93d2-000000000113}">
+    <Method Name="EndRun" Id="{d945c19c-c4df-4b31-93d2-000000000113}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC EndRun : BOOL
 ]]></Declaration>
       <Implementation>
@@ -450,7 +457,7 @@ EndRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetActiveCommandId" Id="{d945c19c-c4df-4b31-93d2-000000000115}">
+    <Method Name="GetActiveCommandId" Id="{d945c19c-c4df-4b31-93d2-000000000115}" FolderPath="06_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveCommandId : UINT
 ]]></Declaration>
       <Implementation>
@@ -458,7 +465,7 @@ EndRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetActiveStepId" Id="{d945c19c-c4df-4b31-93d2-000000000114}">
+    <Method Name="GetActiveStepId" Id="{d945c19c-c4df-4b31-93d2-000000000114}" FolderPath="06_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveStepId : UDINT
 ]]></Declaration>
       <Implementation>
@@ -466,7 +473,7 @@ EndRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetLastCommandResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000113}">
+    <Method Name="GetLastCommandResult" Id="{c8bc3c7b-095e-4b72-ae38-000000000113}" FolderPath="06_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetLastCommandResult : ST_CommandResult
 ]]></Declaration>
       <Implementation>
@@ -474,7 +481,7 @@ EndRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetSearchResult" Id="{6e8ab725-c17f-4c61-a572-000000000023}">
+    <Method Name="GetSearchResult" Id="{6e8ab725-c17f-4c61-a572-000000000023}" FolderPath="03_Search\">
       <Declaration><![CDATA[METHOD PUBLIC GetSearchResult : ST_SearchResult
 ]]></Declaration>
       <Implementation>
@@ -482,7 +489,7 @@ EndRun               := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GripperMatches" Id="{d945c19c-c4df-4b31-93d2-000000000099}">
+    <Method Name="GripperMatches" Id="{d945c19c-c4df-4b31-93d2-000000000099}" FolderPath="04_Gripper\">
       <Declaration><![CDATA[METHOD PRIVATE GripperMatches : BOOL
 VAR_INPUT
     eGrip         : E_SkillGripExpectation;
@@ -517,7 +524,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GripTarget" Id="{d945c19c-c4df-4b31-93d2-000000000102}">
+    <Method Name="GripTarget" Id="{d945c19c-c4df-4b31-93d2-000000000102}" FolderPath="04_Gripper\">
       <Declaration><![CDATA[METHOD PRIVATE GripTarget : E_SkillGripExpectation
 ]]></Declaration>
       <Implementation>
@@ -527,7 +534,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Held" Id="{d945c19c-c4df-4b31-93d2-000000000108}">
+    <Method Name="Held" Id="{d945c19c-c4df-4b31-93d2-000000000108}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Held : BOOL
 VAR
     ms    : ST_MotionStatus;
@@ -563,7 +570,7 @@ Held := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Hold" Id="{d945c19c-c4df-4b31-93d2-000000000107}">
+    <Method Name="Hold" Id="{d945c19c-c4df-4b31-93d2-000000000107}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Hold
 VAR
     res : E_Result;
@@ -588,7 +595,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="IsGrip" Id="{d945c19c-c4df-4b31-93d2-000000000104}">
+    <Method Name="IsGrip" Id="{d945c19c-c4df-4b31-93d2-000000000104}" FolderPath="04_Gripper\">
       <Declaration><![CDATA[METHOD PRIVATE IsGrip : BOOL
 ]]></Declaration>
       <Implementation>
@@ -596,7 +603,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="IsMotion" Id="{d945c19c-c4df-4b31-93d2-000000000103}">
+    <Method Name="IsMotion" Id="{d945c19c-c4df-4b31-93d2-000000000103}" FolderPath="05_Motion\">
       <Declaration><![CDATA[METHOD PRIVATE IsMotion : BOOL
 ]]></Declaration>
       <Implementation>
@@ -606,7 +613,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="LoadPoint" Id="{d945c19c-c4df-4b31-93d2-000000000098}">
+    <Method Name="LoadPoint" Id="{d945c19c-c4df-4b31-93d2-000000000098}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC LoadPoint : E_Result
 VAR_INPUT
     sName : STRING(80);
@@ -624,7 +631,7 @@ LoadPoint := DeviceLoad(sName, stTarget => stTarget);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RefreshCompletion" Id="{d945c19c-c4df-4b31-93d2-000000000105}">
+    <Method Name="RefreshCompletion" Id="{d945c19c-c4df-4b31-93d2-000000000105}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PRIVATE RefreshCompletion : E_Result
 VAR
     cr : ST_CommandResult;
@@ -671,7 +678,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReleaseForDeviceRecovery" Id="{d945c19c-c4df-4b31-93d2-000000000110}">
+    <Method Name="ReleaseForDeviceRecovery" Id="{d945c19c-c4df-4b31-93d2-000000000110}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ReleaseForDeviceRecovery : BOOL
 VAR_INPUT
     nExecutionId : UDINT;
@@ -696,7 +703,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Resume" Id="{d945c19c-c4df-4b31-93d2-000000000112}">
+    <Method Name="Resume" Id="{d945c19c-c4df-4b31-93d2-000000000112}" FolderPath="07_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Resume : BOOL
 ]]></Declaration>
       <Implementation>
@@ -726,7 +733,7 @@ Resume           := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RunSearch" Id="{6e8ab725-c17f-4c61-a572-000000000022}">
+    <Method Name="RunSearch" Id="{6e8ab725-c17f-4c61-a572-000000000022}" FolderPath="03_Search\">
       <Declaration><![CDATA[METHOD PRIVATE RunSearch : E_Result
 VAR
     ms       : ST_MotionStatus;
@@ -812,7 +819,7 @@ RunSearch := E_Result.NONE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RunStep" Id="{d945c19c-c4df-4b31-93d2-000000000106}">
+    <Method Name="RunStep" Id="{d945c19c-c4df-4b31-93d2-000000000106}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC RunStep : E_Result
 VAR_INPUT
     nStepId : UDINT;
@@ -915,7 +922,7 @@ RunStep := RefreshCompletion();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SensorReady" Id="{6e8ab725-c17f-4c61-a572-000000000021}">
+    <Method Name="SensorReady" Id="{6e8ab725-c17f-4c61-a572-000000000021}" FolderPath="03_Search\">
       <Declaration><![CDATA[METHOD PRIVATE SensorReady : BOOL
 ]]></Declaration>
       <Implementation>

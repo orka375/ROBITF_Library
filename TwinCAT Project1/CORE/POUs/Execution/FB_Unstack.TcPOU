@@ -5,25 +5,27 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Search and contact stop are implemented in the shared runtime.
 ]]></ST></Implementation>
-    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000016}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000061}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000062}" />
+    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000016}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[NeedsSearch := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="PositiveZOnly" Id="{6e8ab725-c17f-4c61-a572-000000000017}">
+    <Method Name="PositiveZOnly" Id="{6e8ab725-c17f-4c61-a572-000000000017}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED PositiveZOnly : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[PositiveZOnly := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SavesSearch" Id="{6e8ab725-c17f-4c61-a572-000000000018}">
+    <Method Name="SavesSearch" Id="{6e8ab725-c17f-4c61-a572-000000000018}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED SavesSearch : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[SavesSearch := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{6e8ab725-c17f-4c61-a572-000000000019}">
+    <Method Name="OnExecuteSequence" Id="{6e8ab725-c17f-4c61-a572-000000000019}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
 ]]></Declaration>
       <Implementation><ST><![CDATA[CASE GetSequenceState() OF

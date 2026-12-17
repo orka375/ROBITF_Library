@@ -5,13 +5,14 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Standard standalone operation.
 ]]></ST></Implementation>
-    <Method Name="Kind" Id="{c8bc3c7b-095e-4b72-ae38-000000000082}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000053}" />
+    <Method Name="Kind" Id="{c8bc3c7b-095e-4b72-ae38-000000000082}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED Kind : E_SkillStepKind
 ]]></Declaration>
       <Implementation><ST><![CDATA[Kind := E_SkillStepKind.NativeMotion;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="NativeCommand" Id="{c8bc3c7b-095e-4b72-ae38-000000000083}">
+    <Method Name="NativeCommand" Id="{c8bc3c7b-095e-4b72-ae38-000000000083}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NativeCommand : E_Commands
 ]]></Declaration>
       <Implementation><ST><![CDATA[NativeCommand := E_Commands.SetDO;

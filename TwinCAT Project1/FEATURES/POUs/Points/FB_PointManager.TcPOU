@@ -48,7 +48,13 @@ END_VAR
       <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST>
     </Implementation>
-    <Method Name="BeginEdit" Id="{b77b901e-415b-43ea-b5c0-00000000007f}">
+    <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000ac}" />
+    <Folder Name="02_Database" Id="{7eec2abd-72f5-4f17-8925-0000000000ad}" />
+    <Folder Name="03_Editing" Id="{7eec2abd-72f5-4f17-8925-0000000000ae}" />
+    <Folder Name="04_Persistence" Id="{7eec2abd-72f5-4f17-8925-0000000000af}" />
+    <Folder Name="05_Serialization" Id="{7eec2abd-72f5-4f17-8925-0000000000b0}" />
+    <Folder Name="06_Validation" Id="{7eec2abd-72f5-4f17-8925-0000000000b1}" />
+    <Method Name="BeginEdit" Id="{b77b901e-415b-43ea-b5c0-00000000007f}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC BeginEdit : BOOL
 VAR_INPUT
     nId : DINT;
@@ -66,7 +72,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildSaveBuffer" Id="{b752a6c1-9b7e-4b21-9ef3-000000000006}">
+    <Method Name="BuildSaveBuffer" Id="{b752a6c1-9b7e-4b21-9ef3-000000000006}" FolderPath="05_Serialization\">
       <Declaration><![CDATA[METHOD PRIVATE BuildSaveBuffer : BOOL
 VAR_INPUT
     bEmpty : BOOL;
@@ -136,7 +142,7 @@ BuildSaveBuffer := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CancelEdit" Id="{b77b901e-415b-43ea-b5c0-000000000083}">
+    <Method Name="CancelEdit" Id="{b77b901e-415b-43ea-b5c0-000000000083}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC CancelEdit
 ]]></Declaration>
       <Implementation>
@@ -145,7 +151,7 @@ RefreshSelection();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000089}">
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000089}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -153,7 +159,7 @@ RefreshSelection();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000088}">
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000088}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -161,7 +167,7 @@ RefreshSelection();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Create" Id="{b77b901e-415b-43ea-b5c0-00000000007e}">
+    <Method Name="Create" Id="{b77b901e-415b-43ea-b5c0-00000000007e}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC Create : BOOL
 VAR_INPUT
     sName   : STRING(80);
@@ -199,7 +205,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeleteById" Id="{b77b901e-415b-43ea-b5c0-000000000084}">
+    <Method Name="DeleteById" Id="{b77b901e-415b-43ea-b5c0-000000000084}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC DeleteById : BOOL
 VAR_INPUT
     nId : DINT;
@@ -223,7 +229,7 @@ DeleteById := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DeleteSelected" Id="{c90a9d0f-f011-4544-a24b-000000000004}">
+    <Method Name="DeleteSelected" Id="{c90a9d0f-f011-4544-a24b-000000000004}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC DeleteSelected : BOOL
 ]]></Declaration>
       <Implementation>
@@ -231,7 +237,7 @@ DeleteById := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="EditSelected" Id="{c90a9d0f-f011-4544-a24b-000000000003}">
+    <Method Name="EditSelected" Id="{c90a9d0f-f011-4544-a24b-000000000003}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC EditSelected : BOOL
 ]]></Declaration>
       <Implementation>
@@ -239,7 +245,7 @@ DeleteById := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ExportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000d}">
+    <Method Name="ExportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000d}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC ExportSnapshot : BOOL
 VAR_OUTPUT
     aPoints : ARRAY[1..10] OF ST_StoredPoint;
@@ -258,7 +264,7 @@ ExportSnapshot := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="FindIndex" Id="{b77b901e-415b-43ea-b5c0-00000000007c}">
+    <Method Name="FindIndex" Id="{b77b901e-415b-43ea-b5c0-00000000007c}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PRIVATE FindIndex : UINT
 VAR_INPUT
     sName : STRING(80);
@@ -277,7 +283,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetEdit" Id="{e42dbeab-9125-4e98-b630-00000000000b}">
+    <Method Name="GetEdit" Id="{e42dbeab-9125-4e98-b630-00000000000b}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC GetEdit : BOOL
 VAR_OUTPUT
     stPoint : ST_StoredPoint;
@@ -291,7 +297,7 @@ GetEdit := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetPoint" Id="{b77b901e-415b-43ea-b5c0-000000000087}">
+    <Method Name="GetPoint" Id="{b77b901e-415b-43ea-b5c0-000000000087}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC GetPoint : ST_StoredPoint
 VAR_INPUT
     nId : DINT;
@@ -303,7 +309,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="HasPoint" Id="{b77b901e-415b-43ea-b5c0-00000000007d}">
+    <Method Name="HasPoint" Id="{b77b901e-415b-43ea-b5c0-00000000007d}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC HasPoint : BOOL
 VAR_INPUT
     sName : STRING(80);
@@ -314,7 +320,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ImportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000e}">
+    <Method Name="ImportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000e}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC ImportSnapshot : BOOL
 VAR_INPUT
     aPoints : ARRAY[1..10] OF ST_StoredPoint;
@@ -351,7 +357,7 @@ ImportSnapshot := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Initialise" Id="{b752a6c1-9b7e-4b21-9ef3-000000000004}">
+    <Method Name="Initialise" Id="{b752a6c1-9b7e-4b21-9ef3-000000000004}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Initialise : E_Result
 VAR_INPUT
     sName : STRING(80);
@@ -370,7 +376,7 @@ Initialise := E_Result.SUCCESS;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="IsValidDatabaseName" Id="{b752a6c1-9b7e-4b21-9ef3-000000000002}">
+    <Method Name="IsValidDatabaseName" Id="{b752a6c1-9b7e-4b21-9ef3-000000000002}" FolderPath="06_Validation\">
       <Declaration><![CDATA[METHOD PRIVATE IsValidDatabaseName : BOOL
 VAR_INPUT
     sValue : STRING(80); // - Value input
@@ -399,7 +405,7 @@ IsValidDatabaseName := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="IsValidLrealText" Id="{b752a6c1-9b7e-4b21-9ef3-000000000001}">
+    <Method Name="IsValidLrealText" Id="{b752a6c1-9b7e-4b21-9ef3-000000000001}" FolderPath="06_Validation\">
       <Declaration><![CDATA[METHOD PRIVATE IsValidLrealText : BOOL
 VAR_INPUT
     sValue : STRING(255); // - Value input
@@ -460,7 +466,7 @@ IsValidLrealText := bMantissaDigit AND (NOT bExponent OR bExponentDigit);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Load" Id="{b77b901e-415b-43ea-b5c0-000000000085}">
+    <Method Name="Load" Id="{b77b901e-415b-43ea-b5c0-000000000085}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC Load : E_Result
 VAR_INPUT
     sName : STRING(80);
@@ -483,7 +489,7 @@ Load := LoadById(UINT_TO_DINT(idx), LoadedTarget => LoadedTarget);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="LoadAllFromFile" Id="{b752a6c1-9b7e-4b21-9ef3-000000000009}">
+    <Method Name="LoadAllFromFile" Id="{b752a6c1-9b7e-4b21-9ef3-000000000009}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC LoadAllFromFile : BOOL
 ]]></Declaration>
       <Implementation>
@@ -503,7 +509,7 @@ LoadAllFromFile  := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="LoadById" Id="{b77b901e-415b-43ea-b5c0-000000000086}">
+    <Method Name="LoadById" Id="{b77b901e-415b-43ea-b5c0-000000000086}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC LoadById : E_Result
 VAR_INPUT
     nId : DINT;
@@ -535,7 +541,7 @@ LoadById                := E_Result.SUCCESS;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ParseLoadBuffer" Id="{b752a6c1-9b7e-4b21-9ef3-000000000008}">
+    <Method Name="ParseLoadBuffer" Id="{b752a6c1-9b7e-4b21-9ef3-000000000008}" FolderPath="05_Serialization\">
       <Declaration><![CDATA[METHOD PRIVATE ParseLoadBuffer : BOOL
 VAR
     sField        : STRING(255);
@@ -676,7 +682,7 @@ ParseLoadBuffer := ImportSnapshot(_candidatePoints);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PutField" Id="{b752a6c1-9b7e-4b21-9ef3-000000000005}">
+    <Method Name="PutField" Id="{b752a6c1-9b7e-4b21-9ef3-000000000005}" FolderPath="05_Serialization\">
       <Declaration><![CDATA[METHOD PRIVATE PutField : BOOL
 VAR_INPUT
     sField : STRING(255);
@@ -706,7 +712,7 @@ PutField := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReadField" Id="{b752a6c1-9b7e-4b21-9ef3-000000000007}">
+    <Method Name="ReadField" Id="{b752a6c1-9b7e-4b21-9ef3-000000000007}" FolderPath="05_Serialization\">
       <Declaration><![CDATA[METHOD PRIVATE ReadField : BOOL
 VAR_OUTPUT
     sField : STRING(255);
@@ -756,7 +762,7 @@ END_WHILE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RefreshSelection" Id="{c90a9d0f-f011-4544-a24b-000000000001}">
+    <Method Name="RefreshSelection" Id="{c90a9d0f-f011-4544-a24b-000000000001}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC RefreshSelection
 VAR
     idx, n : UINT;
@@ -788,7 +794,7 @@ bPersistenceBlocked := _autoSaveBlocked;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RenameEdit" Id="{e42dbeab-9125-4e98-b630-00000000000a}">
+    <Method Name="RenameEdit" Id="{e42dbeab-9125-4e98-b630-00000000000a}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC RenameEdit : BOOL
 VAR_INPUT
     sName : STRING(80);
@@ -810,7 +816,7 @@ RenameEdit := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReplaceEditPose" Id="{e42dbeab-9125-4e98-b630-00000000000c}">
+    <Method Name="ReplaceEditPose" Id="{e42dbeab-9125-4e98-b630-00000000000c}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC ReplaceEditPose : BOOL
 VAR_INPUT
     stPose : ST_Pose;
@@ -825,7 +831,7 @@ ReplaceEditPose := Touchup(stPose);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RetryFileClose" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000c}">
+    <Method Name="RetryFileClose" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000c}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC RetryFileClose : BOOL
 ]]></Declaration>
       <Implementation>
@@ -839,7 +845,7 @@ RetryFileClose := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RetryPersistence" Id="{c90a9d0f-f011-4544-a24b-000000000006}">
+    <Method Name="RetryPersistence" Id="{c90a9d0f-f011-4544-a24b-000000000006}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC RetryPersistence : BOOL
 ]]></Declaration>
       <Implementation>
@@ -854,7 +860,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Save" Id="{b77b901e-415b-43ea-b5c0-000000000081}">
+    <Method Name="Save" Id="{b77b901e-415b-43ea-b5c0-000000000081}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC Save : BOOL
 VAR
     idx : UINT;
@@ -881,7 +887,7 @@ Save := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SaveAllToFile" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000a}">
+    <Method Name="SaveAllToFile" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000a}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC SaveAllToFile : BOOL
 ]]></Declaration>
       <Implementation>
@@ -901,7 +907,7 @@ SaveAllToFile := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SaveEditedPoint" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000d}">
+    <Method Name="SaveEditedPoint" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000d}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC SaveEditedPoint : BOOL
 ]]></Declaration>
       <Implementation>
@@ -909,7 +915,7 @@ SaveAllToFile := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SelectPoint" Id="{c90a9d0f-f011-4544-a24b-000000000002}">
+    <Method Name="SelectPoint" Id="{c90a9d0f-f011-4544-a24b-000000000002}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC SelectPoint : BOOL
 VAR_INPUT
     nId : DINT;
@@ -933,7 +939,7 @@ SelectPoint := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ServiceFiles" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000b}">
+    <Method Name="ServiceFiles" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000b}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceFiles
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -1084,7 +1090,7 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="StoreMeasuredPoint" Id="{6e8ab725-c17f-4c61-a572-000000000004}">
+    <Method Name="StoreMeasuredPoint" Id="{6e8ab725-c17f-4c61-a572-000000000004}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC StoreMeasuredPoint : BOOL
 VAR_INPUT
     sName    : STRING(80);
@@ -1118,7 +1124,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Touchup" Id="{b77b901e-415b-43ea-b5c0-000000000080}">
+    <Method Name="Touchup" Id="{b77b901e-415b-43ea-b5c0-000000000080}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC Touchup : BOOL
 VAR_INPUT
     pose : ST_Pose;
@@ -1139,7 +1145,7 @@ Touchup := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="UpdateEditedPoint" Id="{c90a9d0f-f011-4544-a24b-000000000005}">
+    <Method Name="UpdateEditedPoint" Id="{c90a9d0f-f011-4544-a24b-000000000005}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC UpdateEditedPoint : BOOL
 VAR_INPUT
     sName  : STRING(80);
@@ -1165,7 +1171,7 @@ UpdateEditedPoint := Touchup(stPose);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ValidCoordinate" Id="{b77b901e-415b-43ea-b5c0-000000000082}">
+    <Method Name="ValidCoordinate" Id="{b77b901e-415b-43ea-b5c0-000000000082}" FolderPath="06_Validation\">
       <Declaration><![CDATA[METHOD PRIVATE ValidCoordinate : BOOL
 VAR_INPUT
     x : LREAL;
@@ -1176,7 +1182,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ValidName" Id="{b752a6c1-9b7e-4b21-9ef3-000000000003}">
+    <Method Name="ValidName" Id="{b752a6c1-9b7e-4b21-9ef3-000000000003}" FolderPath="06_Validation\">
       <Declaration><![CDATA[METHOD PRIVATE ValidName : BOOL
 VAR_INPUT
     sName : STRING(80);

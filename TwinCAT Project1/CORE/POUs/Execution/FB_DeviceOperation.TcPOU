@@ -21,7 +21,11 @@ END_VAR
       <ST><![CDATA[// Standalone operations own one runtime and one correlated stBuiltStep.
 ]]></ST>
     </Implementation>
-    <Method Name="BindRuntime" Id="{c8bc3c7b-095e-4b72-ae38-000000000041}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000002e}" />
+    <Folder Name="02_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000002f}" />
+    <Folder Name="03_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000030}" />
+    <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000031}" />
+    <Method Name="BindRuntime" Id="{c8bc3c7b-095e-4b72-ae38-000000000041}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindRuntime : BOOL
 VAR_INPUT
     ipRuntime : I_SkillRuntime;
@@ -36,7 +40,7 @@ BindRuntime := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildStep" Id="{c8bc3c7b-095e-4b72-ae38-000000000046}">
+    <Method Name="BuildStep" Id="{c8bc3c7b-095e-4b72-ae38-000000000046}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PRIVATE BuildStep : BOOL
 VAR_INPUT
     p : ST_OperationParameters;
@@ -100,7 +104,7 @@ BuildStep := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckContinuation" Id="{c8bc3c7b-095e-4b72-ae38-000000000056}">
+    <Method Name="CheckContinuation" Id="{c8bc3c7b-095e-4b72-ae38-000000000056}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
 ]]></Declaration>
       <Implementation>
@@ -109,7 +113,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckParameters" Id="{c8bc3c7b-095e-4b72-ae38-000000000047}">
+    <Method Name="CheckParameters" Id="{c8bc3c7b-095e-4b72-ae38-000000000047}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
 VAR
     stBuiltStep : ST_SkillStep;
@@ -122,7 +126,7 @@ CheckParameters := _runtime.CheckReady(InitialGrip()) AND BuildStep(Param, stBui
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000055}">
+    <Method Name="ConfirmHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000055}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
 ]]></Declaration>
       <Implementation>
@@ -131,7 +135,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{c8bc3c7b-095e-4b72-ae38-000000000057}">
+    <Method Name="ConfirmRecovered" Id="{c8bc3c7b-095e-4b72-ae38-000000000057}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -140,7 +144,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000059}">
+    <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000059}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -155,7 +159,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DefaultPointName" Id="{cb991c8e-3e17-4607-b6ac-000000000001}">
+    <Method Name="DefaultPointName" Id="{cb991c8e-3e17-4607-b6ac-000000000001}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED DefaultPointName : STRING(80)
 ]]></Declaration>
       <Implementation>
@@ -163,7 +167,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="InitialGrip" Id="{c8bc3c7b-095e-4b72-ae38-000000000045}">
+    <Method Name="InitialGrip" Id="{c8bc3c7b-095e-4b72-ae38-000000000045}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
 ]]></Declaration>
       <Implementation>
@@ -171,7 +175,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Kind" Id="{c8bc3c7b-095e-4b72-ae38-000000000043}">
+    <Method Name="Kind" Id="{c8bc3c7b-095e-4b72-ae38-000000000043}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED Kind : E_SkillStepKind
 ]]></Declaration>
       <Implementation>
@@ -179,7 +183,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="NativeCommand" Id="{c8bc3c7b-095e-4b72-ae38-000000000044}">
+    <Method Name="NativeCommand" Id="{c8bc3c7b-095e-4b72-ae38-000000000044}" FolderPath="02_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NativeCommand : E_Commands
 ]]></Declaration>
       <Implementation>
@@ -187,7 +191,7 @@ ConfirmStopped := _runtime.Held();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnAcceptedExecution" Id="{c8bc3c7b-095e-4b72-ae38-000000000048}">
+    <Method Name="OnAcceptedExecution" Id="{c8bc3c7b-095e-4b72-ae38-000000000048}" FolderPath="03_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
 VAR
     stExecutionStatus : ST_ExecutionStatus;
@@ -203,7 +207,7 @@ _elapse2          := T#0S;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000050}">
+    <Method Name="OnExecuteSequence" Id="{c8bc3c7b-095e-4b72-ae38-000000000050}" FolderPath="03_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
 VAR
     res : E_Result;
@@ -233,7 +237,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000052}">
+    <Method Name="OnHeld" Id="{c8bc3c7b-095e-4b72-ae38-000000000052}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHeld
 ]]></Declaration>
       <Implementation>
@@ -242,7 +246,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000051}">
+    <Method Name="OnHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000051}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHold
 ]]></Declaration>
       <Implementation>
@@ -251,7 +255,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnPrepareExecution" Id="{c8bc3c7b-095e-4b72-ae38-000000000049}">
+    <Method Name="OnPrepareExecution" Id="{c8bc3c7b-095e-4b72-ae38-000000000049}" FolderPath="03_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
 VAR
     ident : ST_ComponentIdentity;
@@ -268,7 +272,7 @@ OnPrepareExecution := _begun;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnRecover" Id="{c8bc3c7b-095e-4b72-ae38-000000000053}">
+    <Method Name="OnRecover" Id="{c8bc3c7b-095e-4b72-ae38-000000000053}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnRecover
 ]]></Declaration>
       <Implementation>
@@ -277,7 +281,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnResume" Id="{c8bc3c7b-095e-4b72-ae38-000000000058}">
+    <Method Name="OnResume" Id="{c8bc3c7b-095e-4b72-ae38-000000000058}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
 VAR
     ident : ST_ComponentIdentity;
@@ -301,7 +305,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnStop" Id="{c8bc3c7b-095e-4b72-ae38-000000000054}">
+    <Method Name="OnStop" Id="{c8bc3c7b-095e-4b72-ae38-000000000054}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnStop
 ]]></Declaration>
       <Implementation>
@@ -310,7 +314,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Setup" Id="{c8bc3c7b-095e-4b72-ae38-000000000042}">
+    <Method Name="Setup" Id="{c8bc3c7b-095e-4b72-ae38-000000000042}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
 VAR_INPUT
     stContext : ST_SetupContext;

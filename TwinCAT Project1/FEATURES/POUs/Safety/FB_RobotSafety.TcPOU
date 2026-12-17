@@ -24,7 +24,10 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST></Implementation>
-    <Method Name="AddCondition" Id="{b77b901e-415b-43ea-b5c0-000000000075}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-0000000000b2}" />
+    <Folder Name="02_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000b3}" />
+    <Folder Name="03_Recovery" Id="{7eec2abd-72f5-4f17-8925-0000000000b4}" />
+    <Method Name="AddCondition" Id="{b77b901e-415b-43ea-b5c0-000000000075}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC AddCondition : BOOL
 VAR_INPUT
     pSignal       : POINTER TO BOOL;
@@ -41,7 +44,7 @@ _names[_count]    := Name;
 AddCondition      := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Update" Id="{b77b901e-415b-43ea-b5c0-000000000076}">
+    <Method Name="Update" Id="{b77b901e-415b-43ea-b5c0-000000000076}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -76,7 +79,7 @@ bOperationAllowed := FailedConditionCount = 0;
 Update            := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="EvaluateTransition" Id="{b77b901e-415b-43ea-b5c0-000000000077}">
+    <Method Name="EvaluateTransition" Id="{b77b901e-415b-43ea-b5c0-000000000077}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC EvaluateTransition : ST_TransitionVote
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -92,7 +95,7 @@ IF (stContext.eToState = E_ComponentState.READY) OR (stContext.eToState = E_Comp
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="On_StateExecute" Id="{b77b901e-415b-43ea-b5c0-000000000078}">
+    <Method Name="On_StateExecute" Id="{b77b901e-415b-43ea-b5c0-000000000078}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC On_StateExecute : E_Result
 VAR_INPUT
     stContext : ST_StateContext;
@@ -104,13 +107,13 @@ IF (stContext.eState = E_ComponentState.EXECUTING) AND (NOT bOperationAllowed OR
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000079}">
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000079}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmStopped := TRUE; // Monitor owns no actuator.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000007a}">
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000007a}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmRecovered := bOperationAllowed;

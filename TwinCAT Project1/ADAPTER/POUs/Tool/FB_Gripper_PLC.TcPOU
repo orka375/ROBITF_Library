@@ -24,7 +24,8 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
 ]]></ST></Implementation>
-    <Method Name="ServiceCycle" Id="{af64b3c9-82d1-4e95-a731-000000000033}">
+    <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000001f}" />
+    <Method Name="ServiceCycle" Id="{af64b3c9-82d1-4e95-a731-000000000033}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -55,7 +56,7 @@ END_IF
 bPhysicalOutputValid := _initialized AND bOutputMappingEnabled;
 ]]></ST></Implementation>
     </Method>
-      <Method Name="OnReadyCheck" Id="{afbf9130-a858-4e9a-a1d0-000000000001}">
+      <Method Name="OnReadyCheck" Id="{afbf9130-a858-4e9a-a1d0-000000000001}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnReadyCheck := SUPER^.OnReadyCheck() AND _initialized AND bOutputMappingEnabled;

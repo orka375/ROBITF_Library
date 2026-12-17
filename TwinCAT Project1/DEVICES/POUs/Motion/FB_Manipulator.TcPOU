@@ -24,7 +24,12 @@ END_VAR
       <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
 ]]></ST>
     </Implementation>
-    <Method Name="MoveLinear" Id="{f39b82d1-70a4-4a9e-8d63-000000000023}">
+    <Folder Name="01_Motion" Id="{7eec2abd-72f5-4f17-8925-000000000080}" />
+    <Folder Name="02_IO" Id="{7eec2abd-72f5-4f17-8925-000000000081}" />
+    <Folder Name="03_ToolManagement" Id="{7eec2abd-72f5-4f17-8925-000000000082}" />
+    <Folder Name="04_TCP" Id="{7eec2abd-72f5-4f17-8925-000000000083}" />
+    <Folder Name="05_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000084}" />
+    <Method Name="MoveLinear" Id="{f39b82d1-70a4-4a9e-8d63-000000000023}" FolderPath="01_Motion\">
       <Declaration><![CDATA[METHOD PUBLIC MoveLinear : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
@@ -43,7 +48,7 @@ MoveLinear       := SubmitCommand(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="MoveJoint" Id="{f39b82d1-70a4-4a9e-8d63-000000000024}">
+    <Method Name="MoveJoint" Id="{f39b82d1-70a4-4a9e-8d63-000000000024}" FolderPath="01_Motion\">
       <Declaration><![CDATA[METHOD PUBLIC MoveJoint : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
@@ -62,7 +67,7 @@ MoveJoint        := SubmitCommand(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SetDO" Id="{f39b82d1-70a4-4a9e-8d63-000000000025}">
+    <Method Name="SetDO" Id="{f39b82d1-70a4-4a9e-8d63-000000000025}" FolderPath="02_IO\">
       <Declaration><![CDATA[METHOD PUBLIC SetDO : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
@@ -81,7 +86,7 @@ SetDO            := SubmitCommand(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReadDI" Id="{f39b82d1-70a4-4a9e-8d63-000000000026}">
+    <Method Name="ReadDI" Id="{f39b82d1-70a4-4a9e-8d63-000000000026}" FolderPath="02_IO\">
       <Declaration><![CDATA[METHOD PUBLIC ReadDI : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
@@ -100,7 +105,7 @@ ReadDI           := SubmitCommand(cmd);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SelectTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000027}">
+    <Method Name="SelectTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000027}" FolderPath="03_ToolManagement\">
       <Declaration><![CDATA[METHOD PUBLIC SelectTool : BOOL
 ]]></Declaration>
       <Implementation>
@@ -120,7 +125,7 @@ SelectTool       := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetActiveToolId" Id="{f39b82d1-70a4-4a9e-8d63-000000000028}">
+    <Method Name="GetActiveToolId" Id="{f39b82d1-70a4-4a9e-8d63-000000000028}" FolderPath="03_ToolManagement\">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveToolId : UDINT
 VAR
     ident : ST_ComponentIdentity;
@@ -133,7 +138,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ValidateCommand" Id="{f39b82d1-70a4-4a9e-8d63-000000000029}">
+    <Method Name="ValidateCommand" Id="{f39b82d1-70a4-4a9e-8d63-000000000029}" FolderPath="01_Motion\">
       <Declaration><![CDATA[METHOD PROTECTED ValidateCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -158,7 +163,7 @@ ValidateCommand := SUPER^.ValidateCommand(stCommand);
 ]]></ST>
       </Implementation>
     </Method>
-  <Method Name="MoveLinearRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000015}"><Declaration><![CDATA[METHOD PUBLIC MoveLinearRelative : BOOL
+  <Method Name="MoveLinearRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000015}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveLinearRelative : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
     nMotionToken : UDINT;
@@ -172,7 +177,7 @@ cmd.nMotionToken   := nMotionToken;
 cmd.eCommand       := E_Commands.MoveLRelativ;
 MoveLinearRelative := SubmitCommand(cmd);
 ]]></ST></Implementation></Method>
-<Method Name="MoveJointRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000016}"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelative : BOOL
+<Method Name="MoveJointRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000016}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelative : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
     nMotionToken : UDINT;
@@ -186,7 +191,7 @@ cmd.nMotionToken  := nMotionToken;
 cmd.eCommand      := E_Commands.MoveJRelativ;
 MoveJointRelative := SubmitCommand(cmd);
 ]]></ST></Implementation></Method>
-<Method Name="MoveJointAbsolute" Id="{d421c9a3-376b-4f3a-9f12-000000000017}"><Declaration><![CDATA[METHOD PUBLIC MoveJointAbsolute : BOOL
+<Method Name="MoveJointAbsolute" Id="{d421c9a3-376b-4f3a-9f12-000000000017}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointAbsolute : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
     nMotionToken : UDINT;
@@ -201,7 +206,7 @@ cmd.eCommand          := E_Commands.MoveJJoints;
 cmd.stSettings.bValue := FALSE;
 MoveJointAbsolute     := SubmitCommand(cmd);
 ]]></ST></Implementation></Method>
-<Method Name="MoveJointRelativeJoints" Id="{d421c9a3-376b-4f3a-9f12-000000000018}"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelativeJoints : BOOL
+<Method Name="MoveJointRelativeJoints" Id="{d421c9a3-376b-4f3a-9f12-000000000018}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelativeJoints : BOOL
 VAR_INPUT
     stSettings   : ST_Command_Settings;
     nMotionToken : UDINT;
@@ -216,7 +221,7 @@ cmd.eCommand            := E_Commands.MoveJJoints;
 cmd.stSettings.bValue   := TRUE;
 MoveJointRelativeJoints := SubmitCommand(cmd);
 ]]></ST></Implementation></Method>
-      <Method Name="RegisterTool" Id="{e42dbeab-9125-4e98-b630-000000000001}"><Declaration><![CDATA[METHOD PUBLIC RegisterTool : BOOL
+      <Method Name="RegisterTool" Id="{e42dbeab-9125-4e98-b630-000000000001}" FolderPath="03_ToolManagement\"><Declaration><![CDATA[METHOD PUBLIC RegisterTool : BOOL
 VAR_INPUT
     ipTool : I_Tool;
 END_VAR
@@ -244,14 +249,14 @@ FOR idx := 1 TO 16 DO
     END_IF
 END_FOR
 ]]></ST></Implementation></Method>
-    <Method Name="GetRegisteredTool" Id="{e42dbeab-9125-4e98-b630-000000000002}"><Declaration><![CDATA[METHOD PUBLIC GetRegisteredTool : I_Tool
+    <Method Name="GetRegisteredTool" Id="{e42dbeab-9125-4e98-b630-000000000002}" FolderPath="03_ToolManagement\"><Declaration><![CDATA[METHOD PUBLIC GetRegisteredTool : I_Tool
 VAR_INPUT
     nIndex : UINT;
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= 16) THEN GetRegisteredTool := _registeredTools[nIndex];
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="SynchronizeTCP" Id="{e42dbeab-9125-4e98-b630-000000000003}"><Declaration><![CDATA[METHOD PUBLIC SynchronizeTCP : BOOL
+    <Method Name="SynchronizeTCP" Id="{e42dbeab-9125-4e98-b630-000000000003}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC SynchronizeTCP : BOOL
 VAR_INPUT
     nCommandId   : UINT;
     nMotionToken : UDINT;
@@ -293,7 +298,7 @@ SynchronizeTCP                         := SubmitCommand(cmd);
 IF NOT SynchronizeTCP THEN _tcpPending := FALSE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="ServiceCycle" Id="{e42dbeab-9125-4e98-b630-000000000004}"><Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+    <Method Name="ServiceCycle" Id="{e42dbeab-9125-4e98-b630-000000000004}" FolderPath="05_Lifecycle\"><Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
@@ -335,10 +340,10 @@ IF _tcpSynchronized AND (_activeTool <> 0) THEN
     END_IF
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="TCPIsSynchronized" Id="{e42dbeab-9125-4e98-b630-000000000005}"><Declaration><![CDATA[METHOD PUBLIC TCPIsSynchronized : BOOL
+    <Method Name="TCPIsSynchronized" Id="{e42dbeab-9125-4e98-b630-000000000005}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPIsSynchronized : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[TCPIsSynchronized := _tcpSynchronized AND NOT _tcpPending AND (TOOL = _activeTool);
 ]]></ST></Implementation></Method>
-    <Method Name="TCPCommandPending" Id="{e42dbeab-9125-4e98-b630-000000000006}"><Declaration><![CDATA[METHOD PUBLIC TCPCommandPending : BOOL
+    <Method Name="TCPCommandPending" Id="{e42dbeab-9125-4e98-b630-000000000006}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPCommandPending : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[TCPCommandPending := _tcpPending;
 ]]></ST></Implementation></Method>
   </POU>

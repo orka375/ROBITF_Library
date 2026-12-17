@@ -5,19 +5,21 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// No local variables, device pointers or command handling.
 ]]></ST></Implementation>
-    <Method Name="InitialGrip" Id="{d945c19c-c4df-4b31-93d2-000000000093}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000004e}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000004f}" />
+    <Method Name="InitialGrip" Id="{d945c19c-c4df-4b31-93d2-000000000093}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED InitialGrip : E_SkillGripExpectation
 ]]></Declaration>
       <Implementation><ST><![CDATA[InitialGrip := E_SkillGripExpectation.Ignore;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="NeedsHome" Id="{d945c19c-c4df-4b31-93d2-000000000094}">
+    <Method Name="NeedsHome" Id="{d945c19c-c4df-4b31-93d2-000000000094}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsHome : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[NeedsHome := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{d945c19c-c4df-4b31-93d2-000000000095}">
+    <Method Name="OnExecuteSequence" Id="{d945c19c-c4df-4b31-93d2-000000000095}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
 ]]></Declaration>
       <Implementation><ST><![CDATA[CASE GetSequenceState() OF

@@ -236,9 +236,10 @@ stFeedback.stCommand.eState     := _nativeCommandState;
 stFeedback.stCommand.nErrorId   := _faultCode;
 ]]></ST></Implementation>
     <Folder Name="02_Lifecycle" Id="{c6f02612-1412-4000-8000-0000000001f5}" />
-    <Folder Name="04_Status" Id="{c6f02612-1412-4000-8000-0000000001f6}" />
-    <Folder Name="07_Internal" Id="{c6f02612-1412-4000-8000-0000000001f7}" />
-    <Method Name="Cancel" Id="{ab1ac73e-6f83-43c0-b95e-000000000001}" FolderPath="04_Status\">
+    <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000009}" />
+    <Folder Name="05_Protocol" Id="{7eec2abd-72f5-4f17-8925-00000000000a}" />
+    <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000000b}" />
+    <Method Name="Cancel" Id="{ab1ac73e-6f83-43c0-b95e-000000000001}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Cancel : BOOL
 ]]></Declaration>
       <Implementation>
@@ -264,7 +265,7 @@ Cancel := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CloseTransactionSession" Id="{ab1ac73e-6f83-43c0-b95e-000000000002}" FolderPath="07_Internal\">
+    <Method Name="CloseTransactionSession" Id="{ab1ac73e-6f83-43c0-b95e-000000000002}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED CloseTransactionSession
 VAR_INPUT
     TransportFault : BOOL := FALSE;
@@ -450,7 +451,7 @@ _closePulse   := FALSE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ExtractTelegram" Id="{ab1ac73e-6f83-43c0-b95e-000000000005}" FolderPath="07_Internal\">
+    <Method Name="ExtractTelegram" Id="{ab1ac73e-6f83-43c0-b95e-000000000005}" FolderPath="05_Protocol\">
       <Declaration><![CDATA[METHOD PROTECTED ExtractTelegram : UDINT
 VAR
     nWire  : UDINT;
@@ -469,7 +470,7 @@ pFrame[nWire]   := 0;
 ExtractTelegram := nWire;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="FailTransaction" Id="{ab1ac73e-6f83-43c0-b95e-000000000006}" FolderPath="07_Internal\">
+    <Method Name="FailTransaction" Id="{ab1ac73e-6f83-43c0-b95e-000000000006}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED FailTransaction
 VAR_INPUT
     TransportFault : BOOL := FALSE;
@@ -489,7 +490,7 @@ CloseTransactionSession(TransportFault := TransportFault);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ProcessReceived" Id="{ab1ac73e-6f83-43c0-b95e-000000000007}" FolderPath="02_Lifecycle\">
+    <Method Name="ProcessReceived" Id="{ab1ac73e-6f83-43c0-b95e-000000000007}" FolderPath="05_Protocol\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessReceived
 VAR
     FrameLength : UDINT;
@@ -536,7 +537,7 @@ END_FOR;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ProcessTelegram" Id="{ab1ac73e-6f83-43c0-b95e-000000000008}" FolderPath="02_Lifecycle\">
+    <Method Name="ProcessTelegram" Id="{ab1ac73e-6f83-43c0-b95e-000000000008}" FolderPath="05_Protocol\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessTelegram : E_Result
 ]]></Declaration>
       <Implementation>
@@ -582,7 +583,7 @@ END_IF;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="QueueFollowUp" Id="{ab1ac73e-6f83-43c0-b95e-000000000009}" FolderPath="07_Internal\">
+    <Method Name="QueueFollowUp" Id="{ab1ac73e-6f83-43c0-b95e-000000000009}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED QueueFollowUp : BOOL
 VAR_INPUT Telegram             : STRING(255); // - Telegram input
 END_VAR

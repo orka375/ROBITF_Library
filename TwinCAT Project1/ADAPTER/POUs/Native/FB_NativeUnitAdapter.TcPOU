@@ -141,7 +141,7 @@ _prepared.eAction    := E_NativeAction.Command;
 HW_PrepareCommand    := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_StartCommand" Id="{af64b3c9-82d1-4e95-a731-00000000000e}" FolderPath="02_Lifecycle\">
+    <Method Name="HW_StartCommand" Id="{af64b3c9-82d1-4e95-a731-00000000000e}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC HW_StartCommand : E_Result
 VAR_INPUT
     CmdID : UINT;
@@ -198,13 +198,13 @@ END_VAR
       <Implementation><ST><![CDATA[HW_ReadMotionStatus := _snapshot.stMotion;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadMotionEvidence" Id="{af64b3c9-82d1-4e95-a731-000000000013}" FolderPath="03_Commands\">
+    <Method Name="HW_ReadMotionEvidence" Id="{af64b3c9-82d1-4e95-a731-000000000013}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadMotionEvidence : ST_MotionEvidence
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadMotionEvidence := _snapshot.stEvidence;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadStopStatus" Id="{af64b3c9-82d1-4e95-a731-000000000014}" FolderPath="06_Recovery\">
+    <Method Name="HW_ReadStopStatus" Id="{af64b3c9-82d1-4e95-a731-000000000014}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadStopStatus : ST_StopStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadStopStatus := _snapshot.stStop;
@@ -294,7 +294,7 @@ ELSE SupportsRecoveryAction := SUPER^.SupportsRecoveryAction(eAction);
 END_CASE
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ExternalConditionConfirmed" Id="{ace376b4-d45f-4ada-981f-000000000001}" FolderPath="07_Internal\">
+    <Method Name="HW_ExternalConditionConfirmed" Id="{ace376b4-d45f-4ada-981f-000000000001}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ExternalConditionConfirmed : BOOL
 VAR_INPUT
     eAction : E_ErrorRecovery;

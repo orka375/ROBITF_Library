@@ -5,13 +5,15 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Search and contact stop are implemented in the shared runtime.
 ]]></ST></Implementation>
-    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000013}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000003b}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000003c}" />
+    <Method Name="NeedsSearch" Id="{6e8ab725-c17f-4c61-a572-000000000013}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED NeedsSearch : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[NeedsSearch := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{6e8ab725-c17f-4c61-a572-000000000014}">
+    <Method Name="OnExecuteSequence" Id="{6e8ab725-c17f-4c61-a572-000000000014}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
 ]]></Declaration>
       <Implementation><ST><![CDATA[CASE GetSequenceState() OF

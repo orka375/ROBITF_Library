@@ -399,6 +399,7 @@ END_CASE
     <Folder Name="01_Commands" Id="{c87b349a-5123-44a0-aac0-0000000003ea}" />
     <Folder Name="02_Status" Id="{c87b349a-5123-44a0-aac0-0000000003eb}" />
     <Folder Name="03_Connection" Id="{c87b349a-5123-44a0-aac0-0000000003ec}" />
+    <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000018}" />
     <Folder Name="06_Internal" Id="{c87b349a-5123-44a0-aac0-0000000003ed}" />
     <Method Name="BrakeRelease" Id="{c87b349a-5123-44a0-aac0-0000000003ee}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC BrakeRelease : BOOL
@@ -782,7 +783,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RestartSafety" Id="{c87b349a-5123-44a0-aac0-00000000040a}">
+    <Method Name="RestartSafety" Id="{c87b349a-5123-44a0-aac0-00000000040a}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[// Called only from specifically authorized UR controller-fault recovery.
 METHOD PUBLIC RestartSafety : BOOL
 ]]></Declaration>
@@ -791,7 +792,7 @@ METHOD PUBLIC RestartSafety : BOOL
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="UnlockProtectiveStop" Id="{c87b349a-5123-44a0-aac0-000000000fff}">
+    <Method Name="UnlockProtectiveStop" Id="{c87b349a-5123-44a0-aac0-000000000fff}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC UnlockProtectiveStop : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[UnlockProtectiveStop := QueueCommand('unlock protective stop', tResponseTimeout);

@@ -908,8 +908,11 @@ END_IF
     </Implementation>
     <Folder Name="01_Commands" Id="{c87b349a-5123-44a0-aac0-0000000007d2}" />
     <Folder Name="03_Connection" Id="{c87b349a-5123-44a0-aac0-0000000007d3}" />
+    <Folder Name="04_Protocol" Id="{7eec2abd-72f5-4f17-8925-000000000019}" />
+    <Folder Name="05_Receive" Id="{7eec2abd-72f5-4f17-8925-00000000001a}" />
     <Folder Name="06_Internal" Id="{c87b349a-5123-44a0-aac0-0000000007d4}" />
-    <Method Name="BuildGetVersion" Id="{c87b349a-5123-44a0-aac0-0000000007d5}" FolderPath="06_Internal\">
+    <Folder Name="07_Transmit" Id="{7eec2abd-72f5-4f17-8925-00000000001b}" />
+    <Method Name="BuildGetVersion" Id="{c87b349a-5123-44a0-aac0-0000000007d5}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildGetVersion : BOOL
 ]]></Declaration>
       <Implementation>
@@ -919,7 +922,7 @@ BuildGetVersion := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildInputData" Id="{c87b349a-5123-44a0-aac0-0000000007d6}" FolderPath="06_Internal\">
+    <Method Name="BuildInputData" Id="{c87b349a-5123-44a0-aac0-0000000007d6}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildInputData : BOOL
 VAR
     i       : INT;
@@ -970,7 +973,7 @@ BuildInputData := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildPause" Id="{c87b349a-5123-44a0-aac0-0000000007d7}" FolderPath="06_Internal\">
+    <Method Name="BuildPause" Id="{c87b349a-5123-44a0-aac0-0000000007d7}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildPause : BOOL
 ]]></Declaration>
       <Implementation>
@@ -980,7 +983,7 @@ BuildPause := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildProtocolV2" Id="{c87b349a-5123-44a0-aac0-0000000007d8}" FolderPath="06_Internal\">
+    <Method Name="BuildProtocolV2" Id="{c87b349a-5123-44a0-aac0-0000000007d8}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildProtocolV2 : BOOL
 ]]></Declaration>
       <Implementation>
@@ -991,7 +994,7 @@ BuildProtocolV2 := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildSetupInputs" Id="{c87b349a-5123-44a0-aac0-0000000007d9}" FolderPath="06_Internal\">
+    <Method Name="BuildSetupInputs" Id="{c87b349a-5123-44a0-aac0-0000000007d9}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildSetupInputs : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1002,7 +1005,7 @@ BuildSetupInputs := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildSetupOutputs" Id="{c87b349a-5123-44a0-aac0-0000000007da}" FolderPath="06_Internal\">
+    <Method Name="BuildSetupOutputs" Id="{c87b349a-5123-44a0-aac0-0000000007da}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildSetupOutputs : BOOL
 VAR
     fHz : LREAL;
@@ -1022,7 +1025,7 @@ BuildSetupOutputs := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildStart" Id="{c87b349a-5123-44a0-aac0-0000000007db}" FolderPath="06_Internal\">
+    <Method Name="BuildStart" Id="{c87b349a-5123-44a0-aac0-0000000007db}" FolderPath="04_Protocol\">
       <Declaration><![CDATA[METHOD PRIVATE BuildStart : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1032,7 +1035,7 @@ BuildStart := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ExtractPacket" Id="{c87b349a-5123-44a0-aac0-0000000007dc}" FolderPath="06_Internal\">
+    <Method Name="ExtractPacket" Id="{c87b349a-5123-44a0-aac0-0000000007dc}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE ExtractPacket : BOOL
 VAR
     nExpected : UDINT;
@@ -1091,7 +1094,7 @@ Fail          := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PacketString" Id="{c87b349a-5123-44a0-aac0-0000000007de}" FolderPath="06_Internal\">
+    <Method Name="PacketString" Id="{c87b349a-5123-44a0-aac0-0000000007de}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE PacketString : STRING(1023)
 VAR_INPUT
     nStart : UDINT; // - Start input
@@ -1122,7 +1125,7 @@ PacketString := sTmp;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ParseData" Id="{c87b349a-5123-44a0-aac0-0000000007df}" FolderPath="06_Internal\">
+    <Method Name="ParseData" Id="{c87b349a-5123-44a0-aac0-0000000007df}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE ParseData : BOOL
 VAR
     nIndex : UDINT;
@@ -1220,7 +1223,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PollPacket" Id="{c87b349a-5123-44a0-aac0-0000000007e1}" FolderPath="06_Internal\">
+    <Method Name="PollPacket" Id="{c87b349a-5123-44a0-aac0-0000000007e1}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE PollPacket : BOOL
 VAR
     nBytes : UDINT;
@@ -1319,7 +1322,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RxLReal" Id="{c87b349a-5123-44a0-aac0-0000000007e3}" FolderPath="06_Internal\">
+    <Method Name="RxLReal" Id="{c87b349a-5123-44a0-aac0-0000000007e3}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE RxLReal : LREAL
 VAR_INPUT
     nIndex : UDINT; // - Index input
@@ -1340,7 +1343,7 @@ RxLReal := fTmp;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RxU32" Id="{c87b349a-5123-44a0-aac0-0000000007e4}" FolderPath="06_Internal\">
+    <Method Name="RxU32" Id="{c87b349a-5123-44a0-aac0-0000000007e4}" FolderPath="05_Receive\">
       <Declaration><![CDATA[METHOD PRIVATE RxU32 : UDINT
 VAR_INPUT
     nIndex : UDINT; // - Index input
@@ -1355,7 +1358,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SendCurrentInputs" Id="{c87b349a-5123-44a0-aac0-0000000007e5}" FolderPath="06_Internal\">
+    <Method Name="SendCurrentInputs" Id="{c87b349a-5123-44a0-aac0-0000000007e5}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SendCurrentInputs : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1468,7 +1471,7 @@ SetStandardDigitalOutput := bStreaming;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxBegin" Id="{c87b349a-5123-44a0-aac0-0000000007ea}" FolderPath="06_Internal\">
+    <Method Name="TxBegin" Id="{c87b349a-5123-44a0-aac0-0000000007ea}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxBegin : BOOL
 VAR_INPUT
     byType : BYTE; // - By Type input
@@ -1483,7 +1486,7 @@ TxBegin := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxByte" Id="{c87b349a-5123-44a0-aac0-0000000007eb}" FolderPath="06_Internal\">
+    <Method Name="TxByte" Id="{c87b349a-5123-44a0-aac0-0000000007eb}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxByte : BOOL
 VAR_INPUT
     byValue : BYTE; // - By Value input
@@ -1496,7 +1499,7 @@ TxByte      := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxDInt" Id="{c87b349a-5123-44a0-aac0-0000000007ec}" FolderPath="06_Internal\">
+    <Method Name="TxDInt" Id="{c87b349a-5123-44a0-aac0-0000000007ec}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxDInt : BOOL
 VAR_INPUT
     nValue : DINT; // - Value input
@@ -1517,7 +1520,7 @@ TxDInt          := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxFinish" Id="{c87b349a-5123-44a0-aac0-0000000007ed}" FolderPath="06_Internal\">
+    <Method Name="TxFinish" Id="{c87b349a-5123-44a0-aac0-0000000007ed}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxFinish : BOOL
 ]]></Declaration>
       <Implementation>
@@ -1527,7 +1530,7 @@ TxFinish := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxLReal" Id="{c87b349a-5123-44a0-aac0-0000000007ee}" FolderPath="06_Internal\">
+    <Method Name="TxLReal" Id="{c87b349a-5123-44a0-aac0-0000000007ee}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxLReal : BOOL
 VAR_INPUT
     fValue : LREAL; // - Value input
@@ -1550,7 +1553,7 @@ TxLReal := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxString" Id="{c87b349a-5123-44a0-aac0-0000000007ef}" FolderPath="06_Internal\">
+    <Method Name="TxString" Id="{c87b349a-5123-44a0-aac0-0000000007ef}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxString : BOOL
 VAR_INPUT
     sValue : STRING(1023); // - Value input
@@ -1584,7 +1587,7 @@ TxString := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxU16" Id="{c87b349a-5123-44a0-aac0-0000000007f0}" FolderPath="06_Internal\">
+    <Method Name="TxU16" Id="{c87b349a-5123-44a0-aac0-0000000007f0}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxU16 : BOOL
 VAR_INPUT
     nValue : UINT; // - Value input
@@ -1598,7 +1601,7 @@ TxU16           := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TxU32" Id="{c87b349a-5123-44a0-aac0-0000000007f1}" FolderPath="06_Internal\">
+    <Method Name="TxU32" Id="{c87b349a-5123-44a0-aac0-0000000007f1}" FolderPath="07_Transmit\">
       <Declaration><![CDATA[METHOD PRIVATE TxU32 : BOOL
 VAR_INPUT
     nValue : UDINT; // - Value input

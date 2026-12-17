@@ -97,7 +97,13 @@ END_VAR
       <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST>
     </Implementation>
-    <Method Name="Bind" Id="{b77b901e-415b-43ea-b5c0-00000000008b}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000009e}" />
+    <Folder Name="02_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000009f}" />
+    <Folder Name="03_CartesianJog" Id="{7eec2abd-72f5-4f17-8925-0000000000a0}" />
+    <Folder Name="04_JointJog" Id="{7eec2abd-72f5-4f17-8925-0000000000a1}" />
+    <Folder Name="05_Motion" Id="{7eec2abd-72f5-4f17-8925-0000000000a2}" />
+    <Folder Name="06_Frames" Id="{7eec2abd-72f5-4f17-8925-0000000000a3}" />
+    <Method Name="Bind" Id="{b77b901e-415b-43ea-b5c0-00000000008b}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
 VAR_INPUT
     ipMotion : I_Motion;
@@ -114,7 +120,7 @@ Bind     := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000090}">
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000090}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -122,7 +128,7 @@ Bind     := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000008f}">
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000008f}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -130,7 +136,7 @@ Bind     := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="On_StateEnter" Id="{b77b901e-415b-43ea-b5c0-000000000091}">
+    <Method Name="On_StateEnter" Id="{b77b901e-415b-43ea-b5c0-000000000091}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC On_StateEnter : E_Result
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -147,7 +153,7 @@ On_StateEnter := E_Result.SUCCESS;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000008e}">
+    <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000008e}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
@@ -155,7 +161,7 @@ On_StateEnter := E_Result.SUCCESS;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ServiceCycle" Id="{b77b901e-415b-43ea-b5c0-00000000008d}">
+    <Method Name="ServiceCycle" Id="{b77b901e-415b-43ea-b5c0-00000000008d}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -366,7 +372,7 @@ bPending     := _state <> 0;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SetStep" Id="{b77b901e-415b-43ea-b5c0-00000000008c}">
+    <Method Name="SetStep" Id="{b77b901e-415b-43ea-b5c0-00000000008c}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC SetStep : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -387,7 +393,7 @@ SetStep      := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-      <Method Name="PrepareCartesianStep" Id="{e42dbeab-9125-4e98-b630-000000000007}"><Declaration><![CDATA[METHOD PUBLIC PrepareCartesianStep : BOOL
+      <Method Name="PrepareCartesianStep" Id="{e42dbeab-9125-4e98-b630-000000000007}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareCartesianStep : BOOL
 VAR_INPUT
     nAxis      : UINT;
     bPositive  : BOOL;
@@ -424,7 +430,7 @@ IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= 1.0
 END_IF
 PrepareCartesianStep := SetStep(cmd);
 ]]></ST></Implementation></Method>
-    <Method Name="PrepareJointStep" Id="{e42dbeab-9125-4e98-b630-000000000008}"><Declaration><![CDATA[METHOD PUBLIC PrepareJointStep : BOOL
+    <Method Name="PrepareJointStep" Id="{e42dbeab-9125-4e98-b630-000000000008}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareJointStep : BOOL
 VAR_INPUT
     nJoint     : UINT;
     bPositive  : BOOL;
@@ -457,7 +463,7 @@ IF NOT (fAngularAcceleration > 0.0 AND fAngularAcceleration <= 1.0E6) THEN RETUR
 END_IF
 PrepareJointStep := SetStep(cmd);
 ]]></ST></Implementation></Method>
-    <Method Name="PrepareAxisStep" Id="{e42dbeab-9125-4e98-b630-000000000009}"><Declaration><![CDATA[METHOD PUBLIC PrepareAxisStep : BOOL
+    <Method Name="PrepareAxisStep" Id="{e42dbeab-9125-4e98-b630-000000000009}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareAxisStep : BOOL
 VAR_INPUT
     bPositive  : BOOL;
     nCommandId : UINT;
@@ -481,7 +487,7 @@ cmd.stSettings.Deceleration := fLinearAcceleration;
 cmd.stSettings.Jerk         := fLinearAcceleration;
 PrepareAxisStep             := SetStep(cmd);
 ]]></ST></Implementation></Method>
-      <Method Name="PrepareDirection" Id="{e9b91f70-bb2a-4df8-a511-000000000001}"><Declaration><![CDATA[METHOD PUBLIC PrepareDirection : BOOL
+      <Method Name="PrepareDirection" Id="{e9b91f70-bb2a-4df8-a511-000000000001}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareDirection : BOOL
 VAR_INPUT
     nDirection, nCommandId : UINT;
 END_VAR
@@ -508,127 +514,127 @@ ELSE
     PrepareDirection := PrepareJointStep(axis, positive, nCommandId);
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogXPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000002}"><Declaration><![CDATA[METHOD PUBLIC JogXPlus : BOOL
+    <Method Name="JogXPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000002}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogXPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[1] := TRUE;
     JogXPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogXMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000003}"><Declaration><![CDATA[METHOD PUBLIC JogXMinus : BOOL
+    <Method Name="JogXMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000003}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogXMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[2] := TRUE;
     JogXMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogYPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000004}"><Declaration><![CDATA[METHOD PUBLIC JogYPlus : BOOL
+    <Method Name="JogYPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000004}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogYPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[3] := TRUE;
     JogYPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogYMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000005}"><Declaration><![CDATA[METHOD PUBLIC JogYMinus : BOOL
+    <Method Name="JogYMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000005}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogYMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[4] := TRUE;
     JogYMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogZPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000006}"><Declaration><![CDATA[METHOD PUBLIC JogZPlus : BOOL
+    <Method Name="JogZPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000006}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogZPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[5] := TRUE;
     JogZPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogZMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000007}"><Declaration><![CDATA[METHOD PUBLIC JogZMinus : BOOL
+    <Method Name="JogZMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000007}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogZMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[6] := TRUE;
     JogZMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRxPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000008}"><Declaration><![CDATA[METHOD PUBLIC JogRxPlus : BOOL
+    <Method Name="JogRxPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000008}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRxPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[7] := TRUE;
     JogRxPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRxMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000009}"><Declaration><![CDATA[METHOD PUBLIC JogRxMinus : BOOL
+    <Method Name="JogRxMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000009}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRxMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[8] := TRUE;
     JogRxMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRyPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000a}"><Declaration><![CDATA[METHOD PUBLIC JogRyPlus : BOOL
+    <Method Name="JogRyPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000a}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRyPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[9] := TRUE;
     JogRyPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRyMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000b}"><Declaration><![CDATA[METHOD PUBLIC JogRyMinus : BOOL
+    <Method Name="JogRyMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000b}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRyMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[10] := TRUE;
     JogRyMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRzPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000c}"><Declaration><![CDATA[METHOD PUBLIC JogRzPlus : BOOL
+    <Method Name="JogRzPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000c}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRzPlus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[11] := TRUE;
     JogRzPlus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogRzMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000d}"><Declaration><![CDATA[METHOD PUBLIC JogRzMinus : BOOL
+    <Method Name="JogRzMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000d}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRzMinus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[12] := TRUE;
     JogRzMinus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint1Plus" Id="{e9b91f70-bb2a-4df8-a511-00000000000e}"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Plus : BOOL
+    <Method Name="JogJoint1Plus" Id="{e9b91f70-bb2a-4df8-a511-00000000000e}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[13] := TRUE;
     JogJoint1Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint1Minus" Id="{e9b91f70-bb2a-4df8-a511-00000000000f}"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Minus : BOOL
+    <Method Name="JogJoint1Minus" Id="{e9b91f70-bb2a-4df8-a511-00000000000f}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[14] := TRUE;
     JogJoint1Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint2Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000010}"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Plus : BOOL
+    <Method Name="JogJoint2Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000010}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[15] := TRUE;
     JogJoint2Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint2Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000011}"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Minus : BOOL
+    <Method Name="JogJoint2Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000011}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[16] := TRUE;
     JogJoint2Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint3Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000012}"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Plus : BOOL
+    <Method Name="JogJoint3Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000012}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[17] := TRUE;
     JogJoint3Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint3Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000013}"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Minus : BOOL
+    <Method Name="JogJoint3Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000013}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[18] := TRUE;
     JogJoint3Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint4Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000014}"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Plus : BOOL
+    <Method Name="JogJoint4Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000014}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[19] := TRUE;
     JogJoint4Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint4Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000015}"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Minus : BOOL
+    <Method Name="JogJoint4Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000015}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[20] := TRUE;
     JogJoint4Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint5Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000016}"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Plus : BOOL
+    <Method Name="JogJoint5Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000016}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[21] := TRUE;
     JogJoint5Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint5Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000017}"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Minus : BOOL
+    <Method Name="JogJoint5Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000017}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[22] := TRUE;
     JogJoint5Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint6Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000018}"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Plus : BOOL
+    <Method Name="JogJoint6Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000018}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Plus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[23] := TRUE;
     JogJoint6Plus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="JogJoint6Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000019}"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Minus : BOOL
+    <Method Name="JogJoint6Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000019}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Minus : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[24] := TRUE;
     JogJoint6Minus := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="SetLinearStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001a}"><Declaration><![CDATA[METHOD PUBLIC SetLinearStep : BOOL
+    <Method Name="SetLinearStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001a}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetLinearStep : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -637,7 +643,7 @@ END_IF
 fLinearStep   := fValue;
 SetLinearStep := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetAngularStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001b}"><Declaration><![CDATA[METHOD PUBLIC SetAngularStep : BOOL
+    <Method Name="SetAngularStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001b}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularStep : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -646,7 +652,7 @@ END_IF
 fAngularStep   := fValue;
 SetAngularStep := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetLinearVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001c}"><Declaration><![CDATA[METHOD PUBLIC SetLinearVelocity : BOOL
+    <Method Name="SetLinearVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001c}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetLinearVelocity : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -655,7 +661,7 @@ END_IF
 fLinearVelocity   := fValue;
 SetLinearVelocity := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetAngularVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001d}"><Declaration><![CDATA[METHOD PUBLIC SetAngularVelocity : BOOL
+    <Method Name="SetAngularVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001d}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularVelocity : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -664,7 +670,7 @@ END_IF
 fAngularVelocity   := fValue;
 SetAngularVelocity := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetJointStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001e}"><Declaration><![CDATA[METHOD PUBLIC SetJointStep : BOOL
+    <Method Name="SetJointStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001e}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointStep : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -673,7 +679,7 @@ END_IF
 fJointStep   := fValue;
 SetJointStep := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetJointVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001f}"><Declaration><![CDATA[METHOD PUBLIC SetJointVelocity : BOOL
+    <Method Name="SetJointVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001f}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointVelocity : BOOL
 VAR_INPUT
     fValue : LREAL;
 END_VAR
@@ -682,7 +688,7 @@ END_IF
 fJointVelocity   := fValue;
 SetJointVelocity := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="SetFrame" Id="{e9b91f70-bb2a-4df8-a511-000000000020}"><Declaration><![CDATA[METHOD PUBLIC SetFrame : BOOL
+    <Method Name="SetFrame" Id="{e9b91f70-bb2a-4df8-a511-000000000020}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetFrame : BOOL
 VAR_INPUT
     Value : E_RefFrame;
 END_VAR
@@ -693,11 +699,11 @@ END_IF
 eFrame   := Value;
 SetFrame := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="StopJog" Id="{e9b91f70-bb2a-4df8-a511-000000000021}"><Declaration><![CDATA[METHOD PUBLIC StopJog : BOOL
+    <Method Name="StopJog" Id="{e9b91f70-bb2a-4df8-a511-000000000021}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC StopJog : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[_stopMethod := TRUE;
 StopJog     := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="ConvertStepUnits" Id="{e9b91f70-bb2a-4df8-a511-000000000022}"><Declaration><![CDATA[METHOD PUBLIC ConvertStepUnits : BOOL
+    <Method Name="ConvertStepUnits" Id="{e9b91f70-bb2a-4df8-a511-000000000022}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC ConvertStepUnits : BOOL
 VAR_INPUT
     fLinearStep_mm, fAngularStep_deg, fJointStep_deg : LREAL;
 END_VAR
@@ -723,7 +729,7 @@ fAngularStep     := angle;
 fJointStep       := jointAngle;
 ConvertStepUnits := TRUE;
 ]]></ST></Implementation></Method>
-      <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000001}"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
+      <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000001}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
 VAR_INPUT
     Frame : ST_Pose;
 END_VAR
@@ -733,7 +739,7 @@ _customRequested := Frame;
 _customPending   := TRUE;
 SetCustomFrame   := TRUE;
 ]]></ST></Implementation></Method>
-    <Method Name="GetCustomFrameRequest" Id="{782afb29-624e-48b1-9c13-000000000002}"><Declaration><![CDATA[METHOD PUBLIC GetCustomFrameRequest : BOOL
+    <Method Name="GetCustomFrameRequest" Id="{782afb29-624e-48b1-9c13-000000000002}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC GetCustomFrameRequest : BOOL
 VAR_OUTPUT
     stPose : ST_Pose;
 END_VAR
@@ -741,7 +747,7 @@ END_VAR
     GetCustomFrameRequest := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
-    <Method Name="ConfirmCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000003}"><Declaration><![CDATA[METHOD PUBLIC ConfirmCustomFrame
+    <Method Name="ConfirmCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000003}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC ConfirmCustomFrame
 VAR_INPUT
     bAccepted : BOOL;
 END_VAR
@@ -753,7 +759,7 @@ ELSE sLastReject := 'Custom frame configuration rejected';
 END_IF
 _customPending := FALSE;
 ]]></ST></Implementation></Method>
-    <Method Name="UpdateFrameDisplay" Id="{782afb29-624e-48b1-9c13-000000000004}"><Declaration><![CDATA[METHOD PUBLIC UpdateFrameDisplay
+    <Method Name="UpdateFrameDisplay" Id="{782afb29-624e-48b1-9c13-000000000004}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC UpdateFrameDisplay
 VAR_INPUT
     stPose, stCustom     : ST_Pose;
     bValid, bCustomValid : BOOL;
@@ -763,7 +769,7 @@ bActiveFrameValid := bValid;
 CustomFrame       := stCustom;
 bCustomFrameValid := bCustomValid;
 ]]></ST></Implementation></Method>
-    <Method Name="PrepareAlignment" Id="{782afb29-624e-48b1-9c13-000000000005}"><Declaration><![CDATA[METHOD PUBLIC PrepareAlignment : BOOL
+    <Method Name="PrepareAlignment" Id="{782afb29-624e-48b1-9c13-000000000005}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareAlignment : BOOL
 VAR_INPUT
     nCommandId : UINT;
 END_VAR

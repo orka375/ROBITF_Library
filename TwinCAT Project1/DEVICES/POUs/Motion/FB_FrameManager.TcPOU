@@ -6,7 +6,7 @@ VAR
     _worldValid, _customValid : BOOL;
 END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[// Explicit methods only.
-]]></ST></Implementation><Method Name="Configure" Id="{d421c9a3-376b-4f3a-9f12-000000000001}"><Declaration><![CDATA[METHOD PUBLIC Configure : BOOL
+]]></ST></Implementation><Method Name="Configure" Id="{d421c9a3-376b-4f3a-9f12-000000000001}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC Configure : BOOL
 VAR_INPUT
     stWorldBase, stBaseCustom : ST_TransformMatrix;
     bWorld, bCustom           : BOOL;
@@ -21,7 +21,9 @@ _worldValid  := bWorld;
 _customValid := bCustom;
 Configure    := TRUE;
 ]]></ST></Implementation></Method>
-<Method Name="FrameInBase" Id="{d421c9a3-376b-4f3a-9f12-000000000002}"><Declaration><![CDATA[METHOD PUBLIC FrameInBase : BOOL
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000007e}" />
+    <Folder Name="02_Transforms" Id="{7eec2abd-72f5-4f17-8925-00000000007f}" />
+<Method Name="FrameInBase" Id="{d421c9a3-376b-4f3a-9f12-000000000002}" FolderPath="02_Transforms\"><Declaration><![CDATA[METHOD PUBLIC FrameInBase : BOOL
 VAR_INPUT
     eFrame : E_RefFrame;
 END_VAR
@@ -40,7 +42,7 @@ ELSE RETURN;
 END_CASE
 FrameInBase := TRUE;
 ]]></ST></Implementation></Method>
-<Method Name="ConvertPoseToBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000003}"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseToBRF : BOOL
+<Method Name="ConvertPoseToBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000003}" FolderPath="02_Transforms\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseToBRF : BOOL
 VAR_INPUT
     stPose : ST_Pose;
     eFrame : E_RefFrame;
@@ -60,7 +62,7 @@ END_IF
 stResult         := F_TransformToPose(F_TransformMultiply(stFrame, F_PoseToTransform(stPose)));
 ConvertPoseToBRF := F_IsFinitePose(stResult);
 ]]></ST></Implementation></Method>
-<Method Name="ConvertPoseFromBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000004}"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseFromBRF : BOOL
+<Method Name="ConvertPoseFromBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000004}" FolderPath="02_Transforms\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseFromBRF : BOOL
 VAR_INPUT
     stPose : ST_Pose;
     eFrame : E_RefFrame;
@@ -80,7 +82,7 @@ END_IF
 stResult := F_TransformToPose(F_TransformMultiply(F_TransformInverse(stFrame), F_PoseToTransform(stPose)));
 ConvertPoseFromBRF := F_IsFinitePose(stResult);
 ]]></ST></Implementation></Method>
-<Method Name="ResolveRelativeTarget" Id="{d421c9a3-376b-4f3a-9f12-000000000005}"><Declaration><![CDATA[METHOD PUBLIC ResolveRelativeTarget : BOOL
+<Method Name="ResolveRelativeTarget" Id="{d421c9a3-376b-4f3a-9f12-000000000005}" FolderPath="02_Transforms\"><Declaration><![CDATA[METHOD PUBLIC ResolveRelativeTarget : BOOL
 VAR_INPUT
     stCurrent, stDelta : ST_Pose;
     eFrame             : E_RefFrame;
@@ -123,7 +125,7 @@ END_IF
 stResult              := F_TransformToPose(stResultMatrix);
 ResolveRelativeTarget := F_IsFinitePose(stResult);
 ]]></ST></Implementation></Method>
-    <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000006}"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
+    <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000006}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
 VAR_INPUT
     stPose : ST_Pose;
 END_VAR

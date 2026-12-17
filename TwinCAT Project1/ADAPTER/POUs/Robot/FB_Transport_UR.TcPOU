@@ -428,7 +428,10 @@ stFeedback.stStop.bFeedbackValid      := _valid AND (_stopSequence <> 0);
 stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _idle;
 ]]></ST>
     </Implementation>
-    <Method Name="AddError" Id="{c87b349a-5123-44a0-aac0-00000000138b}">
+    <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000015}" />
+    <Folder Name="02_Conversion" Id="{7eec2abd-72f5-4f17-8925-000000000016}" />
+    <Folder Name="03_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000017}" />
+    <Method Name="AddError" Id="{c87b349a-5123-44a0-aac0-00000000138b}" FolderPath="03_Diagnostics\">
       <Declaration><![CDATA[METHOD PRIVATE AddError
 VAR_INPUT
     eSource  : E_ErrorSource;
@@ -448,7 +451,7 @@ stFeedback.stFeedback.aNativeErrors[_errorCount].nSubCode := nSubCode;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BuildScript" Id="{c87b349a-5123-44a0-aac0-000000001389}">
+    <Method Name="BuildScript" Id="{c87b349a-5123-44a0-aac0-000000001389}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PRIVATE BuildScript : BOOL
 VAR_INPUT
     req : ST_NativeRequest;
@@ -571,7 +574,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RejectCommand" Id="{c87b349a-5123-44a0-aac0-00000000138a}">
+    <Method Name="RejectCommand" Id="{c87b349a-5123-44a0-aac0-00000000138a}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PRIVATE RejectCommand
 ]]></Declaration>
       <Implementation>
@@ -582,7 +585,7 @@ stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.NotExecuted;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RotationToRpy" Id="{c87b349a-5123-44a0-aac0-00000000138d}">
+    <Method Name="RotationToRpy" Id="{c87b349a-5123-44a0-aac0-00000000138d}" FolderPath="02_Conversion\">
       <Declaration><![CDATA[METHOD PRIVATE RotationToRpy : ST_Pose
 VAR_INPUT
     rx : LREAL;

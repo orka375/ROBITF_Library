@@ -11,7 +11,10 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
-    <Method Name="SetFault" Id="{4e6478dd-bde0-4a16-9f8b-000000000015}">
+    <Folder Name="01_Messages" Id="{7eec2abd-72f5-4f17-8925-000000000029}" />
+    <Folder Name="02_Resolution" Id="{7eec2abd-72f5-4f17-8925-00000000002a}" />
+    <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-00000000002b}" />
+    <Method Name="SetFault" Id="{4e6478dd-bde0-4a16-9f8b-000000000015}" FolderPath="01_Messages\">
       <Declaration><![CDATA[METHOD PUBLIC SetFault
 VAR_INPUT
     nSourceId     : UDINT;
@@ -22,7 +25,7 @@ END_VAR
       <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Clear" Id="{4e6478dd-bde0-4a16-9f8b-000000000016}">
+    <Method Name="Clear" Id="{4e6478dd-bde0-4a16-9f8b-000000000016}" FolderPath="02_Resolution\">
       <Declaration><![CDATA[METHOD PUBLIC Clear
 VAR
     i : UINT;
@@ -34,13 +37,13 @@ END_FOR
 _overflow := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Count" Id="{4e6478dd-bde0-4a16-9f8b-000000000017}">
+    <Method Name="Count" Id="{4e6478dd-bde0-4a16-9f8b-000000000017}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC Count : UINT
 ]]></Declaration>
       <Implementation><ST><![CDATA[Count := _count;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Get" Id="{4e6478dd-bde0-4a16-9f8b-000000000018}">
+    <Method Name="Get" Id="{4e6478dd-bde0-4a16-9f8b-000000000018}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC Get : ST_DiagnosticEntry
 VAR_INPUT
     nIndex : UINT;
@@ -55,7 +58,7 @@ IF (nIndex >= 1) AND (nIndex <= _count) THEN Get := _entries[nIndex];
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Raise" Id="{c129fce7-2d84-4a09-8b63-000000000007}">
+    <Method Name="Raise" Id="{c129fce7-2d84-4a09-8b63-000000000007}" FolderPath="01_Messages\">
       <Declaration><![CDATA[METHOD PUBLIC Raise
 VAR_INPUT
     nSourceId        : UDINT;
@@ -76,7 +79,7 @@ RaiseDetailed(nSourceId, nDiagnosticId, eSeverity, eCategory, nativeError, sMess
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Resolve" Id="{c129fce7-2d84-4a09-8b63-000000000008}">
+    <Method Name="Resolve" Id="{c129fce7-2d84-4a09-8b63-000000000008}" FolderPath="02_Resolution\">
       <Declaration><![CDATA[METHOD PUBLIC Resolve
 VAR_INPUT
     nSourceId     : UDINT;
@@ -96,7 +99,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Acknowledge" Id="{c129fce7-2d84-4a09-8b63-000000000009}">
+    <Method Name="Acknowledge" Id="{c129fce7-2d84-4a09-8b63-000000000009}" FolderPath="02_Resolution\">
       <Declaration><![CDATA[METHOD PUBLIC Acknowledge : BOOL
 VAR_INPUT
     nIndex : UINT;
@@ -109,7 +112,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="HasActiveErrors" Id="{c129fce7-2d84-4a09-8b63-00000000000a}">
+    <Method Name="HasActiveErrors" Id="{c129fce7-2d84-4a09-8b63-00000000000a}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC HasActiveErrors : BOOL
 VAR
     i : UINT;
@@ -126,7 +129,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RaiseDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000010}">
+    <Method Name="RaiseDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000010}" FolderPath="01_Messages\">
       <Declaration><![CDATA[METHOD PUBLIC RaiseDetailed
 VAR_INPUT
     nSourceId          : UDINT;
@@ -188,7 +191,7 @@ IF _entries[idx].nOccurrences < 16#FFFFFFFF THEN _entries[idx].nOccurrences := _
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResolveDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000011}">
+    <Method Name="ResolveDetailed" Id="{2ca79764-10fb-44be-b5cb-000000000011}" FolderPath="02_Resolution\">
       <Declaration><![CDATA[METHOD PUBLIC ResolveDetailed
 VAR_INPUT
     nSourceId     : UDINT;

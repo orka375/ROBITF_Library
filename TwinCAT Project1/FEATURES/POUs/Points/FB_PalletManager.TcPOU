@@ -18,7 +18,11 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// No direct motion. Occupancy advances only on correlated verified placement.
 ]]></ST></Implementation>
-    <Method Name="ConfigurePallet" Id="{c8bc3c7b-095e-4b72-ae38-000000000137}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-0000000000a8}" />
+    <Folder Name="02_Positions" Id="{7eec2abd-72f5-4f17-8925-0000000000a9}" />
+    <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-0000000000aa}" />
+    <Folder Name="04_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000ab}" />
+    <Method Name="ConfigurePallet" Id="{c8bc3c7b-095e-4b72-ae38-000000000137}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC ConfigurePallet : BOOL
 VAR_INPUT
     p : ST_PalletParameters;
@@ -41,7 +45,7 @@ _configured     := TRUE;
 ConfigurePallet := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="NextPosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000138}">
+    <Method Name="NextPosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000138}" FolderPath="02_Positions\">
       <Declaration><![CDATA[METHOD PUBLIC NextPosition : BOOL
 VAR_OUTPUT
     stTarget : ST_Target;
@@ -80,7 +84,7 @@ stTarget.pose.z := stTarget.pose.z + UDINT_TO_LREAL(z) * _param.fOffsetZ;
 NextPosition    := F_IsFinitePose(stTarget.pose);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ReservePosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000139}">
+    <Method Name="ReservePosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000139}" FolderPath="02_Positions\">
       <Declaration><![CDATA[METHOD PUBLIC ReservePosition : BOOL
 VAR_INPUT
     nOwnerId     : UDINT;
@@ -110,7 +114,7 @@ _reserved       := TRUE;
 ReservePosition := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmPlacement" Id="{c8bc3c7b-095e-4b72-ae38-000000000140}">
+    <Method Name="ConfirmPlacement" Id="{c8bc3c7b-095e-4b72-ae38-000000000140}" FolderPath="02_Positions\">
       <Declaration><![CDATA[METHOD PUBLIC ConfirmPlacement : BOOL
 VAR_INPUT
     nOwnerId           : UDINT;
@@ -133,7 +137,7 @@ _reserved        := FALSE;
 ConfirmPlacement := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CancelReservation" Id="{c8bc3c7b-095e-4b72-ae38-000000000141}">
+    <Method Name="CancelReservation" Id="{c8bc3c7b-095e-4b72-ae38-000000000141}" FolderPath="02_Positions\">
       <Declaration><![CDATA[METHOD PUBLIC CancelReservation : BOOL
 VAR_INPUT
     nOwnerId               : UDINT;
@@ -148,7 +152,7 @@ _reserved         := FALSE;
 CancelReservation := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResetPallet" Id="{c8bc3c7b-095e-4b72-ae38-000000000142}">
+    <Method Name="ResetPallet" Id="{c8bc3c7b-095e-4b72-ae38-000000000142}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC ResetPallet : BOOL
 VAR_INPUT
     bPalletVerifiedEmpty : BOOL;
@@ -160,37 +164,37 @@ _count      := 0;
 ResetPallet := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCount" Id="{c8bc3c7b-095e-4b72-ae38-000000000143}">
+    <Method Name="GetCount" Id="{c8bc3c7b-095e-4b72-ae38-000000000143}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCount : UDINT
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCount := _count;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCapacity" Id="{c8bc3c7b-095e-4b72-ae38-000000000144}">
+    <Method Name="GetCapacity" Id="{c8bc3c7b-095e-4b72-ae38-000000000144}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCapacity : UDINT
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCapacity := _capacity;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="IsFull" Id="{c8bc3c7b-095e-4b72-ae38-000000000145}">
+    <Method Name="IsFull" Id="{c8bc3c7b-095e-4b72-ae38-000000000145}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC IsFull : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[IsFull := _configured AND (_count >= _capacity);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{c8bc3c7b-095e-4b72-ae38-000000000146}">
+    <Method Name="OnReadyCheck" Id="{c8bc3c7b-095e-4b72-ae38-000000000146}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnReadyCheck := _configured;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000147}">
+    <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000147}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmStopped := TRUE; // No physical outputs; reservations are retained.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{c8bc3c7b-095e-4b72-ae38-000000000148}">
+    <Method Name="ConfirmRecovered" Id="{c8bc3c7b-095e-4b72-ae38-000000000148}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmRecovered := _configured;

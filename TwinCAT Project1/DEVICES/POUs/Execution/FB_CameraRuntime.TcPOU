@@ -25,7 +25,11 @@ END_VAR
       <ST><![CDATA[// Scene and acquisition commands are correlated to a reserved camera.
 ]]></ST>
     </Implementation>
-    <Method Name="AuthorizeRetry" Id="{c8bc3c7b-095e-4b72-ae38-000000000131}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000070}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000071}" />
+    <Folder Name="03_Status" Id="{7eec2abd-72f5-4f17-8925-000000000072}" />
+    <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000073}" />
+    <Method Name="AuthorizeRetry" Id="{c8bc3c7b-095e-4b72-ae38-000000000131}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC AuthorizeRetry : BOOL
 VAR_INPUT
     nExecutionId : UDINT;
@@ -50,7 +54,7 @@ AuthorizeRetry := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BeginRun" Id="{c8bc3c7b-095e-4b72-ae38-000000000123}">
+    <Method Name="BeginRun" Id="{c8bc3c7b-095e-4b72-ae38-000000000123}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC BeginRun : BOOL
 VAR_INPUT
     nOwnerId     : UDINT;
@@ -81,7 +85,7 @@ BeginRun                    := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Bind" Id="{c8bc3c7b-095e-4b72-ae38-000000000119}">
+    <Method Name="Bind" Id="{c8bc3c7b-095e-4b72-ae38-000000000119}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
 VAR_INPUT
     ipCamera : I_OperationCamera;
@@ -95,7 +99,7 @@ Bind    := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="BindOwner" Id="{c8bc3c7b-095e-4b72-ae38-000000000120}">
+    <Method Name="BindOwner" Id="{c8bc3c7b-095e-4b72-ae38-000000000120}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindOwner : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -109,7 +113,7 @@ BindOwner := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CanContinue" Id="{c8bc3c7b-095e-4b72-ae38-000000000128}">
+    <Method Name="CanContinue" Id="{c8bc3c7b-095e-4b72-ae38-000000000128}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC CanContinue : BOOL
 ]]></Declaration>
       <Implementation>
@@ -124,7 +128,7 @@ CanContinue := _done OR (_commandId = 0) OR _retryApproved;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckReady" Id="{c8bc3c7b-095e-4b72-ae38-000000000121}">
+    <Method Name="CheckReady" Id="{c8bc3c7b-095e-4b72-ae38-000000000121}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC CheckReady : BOOL
 VAR_INPUT
     eGrip : E_SkillGripExpectation;
@@ -138,7 +142,7 @@ CheckReady := _camera.CameraAvailable(_owner);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="EndRun" Id="{c8bc3c7b-095e-4b72-ae38-000000000130}">
+    <Method Name="EndRun" Id="{c8bc3c7b-095e-4b72-ae38-000000000130}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC EndRun : BOOL
 ]]></Declaration>
       <Implementation>
@@ -154,7 +158,7 @@ EndRun         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetActiveCommandId" Id="{c8bc3c7b-095e-4b72-ae38-000000000135}">
+    <Method Name="GetActiveCommandId" Id="{c8bc3c7b-095e-4b72-ae38-000000000135}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveCommandId : UINT
 ]]></Declaration>
       <Implementation>
@@ -162,7 +166,7 @@ EndRun         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetActiveStepId" Id="{c8bc3c7b-095e-4b72-ae38-000000000134}">
+    <Method Name="GetActiveStepId" Id="{c8bc3c7b-095e-4b72-ae38-000000000134}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveStepId : UDINT
 ]]></Declaration>
       <Implementation>
@@ -170,7 +174,7 @@ EndRun         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000133}">
+    <Method Name="GetColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000133}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetColor : ST_ColorResult
 ]]></Declaration>
       <Implementation>
@@ -178,7 +182,7 @@ EndRun         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetMeasurement" Id="{c8bc3c7b-095e-4b72-ae38-000000000132}">
+    <Method Name="GetMeasurement" Id="{c8bc3c7b-095e-4b72-ae38-000000000132}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetMeasurement : ST_CameraResponse
 ]]></Declaration>
       <Implementation>
@@ -186,7 +190,7 @@ EndRun         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Held" Id="{c8bc3c7b-095e-4b72-ae38-000000000127}">
+    <Method Name="Held" Id="{c8bc3c7b-095e-4b72-ae38-000000000127}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Held : BOOL
 ]]></Declaration>
       <Implementation>
@@ -198,7 +202,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Hold" Id="{c8bc3c7b-095e-4b72-ae38-000000000126}">
+    <Method Name="Hold" Id="{c8bc3c7b-095e-4b72-ae38-000000000126}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Hold
 ]]></Declaration>
       <Implementation>
@@ -210,7 +214,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="LoadPoint" Id="{c8bc3c7b-095e-4b72-ae38-000000000122}">
+    <Method Name="LoadPoint" Id="{c8bc3c7b-095e-4b72-ae38-000000000122}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC LoadPoint : E_Result
 VAR_INPUT
     sName : STRING(80);
@@ -225,7 +229,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Refresh" Id="{c8bc3c7b-095e-4b72-ae38-000000000125}">
+    <Method Name="Refresh" Id="{c8bc3c7b-095e-4b72-ae38-000000000125}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PRIVATE Refresh : E_Result
 VAR
     cr  : ST_CommandResult;
@@ -260,7 +264,7 @@ Refresh := E_Result.SUCCESS;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Resume" Id="{c8bc3c7b-095e-4b72-ae38-000000000129}">
+    <Method Name="Resume" Id="{c8bc3c7b-095e-4b72-ae38-000000000129}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC Resume : BOOL
 ]]></Declaration>
       <Implementation>
@@ -274,7 +278,7 @@ Resume         := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RunStep" Id="{c8bc3c7b-095e-4b72-ae38-000000000124}">
+    <Method Name="RunStep" Id="{c8bc3c7b-095e-4b72-ae38-000000000124}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC RunStep : E_Result
 VAR_INPUT
     nStepId : UDINT;

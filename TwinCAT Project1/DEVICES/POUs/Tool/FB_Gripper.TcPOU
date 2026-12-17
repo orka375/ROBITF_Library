@@ -29,7 +29,11 @@ END_VAR
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
 ]]></ST>
     </Implementation>
-    <Method Name="Grip" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a2}">
+    <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000086}" />
+    <Folder Name="02_Status" Id="{7eec2abd-72f5-4f17-8925-000000000087}" />
+    <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000088}" />
+    <Folder Name="04_SkillInterface" Id="{7eec2abd-72f5-4f17-8925-000000000089}" />
+    <Method Name="Grip" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a2}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Grip : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -40,7 +44,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Release" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a3}">
+    <Method Name="Release" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a3}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Release : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -51,7 +55,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="QueueGrip" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a4}">
+    <Method Name="QueueGrip" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a4}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PRIVATE QueueGrip : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -95,7 +99,7 @@ QueueGrip.bAccepted     := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetRequestResult" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a5}">
+    <Method Name="GetRequestResult" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a5}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetRequestResult : ST_RequestResult
 VAR_INPUT
     nRequestId : UDINT;
@@ -108,7 +112,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a6}">
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a6}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -150,7 +154,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a7}">
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a7}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -158,7 +162,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a8}">
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a8}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -166,13 +170,13 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-      <Method Name="ActuationCompletionConfirmed" Id="{afbf9130-a858-4e9a-a1d0-000000000002}">
+      <Method Name="ActuationCompletionConfirmed" Id="{afbf9130-a858-4e9a-a1d0-000000000002}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PROTECTED ActuationCompletionConfirmed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ActuationCompletionConfirmed := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetSkillGripperStatus" Id="{d945c19c-c4df-4b31-93d2-000000000034}">
+    <Method Name="GetSkillGripperStatus" Id="{d945c19c-c4df-4b31-93d2-000000000034}" FolderPath="04_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC GetSkillGripperStatus : ST_SkillGripperStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetSkillGripperStatus.bValid := bToolFeedbackValid;
@@ -185,7 +189,7 @@ GetSkillGripperStatus.bGrip    := bToolFeedbackValid AND bGripFeedback AND NOT b
 GetSkillGripperStatus.bRelease := bToolFeedbackValid AND bReleaseFeedback AND NOT bGripFeedback;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SubmitSkillGrip" Id="{d945c19c-c4df-4b31-93d2-000000000035}">
+    <Method Name="SubmitSkillGrip" Id="{d945c19c-c4df-4b31-93d2-000000000035}" FolderPath="04_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC SubmitSkillGrip : UDINT
 VAR_INPUT
     bGrip    : BOOL;
@@ -217,7 +221,7 @@ FOR i          := 1 TO 17 DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ReserveSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000006}">
+    <Method Name="ReserveSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000006}" FolderPath="04_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC ReserveSkillGripper : BOOL
 VAR_INPUT
     nOwnerId : UDINT;
@@ -232,7 +236,7 @@ _skillOwner         := nOwnerId;
 ReserveSkillGripper := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ReleaseSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000007}">
+    <Method Name="ReleaseSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000007}" FolderPath="04_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC ReleaseSkillGripper : BOOL
 VAR_INPUT
     nOwnerId : UDINT;

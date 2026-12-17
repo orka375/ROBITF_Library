@@ -21,7 +21,11 @@ END_VAR
       <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
 ]]></ST>
     </Implementation>
-    <Method Name="ConfigTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000098}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000008a}" />
+    <Folder Name="02_TCP" Id="{7eec2abd-72f5-4f17-8925-00000000008b}" />
+    <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000008c}" />
+    <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-00000000008d}" />
+    <Method Name="ConfigTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000098}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC ConfigTool : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -48,7 +52,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ValidPose" Id="{f39b82d1-70a4-4a9e-8d63-000000000099}">
+    <Method Name="ValidPose" Id="{f39b82d1-70a4-4a9e-8d63-000000000099}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED ValidPose : BOOL
 VAR_INPUT
     p : ST_Pose;
@@ -60,7 +64,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetTCPOffset" Id="{f39b82d1-70a4-4a9e-8d63-00000000009a}">
+    <Method Name="GetTCPOffset" Id="{f39b82d1-70a4-4a9e-8d63-00000000009a}" FolderPath="02_TCP\">
       <Declaration><![CDATA[METHOD PUBLIC GetTCPOffset : ST_Pose
 ]]></Declaration>
       <Implementation>
@@ -68,7 +72,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TCPReady" Id="{f39b82d1-70a4-4a9e-8d63-00000000009b}">
+    <Method Name="TCPReady" Id="{f39b82d1-70a4-4a9e-8d63-00000000009b}" FolderPath="02_TCP\">
       <Declaration><![CDATA[METHOD PUBLIC TCPReady : BOOL
 ]]></Declaration>
       <Implementation>
@@ -79,7 +83,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ProcessToolConfig" Id="{f39b82d1-70a4-4a9e-8d63-00000000009c}">
+    <Method Name="ProcessToolConfig" Id="{f39b82d1-70a4-4a9e-8d63-00000000009c}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessToolConfig
 VAR
     rr : ST_RequestResult;
@@ -98,7 +102,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-00000000009d}">
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-00000000009d}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -115,7 +119,7 @@ SUPER^.Cyclic(stContext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-00000000009e}">
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-00000000009e}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
@@ -123,7 +127,7 @@ SUPER^.Cyclic(stContext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-00000000009f}">
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-00000000009f}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -131,7 +135,7 @@ SUPER^.Cyclic(stContext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a0}">
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a0}" FolderPath="03_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -139,7 +143,7 @@ SUPER^.Cyclic(stContext);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetGripTimeout" Id="{f39b82d1-70a4-4a9e-8d63-000000000200}">
+    <Method Name="GetGripTimeout" Id="{f39b82d1-70a4-4a9e-8d63-000000000200}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetGripTimeout : TIME
 ]]></Declaration>
       <Implementation>
@@ -147,7 +151,7 @@ SUPER^.Cyclic(stContext);
 ]]></ST>
       </Implementation>
     </Method>
-      <Method Name="GetAppliedGripLevel" Id="{afbf9130-a858-4e9a-a1d0-000000000003}">
+      <Method Name="GetAppliedGripLevel" Id="{afbf9130-a858-4e9a-a1d0-000000000003}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetAppliedGripLevel : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetAppliedGripLevel := _appliedTool.bGripLevel;

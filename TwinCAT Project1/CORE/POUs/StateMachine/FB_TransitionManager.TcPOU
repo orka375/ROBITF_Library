@@ -11,7 +11,10 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
-    <Method Name="Register" Id="{4e6478dd-bde0-4a16-9f8b-000000000007}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000067}" />
+    <Folder Name="02_Evaluation" Id="{7eec2abd-72f5-4f17-8925-000000000068}" />
+    <Folder Name="03_Dispatch" Id="{7eec2abd-72f5-4f17-8925-000000000069}" />
+    <Method Name="Register" Id="{4e6478dd-bde0-4a16-9f8b-000000000007}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Register : BOOL
 VAR_INPUT
     ipParticipant : I_StateParticipant;
@@ -33,13 +36,13 @@ _participants[_count] := ipParticipant;
 Register              := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Seal" Id="{4e6478dd-bde0-4a16-9f8b-000000000008}">
+    <Method Name="Seal" Id="{4e6478dd-bde0-4a16-9f8b-000000000008}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Seal
 ]]></Declaration>
       <Implementation><ST><![CDATA[_sealed := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Update" Id="{4e6478dd-bde0-4a16-9f8b-000000000009}">
+    <Method Name="Update" Id="{4e6478dd-bde0-4a16-9f8b-000000000009}" FolderPath="02_Evaluation\">
       <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -58,7 +61,7 @@ FOR i  := 1 TO _count DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
-    <Method Name="Evaluate" Id="{4e6478dd-bde0-4a16-9f8b-00000000000a}">
+    <Method Name="Evaluate" Id="{4e6478dd-bde0-4a16-9f8b-00000000000a}" FolderPath="02_Evaluation\">
       <Declaration><![CDATA[METHOD PUBLIC Evaluate : ST_TransitionVote
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -82,7 +85,7 @@ FOR i              := 1 TO _count DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
-    <Method Name="DispatchExit" Id="{4e6478dd-bde0-4a16-9f8b-00000000000b}">
+    <Method Name="DispatchExit" Id="{4e6478dd-bde0-4a16-9f8b-00000000000b}" FolderPath="03_Dispatch\">
       <Declaration><![CDATA[METHOD PUBLIC DispatchExit : E_Result
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -101,7 +104,7 @@ FOR i        := UINT_TO_INT(_count) TO 1 BY - 1 DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
-    <Method Name="DispatchEnter" Id="{4e6478dd-bde0-4a16-9f8b-00000000000c}">
+    <Method Name="DispatchEnter" Id="{4e6478dd-bde0-4a16-9f8b-00000000000c}" FolderPath="03_Dispatch\">
       <Declaration><![CDATA[METHOD PUBLIC DispatchEnter : E_Result
 VAR_INPUT
     stContext : ST_TransitionContext;
@@ -120,7 +123,7 @@ FOR i         := 1 TO UINT_TO_INT(_count) DO
 END_FOR
 ]]></ST></Implementation>
     </Method>
-    <Method Name="DispatchExecute" Id="{4e6478dd-bde0-4a16-9f8b-00000000000d}">
+    <Method Name="DispatchExecute" Id="{4e6478dd-bde0-4a16-9f8b-00000000000d}" FolderPath="03_Dispatch\">
       <Declaration><![CDATA[METHOD PUBLIC DispatchExecute : E_Result
 VAR_INPUT
     stContext : ST_StateContext;

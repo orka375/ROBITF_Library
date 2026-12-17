@@ -27,7 +27,12 @@ END_VAR
       <ST><![CDATA[// Call Cyclic explicitly from the single assigned cycle owner.
 ]]></ST>
     </Implementation>
-    <Method Name="Check" Id="{4e6478dd-bde0-4a16-9f8b-00000000001f}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000023}" />
+    <Folder Name="02_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000024}" />
+    <Folder Name="03_Control" Id="{7eec2abd-72f5-4f17-8925-000000000025}" />
+    <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-000000000026}" />
+    <Folder Name="05_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000027}" />
+    <Method Name="Check" Id="{4e6478dd-bde0-4a16-9f8b-00000000001f}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Check : ST_CheckReport
 VAR_INPUT
     stContext : ST_CheckContext;
@@ -45,7 +50,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckConfig" Id="{4e6478dd-bde0-4a16-9f8b-00000000001d}">
+    <Method Name="CheckConfig" Id="{4e6478dd-bde0-4a16-9f8b-00000000001d}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC CheckConfig : ST_CheckReport
 VAR_INPUT
     stConfig : ST_Settings_Base;
@@ -59,7 +64,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckSetup" Id="{4e6478dd-bde0-4a16-9f8b-00000000001c}">
+    <Method Name="CheckSetup" Id="{4e6478dd-bde0-4a16-9f8b-00000000001c}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC CheckSetup : ST_CheckReport
 ]]></Declaration>
       <Implementation>
@@ -70,7 +75,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Config" Id="{4e6478dd-bde0-4a16-9f8b-00000000001e}">
+    <Method Name="Config" Id="{4e6478dd-bde0-4a16-9f8b-00000000001e}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Config : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -106,7 +111,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{4e6478dd-bde0-4a16-9f8b-00000000002c}">
+    <Method Name="ConfirmRecovered" Id="{4e6478dd-bde0-4a16-9f8b-00000000002c}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
@@ -115,7 +120,7 @@ ConfirmRecovered := FALSE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{4e6478dd-bde0-4a16-9f8b-00000000002b}">
+    <Method Name="ConfirmStopped" Id="{4e6478dd-bde0-4a16-9f8b-00000000002b}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
@@ -124,7 +129,7 @@ ConfirmStopped := FALSE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Cyclic" Id="{4e6478dd-bde0-4a16-9f8b-00000000002f}">
+    <Method Name="Cyclic" Id="{4e6478dd-bde0-4a16-9f8b-00000000002f}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Cyclic
 VAR_INPUT
     stContext : ST_CycleContext;
@@ -243,7 +248,7 @@ _inCycle := FALSE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetDiagnostic" Id="{4e6478dd-bde0-4a16-9f8b-000000000028}">
+    <Method Name="GetDiagnostic" Id="{4e6478dd-bde0-4a16-9f8b-000000000028}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetDiagnostic : ST_DiagnosticEntry
 VAR_INPUT
     nIndex : UINT;
@@ -254,7 +259,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetIdentity" Id="{4e6478dd-bde0-4a16-9f8b-000000000020}">
+    <Method Name="GetIdentity" Id="{4e6478dd-bde0-4a16-9f8b-000000000020}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetIdentity : ST_ComponentIdentity
 ]]></Declaration>
       <Implementation>
@@ -262,7 +267,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetRequestResult" Id="{4e6478dd-bde0-4a16-9f8b-000000000027}">
+    <Method Name="GetRequestResult" Id="{4e6478dd-bde0-4a16-9f8b-000000000027}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetRequestResult : ST_RequestResult
 VAR_INPUT
     nRequestId : UDINT;
@@ -273,7 +278,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetState" Id="{4e6478dd-bde0-4a16-9f8b-000000000021}">
+    <Method Name="GetState" Id="{4e6478dd-bde0-4a16-9f8b-000000000021}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetState : E_ComponentState
 ]]></Declaration>
       <Implementation>
@@ -281,7 +286,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetStatus" Id="{4e6478dd-bde0-4a16-9f8b-000000000022}">
+    <Method Name="GetStatus" Id="{4e6478dd-bde0-4a16-9f8b-000000000022}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetStatus : ST_ComponentStatus
 VAR
     stActive : ST_RequestResult;
@@ -303,7 +308,7 @@ GetStatus.nDiagnosticCount := _messenger.Count();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnReadyCheck" Id="{4e6478dd-bde0-4a16-9f8b-00000000002d}">
+    <Method Name="OnReadyCheck" Id="{4e6478dd-bde0-4a16-9f8b-00000000002d}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
@@ -311,7 +316,7 @@ GetStatus.nDiagnosticCount := _messenger.Count();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Recover" Id="{4e6478dd-bde0-4a16-9f8b-000000000026}">
+    <Method Name="Recover" Id="{4e6478dd-bde0-4a16-9f8b-000000000026}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Recover : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -322,7 +327,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RegisterParticipant" Id="{4e6478dd-bde0-4a16-9f8b-00000000001a}">
+    <Method Name="RegisterParticipant" Id="{4e6478dd-bde0-4a16-9f8b-00000000001a}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC RegisterParticipant : BOOL
 VAR_INPUT
     ipParticipant : I_StateParticipant;
@@ -336,7 +341,7 @@ RegisterParticipant := _dispatcher.Register(ipParticipant);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReportFault" Id="{4e6478dd-bde0-4a16-9f8b-00000000002a}">
+    <Method Name="ReportFault" Id="{4e6478dd-bde0-4a16-9f8b-00000000002a}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ReportFault
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -350,7 +355,7 @@ _messenger.SetFault(_setup.stIdentity.nComponentId, nDiagnosticId, sMessage);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Reset" Id="{4e6478dd-bde0-4a16-9f8b-000000000025}">
+    <Method Name="Reset" Id="{4e6478dd-bde0-4a16-9f8b-000000000025}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Reset : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -361,7 +366,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Setup" Id="{4e6478dd-bde0-4a16-9f8b-00000000001b}">
+    <Method Name="Setup" Id="{4e6478dd-bde0-4a16-9f8b-00000000001b}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
 VAR_INPUT
     stContext : ST_SetupContext;
@@ -388,7 +393,7 @@ Setup.bPassed := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Start" Id="{4e6478dd-bde0-4a16-9f8b-000000000023}">
+    <Method Name="Start" Id="{4e6478dd-bde0-4a16-9f8b-000000000023}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Start : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -399,7 +404,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Stop" Id="{4e6478dd-bde0-4a16-9f8b-000000000024}">
+    <Method Name="Stop" Id="{4e6478dd-bde0-4a16-9f8b-000000000024}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PUBLIC Stop : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -410,7 +415,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SubmitControl" Id="{4e6478dd-bde0-4a16-9f8b-000000000029}">
+    <Method Name="SubmitControl" Id="{4e6478dd-bde0-4a16-9f8b-000000000029}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED SubmitControl : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -464,7 +469,7 @@ SubmitControl := _requests.Submit(stRequest, eType);
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Transition" Id="{4e6478dd-bde0-4a16-9f8b-00000000002e}">
+    <Method Name="Transition" Id="{4e6478dd-bde0-4a16-9f8b-00000000002e}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED TRANSITION : E_TransitionDecision
 VAR_INPUT
     eTarget : E_ComponentState;
@@ -514,7 +519,7 @@ TRANSITION := E_TransitionDecision.Allow;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReportDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000b}">
+    <Method Name="ReportDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000b}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ReportDiagnostic
 VAR_INPUT
     nDiagnosticId    : UDINT;
@@ -542,7 +547,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ResolveDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000c}">
+    <Method Name="ResolveDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000c}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ResolveDiagnostic
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -553,7 +558,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="AcknowledgeDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000d}">
+    <Method Name="AcknowledgeDiagnostic" Id="{c129fce7-2d84-4a09-8b63-00000000000d}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC AcknowledgeDiagnostic : BOOL
 VAR_INPUT
     nIndex : UINT;
@@ -564,7 +569,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReportDetailedDiagnostic" Id="{2ca79764-10fb-44be-b5cb-000000000012}">
+    <Method Name="ReportDetailedDiagnostic" Id="{2ca79764-10fb-44be-b5cb-000000000012}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ReportDetailedDiagnostic
 VAR_INPUT
     nDiagnosticId      : UDINT;
@@ -594,7 +599,7 @@ ELSIF eSeverity = E_Severity.Error THEN
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ResolveDetailedDiagnostic" Id="{2ca79764-10fb-44be-b5cb-000000000013}">
+    <Method Name="ResolveDetailedDiagnostic" Id="{2ca79764-10fb-44be-b5cb-000000000013}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ResolveDetailedDiagnostic
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -604,19 +609,19 @@ END_VAR
       <Implementation><ST><![CDATA[_messenger.ResolveDetailed(_setup.stIdentity.nComponentId, nDiagnosticId, stNativeError);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetOwnerId" Id="{2ca79764-10fb-44be-b5cb-000000000072}">
+    <Method Name="GetOwnerId" Id="{2ca79764-10fb-44be-b5cb-000000000072}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetOwnerId : UDINT
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetOwnerId := _setup.nOwnerId;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000003}">
+    <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000003}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED IsExecutableLifecycle : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[IsExecutableLifecycle := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000004}">
+    <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000004}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED CanSubmitExecutableControl : BOOL
 VAR_INPUT
     stRequest : ST_Request;
@@ -626,7 +631,7 @@ END_VAR
       <Implementation><ST><![CDATA[CanSubmitExecutableControl := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000005}">
+    <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000005}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED RunExecutableLifecycle : BOOL
 VAR_INPUT
     req : ST_RequestResult;
@@ -635,13 +640,13 @@ END_VAR
       <Implementation><ST><![CDATA[RunExecutableLifecycle := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnLifecycleObserved" Id="{a80930d2-798c-4d37-8d21-000000000006}">
+    <Method Name="OnLifecycleObserved" Id="{a80930d2-798c-4d37-8d21-000000000006}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Extension hook. The base retains sole cyclic ownership.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="OnRecoverableDiagnostic" Id="{a80930d2-798c-4d37-8d21-000000000007}">
+    <Method Name="OnRecoverableDiagnostic" Id="{a80930d2-798c-4d37-8d21-000000000007}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED OnRecoverableDiagnostic : BOOL
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -650,7 +655,7 @@ END_VAR
       <Implementation><ST><![CDATA[OnRecoverableDiagnostic := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CompleteControl" Id="{a80930d2-798c-4d37-8d21-000000000008}">
+    <Method Name="CompleteControl" Id="{a80930d2-798c-4d37-8d21-000000000008}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED CompleteControl
 VAR_INPUT
     eState  : E_RequestState;
@@ -660,19 +665,19 @@ END_VAR
       <Implementation><ST><![CDATA[_requests.Complete(eState, eResult);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HasPendingFault" Id="{a80930d2-798c-4d37-8d21-000000000009}">
+    <Method Name="HasPendingFault" Id="{a80930d2-798c-4d37-8d21-000000000009}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED HasPendingFault : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[HasPendingFault := _fault;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="IsExecutionConfigured" Id="{a80930d2-798c-4d37-8d21-000000000010}">
+    <Method Name="IsExecutionConfigured" Id="{a80930d2-798c-4d37-8d21-000000000010}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED IsExecutionConfigured : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[IsExecutionConfigured := _setupValid AND _configValid AND NOT _fault;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetCycleTime" Id="{d945c19c-c4df-4b31-93d2-000000000026}">
+    <Method Name="GetCycleTime" Id="{d945c19c-c4df-4b31-93d2-000000000026}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED GetCycleTime : TIME
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetCycleTime := _cycle.tCycleTime;

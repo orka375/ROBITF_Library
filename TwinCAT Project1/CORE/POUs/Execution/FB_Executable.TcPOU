@@ -35,7 +35,14 @@ END_VAR
       <ST><![CDATA[// Sole cycle owner calls inherited Cyclic; no independent lifecycle FSM.
 ]]></ST>
     </Implementation>
-    <Method Name="AdvanceSequence" Id="{a80930d2-798c-4d37-8d21-000000000022}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000034}" />
+    <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000035}" />
+    <Folder Name="03_Control" Id="{7eec2abd-72f5-4f17-8925-000000000036}" />
+    <Folder Name="04_Children" Id="{7eec2abd-72f5-4f17-8925-000000000037}" />
+    <Folder Name="05_Status" Id="{7eec2abd-72f5-4f17-8925-000000000038}" />
+    <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000039}" />
+    <Folder Name="07_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-00000000003a}" />
+    <Method Name="AdvanceSequence" Id="{a80930d2-798c-4d37-8d21-000000000022}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED AdvanceSequence : BOOL
 VAR_INPUT
     nNext : DINT;
@@ -53,7 +60,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000012}">
+    <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000012}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED CanSubmitExecutableControl : BOOL
 VAR_INPUT
     stRequest : ST_Request;
@@ -103,7 +110,7 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckContinuation" Id="{a80930d2-798c-4d37-8d21-000000000045}">
+    <Method Name="CheckContinuation" Id="{a80930d2-798c-4d37-8d21-000000000045}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED CheckContinuation : BOOL
 ]]></Declaration>
       <Implementation>
@@ -111,7 +118,7 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CheckParameters" Id="{a80930d2-798c-4d37-8d21-000000000037}">
+    <Method Name="CheckParameters" Id="{a80930d2-798c-4d37-8d21-000000000037}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED CheckParameters : BOOL
 ]]></Declaration>
       <Implementation>
@@ -119,7 +126,7 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildrenCanResume" Id="{a80930d2-798c-4d37-8d21-000000000029}">
+    <Method Name="ChildrenCanResume" Id="{a80930d2-798c-4d37-8d21-000000000029}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildrenCanResume : BOOL
 VAR
     i    : UINT;
@@ -139,7 +146,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildrenCompleted" Id="{a80930d2-798c-4d37-8d21-000000000027}">
+    <Method Name="ChildrenCompleted" Id="{a80930d2-798c-4d37-8d21-000000000027}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildrenCompleted : BOOL
 VAR
     i    : UINT;
@@ -158,7 +165,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildrenHeld" Id="{a80930d2-798c-4d37-8d21-000000000028}">
+    <Method Name="ChildrenHeld" Id="{a80930d2-798c-4d37-8d21-000000000028}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildrenHeld : BOOL
 VAR
     i    : UINT;
@@ -177,7 +184,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildrenResumed" Id="{a80930d2-798c-4d37-8d21-000000000030}">
+    <Method Name="ChildrenResumed" Id="{a80930d2-798c-4d37-8d21-000000000030}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildrenResumed : BOOL
 VAR
     i    : UINT;
@@ -197,7 +204,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildrenStopped" Id="{a80930d2-798c-4d37-8d21-000000000031}">
+    <Method Name="ChildrenStopped" Id="{a80930d2-798c-4d37-8d21-000000000031}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildrenStopped : BOOL
 VAR
     i    : UINT;
@@ -216,7 +223,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ChildStatus" Id="{a80930d2-798c-4d37-8d21-000000000026}">
+    <Method Name="ChildStatus" Id="{a80930d2-798c-4d37-8d21-000000000026}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE ChildStatus : ST_ExecutionStatus
 VAR_INPUT
     i : UINT;
@@ -230,7 +237,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="CompleteExecution" Id="{a80930d2-798c-4d37-8d21-000000000024}">
+    <Method Name="CompleteExecution" Id="{a80930d2-798c-4d37-8d21-000000000024}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED CompleteExecution : BOOL
 ]]></Declaration>
       <Implementation>
@@ -241,7 +248,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ConfirmHeld" Id="{a80930d2-798c-4d37-8d21-000000000043}">
+    <Method Name="ConfirmHeld" Id="{a80930d2-798c-4d37-8d21-000000000043}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmHeld : BOOL
 ]]></Declaration>
       <Implementation>
@@ -249,7 +256,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="DriveChildren" Id="{a80930d2-798c-4d37-8d21-000000000034}">
+    <Method Name="DriveChildren" Id="{a80930d2-798c-4d37-8d21-000000000034}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE DriveChildren
 VAR_INPUT
     eType : E_RequestType;
@@ -285,7 +292,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Execute" Id="{a80930d2-798c-4d37-8d21-000000000013}">
+    <Method Name="Execute" Id="{a80930d2-798c-4d37-8d21-000000000013}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC Execute : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -319,7 +326,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="FinishExecution" Id="{a80930d2-798c-4d37-8d21-000000000020}">
+    <Method Name="FinishExecution" Id="{a80930d2-798c-4d37-8d21-000000000020}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PRIVATE FinishExecution
 VAR_INPUT
     eOutcome : E_ExecutionOutcome;
@@ -346,7 +353,7 @@ _childCount        := 0;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetExecutionResult" Id="{a80930d2-798c-4d37-8d21-000000000019}">
+    <Method Name="GetExecutionResult" Id="{a80930d2-798c-4d37-8d21-000000000019}" FolderPath="05_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetExecutionResult : ST_ExecutionStatus
 VAR_INPUT
     nExecutionId : UDINT;
@@ -370,7 +377,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetExecutionStatus" Id="{a80930d2-798c-4d37-8d21-000000000018}">
+    <Method Name="GetExecutionStatus" Id="{a80930d2-798c-4d37-8d21-000000000018}" FolderPath="05_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetExecutionStatus : ST_ExecutionStatus
 ]]></Declaration>
       <Implementation>
@@ -398,7 +405,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="GetSequenceState" Id="{a80930d2-798c-4d37-8d21-000000000021}">
+    <Method Name="GetSequenceState" Id="{a80930d2-798c-4d37-8d21-000000000021}" FolderPath="05_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetSequenceState : DINT
 ]]></Declaration>
       <Implementation>
@@ -406,7 +413,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000011}">
+    <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000011}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED IsExecutableLifecycle : BOOL
 ]]></Declaration>
       <Implementation>
@@ -414,7 +421,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnAcceptedExecution" Id="{a80930d2-798c-4d37-8d21-000000000038}">
+    <Method Name="OnAcceptedExecution" Id="{a80930d2-798c-4d37-8d21-000000000038}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptedExecution
 ]]></Declaration>
       <Implementation>
@@ -422,7 +429,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnExecuteSequence" Id="{a80930d2-798c-4d37-8d21-000000000040}">
+    <Method Name="OnExecuteSequence" Id="{a80930d2-798c-4d37-8d21-000000000040}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecuteSequence
 ]]></Declaration>
       <Implementation>
@@ -430,7 +437,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHeld" Id="{a80930d2-798c-4d37-8d21-000000000042}">
+    <Method Name="OnHeld" Id="{a80930d2-798c-4d37-8d21-000000000042}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHeld
 ]]></Declaration>
       <Implementation>
@@ -438,7 +445,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnHold" Id="{a80930d2-798c-4d37-8d21-000000000041}">
+    <Method Name="OnHold" Id="{a80930d2-798c-4d37-8d21-000000000041}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnHold
 ]]></Declaration>
       <Implementation>
@@ -446,7 +453,7 @@ GetExecutionStatus.bResumePermitted   := (GetState() = E_ComponentState.PAUSED)
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnLifecycleObserved" Id="{a80930d2-798c-4d37-8d21-000000000036}">
+    <Method Name="OnLifecycleObserved" Id="{a80930d2-798c-4d37-8d21-000000000036}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED OnLifecycleObserved
 ]]></Declaration>
       <Implementation>
@@ -465,7 +472,7 @@ _lastObservedState := GetState();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnPrepareExecution" Id="{a80930d2-798c-4d37-8d21-000000000039}">
+    <Method Name="OnPrepareExecution" Id="{a80930d2-798c-4d37-8d21-000000000039}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnPrepareExecution : BOOL
 ]]></Declaration>
       <Implementation>
@@ -473,7 +480,7 @@ _lastObservedState := GetState();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnRecover" Id="{a80930d2-798c-4d37-8d21-000000000044}">
+    <Method Name="OnRecover" Id="{a80930d2-798c-4d37-8d21-000000000044}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnRecover
 ]]></Declaration>
       <Implementation>
@@ -481,7 +488,7 @@ _lastObservedState := GetState();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnRecoverableDiagnostic" Id="{a80930d2-798c-4d37-8d21-000000000017}">
+    <Method Name="OnRecoverableDiagnostic" Id="{a80930d2-798c-4d37-8d21-000000000017}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnRecoverableDiagnostic : BOOL
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -494,7 +501,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnResume" Id="{a80930d2-798c-4d37-8d21-000000000046}">
+    <Method Name="OnResume" Id="{a80930d2-798c-4d37-8d21-000000000046}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnResume : BOOL
 ]]></Declaration>
       <Implementation>
@@ -502,7 +509,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="OnStop" Id="{a80930d2-798c-4d37-8d21-000000000047}">
+    <Method Name="OnStop" Id="{a80930d2-798c-4d37-8d21-000000000047}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED OnStop
 ]]></Declaration>
       <Implementation>
@@ -510,7 +517,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Pause" Id="{a80930d2-798c-4d37-8d21-000000000014}">
+    <Method Name="Pause" Id="{a80930d2-798c-4d37-8d21-000000000014}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PUBLIC Pause : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -521,7 +528,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="PollChildren" Id="{a80930d2-798c-4d37-8d21-000000000032}">
+    <Method Name="PollChildren" Id="{a80930d2-798c-4d37-8d21-000000000032}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE PollChildren
 VAR
     i    : UINT;
@@ -551,7 +558,7 @@ END_FOR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ReportExecutionError" Id="{a80930d2-798c-4d37-8d21-000000000016}">
+    <Method Name="ReportExecutionError" Id="{a80930d2-798c-4d37-8d21-000000000016}" FolderPath="07_Diagnostics\">
       <Declaration><![CDATA[METHOD PUBLIC ReportExecutionError
 VAR_INPUT
     nDiagnosticId : UDINT;
@@ -568,7 +575,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Resume" Id="{a80930d2-798c-4d37-8d21-000000000015}">
+    <Method Name="Resume" Id="{a80930d2-798c-4d37-8d21-000000000015}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PUBLIC Resume : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -579,7 +586,7 @@ END_VAR
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000035}">
+    <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000035}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED RunExecutableLifecycle : BOOL
 VAR_INPUT
     req : ST_RequestResult;
@@ -758,7 +765,7 @@ END_CASE
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SaveCheckpoint" Id="{a80930d2-798c-4d37-8d21-000000000023}">
+    <Method Name="SaveCheckpoint" Id="{a80930d2-798c-4d37-8d21-000000000023}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED SaveCheckpoint : BOOL
 VAR_INPUT
     nCheckpoint : DINT;
@@ -772,7 +779,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="SendChildControl" Id="{a80930d2-798c-4d37-8d21-000000000033}">
+    <Method Name="SendChildControl" Id="{a80930d2-798c-4d37-8d21-000000000033}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PRIVATE SendChildControl
 VAR_INPUT
     i     : UINT;
@@ -815,7 +822,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="TrackChild" Id="{a80930d2-798c-4d37-8d21-000000000025}">
+    <Method Name="TrackChild" Id="{a80930d2-798c-4d37-8d21-000000000025}" FolderPath="04_Children\">
       <Declaration><![CDATA[METHOD PUBLIC TrackChild : BOOL
 VAR_INPUT
     ipChild      : I_Executable;

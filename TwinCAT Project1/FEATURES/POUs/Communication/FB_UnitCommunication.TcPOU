@@ -28,7 +28,14 @@ END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
 ]]></ST></Implementation>
-    <Method Name="BindMotionAuthority" Id="{b77b901e-415b-43ea-b5c0-000000000028}">
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000097}" />
+    <Folder Name="02_Status" Id="{7eec2abd-72f5-4f17-8925-000000000098}" />
+    <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000099}" />
+    <Folder Name="04_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000009a}" />
+    <Folder Name="05_Stop" Id="{7eec2abd-72f5-4f17-8925-00000000009b}" />
+    <Folder Name="06_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000009c}" />
+    <Folder Name="07_Hardware" Id="{7eec2abd-72f5-4f17-8925-00000000009d}" />
+    <Method Name="BindMotionAuthority" Id="{b77b901e-415b-43ea-b5c0-000000000028}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC BindMotionAuthority : BOOL
 VAR_INPUT
     ipMotion : I_Motion;
@@ -40,38 +47,38 @@ _motionAuthority    := ipMotion;
 BindMotionAuthority := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetUnitStatus" Id="{b77b901e-415b-43ea-b5c0-000000000029}">
+    <Method Name="GetUnitStatus" Id="{b77b901e-415b-43ea-b5c0-000000000029}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetUnitStatus : ST_UnitStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetUnitStatus := _unit;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetMotionStatus" Id="{b77b901e-415b-43ea-b5c0-00000000002a}">
+    <Method Name="GetMotionStatus" Id="{b77b901e-415b-43ea-b5c0-00000000002a}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetMotionStatus : ST_MotionStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetMotionStatus := _motion;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetMotionEvidence" Id="{b77b901e-415b-43ea-b5c0-00000000002b}">
+    <Method Name="GetMotionEvidence" Id="{b77b901e-415b-43ea-b5c0-00000000002b}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetMotionEvidence : ST_MotionEvidence
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetMotionEvidence := _evidence;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetStopStatus" Id="{b77b901e-415b-43ea-b5c0-00000000002c}">
+    <Method Name="GetStopStatus" Id="{b77b901e-415b-43ea-b5c0-00000000002c}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetStopStatus : ST_StopStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetStopStatus := _stop;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SafetyStopReported" Id="{b77b901e-415b-43ea-b5c0-00000000002d}">
+    <Method Name="SafetyStopReported" Id="{b77b901e-415b-43ea-b5c0-00000000002d}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC SafetyStopReported : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[SafetyStopReported := NOT _controller.bConnected OR NOT _feedbackFresh OR _unit.bEmergencyStop
                       OR _unit.bProtectiveStop OR _unit.bInCollision;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="StopMotion" Id="{b77b901e-415b-43ea-b5c0-00000000002e}">
+    <Method Name="StopMotion" Id="{b77b901e-415b-43ea-b5c0-00000000002e}" FolderPath="05_Stop\">
       <Declaration><![CDATA[METHOD PUBLIC StopMotion : ST_RequestReceipt
 VAR_INPUT
     stRequest : ST_Request;
@@ -98,7 +105,7 @@ QueueStop();
 StopMotion.bAccepted := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="GetRequestResult" Id="{b77b901e-415b-43ea-b5c0-00000000002f}">
+    <Method Name="GetRequestResult" Id="{b77b901e-415b-43ea-b5c0-00000000002f}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetRequestResult : ST_RequestResult
 VAR_INPUT
     nRequestId : UDINT;
@@ -109,7 +116,7 @@ ELSE GetRequestResult := SUPER^.GetRequestResult(nRequestId);
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="QueueStop" Id="{b77b901e-415b-43ea-b5c0-000000000030}">
+    <Method Name="QueueStop" Id="{b77b901e-415b-43ea-b5c0-000000000030}" FolderPath="05_Stop\">
       <Declaration><![CDATA[METHOD PRIVATE QueueStop
 VAR
     empty : ST_StopStatus;
@@ -130,7 +137,7 @@ _stopElapsed        := T#0S;
 _standstillElapsed  := T#0S;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ProcessDeviceFeedback" Id="{b77b901e-415b-43ea-b5c0-000000000031}">
+    <Method Name="ProcessDeviceFeedback" Id="{b77b901e-415b-43ea-b5c0-000000000031}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessDeviceFeedback
 VAR_INPUT
     dtt : TIME;
@@ -225,7 +232,7 @@ IF (tStopTimeout <= T#0S) OR (_stopElapsed >= tStopTimeout) THEN StopFailed();
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="StopFailed" Id="{b77b901e-415b-43ea-b5c0-000000000032}">
+    <Method Name="StopFailed" Id="{b77b901e-415b-43ea-b5c0-000000000032}" FolderPath="05_Stop\">
       <Declaration><![CDATA[METHOD PRIVATE StopFailed
 ]]></Declaration>
       <Implementation><ST><![CDATA[_stopPending                                                           := FALSE;
@@ -238,13 +245,13 @@ END_IF
 ReportFault(221, 'Functional stop not confirmed');
 ]]></ST></Implementation>
     </Method>
-    <Method Name="LinkLost" Id="{b77b901e-415b-43ea-b5c0-000000000033}">
+    <Method Name="LinkLost" Id="{b77b901e-415b-43ea-b5c0-000000000033}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED LinkLost
 ]]></Declaration>
       <Implementation><ST><![CDATA[_stopUnconfirmed := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="InterruptDevice" Id="{b77b901e-415b-43ea-b5c0-000000000034}">
+    <Method Name="InterruptDevice" Id="{b77b901e-415b-43ea-b5c0-000000000034}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED InterruptDevice
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _interruptLatched THEN
@@ -254,7 +261,7 @@ ReportFault(221, 'Functional stop not confirmed');
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="LinkChangeAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000035}">
+    <Method Name="LinkChangeAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000035}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED LinkChangeAllowed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Initial connection/reconnection must be possible while standstill is unknown.
@@ -262,7 +269,7 @@ END_IF
 LinkChangeAllowed := NOT _stopPending AND (NOT _controller.bConnected OR _motion.bMotionStopped);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CanAcceptCommand" Id="{b77b901e-415b-43ea-b5c0-000000000036}">
+    <Method Name="CanAcceptCommand" Id="{b77b901e-415b-43ea-b5c0-000000000036}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC CanAcceptCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
@@ -276,7 +283,7 @@ END_IF
 CanAcceptCommand := SUPER^.CanAcceptCommand(stCommand);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CommandDispatchAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000037}">
+    <Method Name="CommandDispatchAllowed" Id="{b77b901e-415b-43ea-b5c0-000000000037}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED CommandDispatchAllowed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[CommandDispatchAllowed := FALSE;
@@ -285,20 +292,20 @@ END_IF
 CommandDispatchAllowed := MotionAuthorized(_command.nMotionToken) AND SUPER^.CommandDispatchAllowed();
 ]]></ST></Implementation>
     </Method>
-    <Method Name="CommandCompletionConfirmed" Id="{b77b901e-415b-43ea-b5c0-000000000038}">
+    <Method Name="CommandCompletionConfirmed" Id="{b77b901e-415b-43ea-b5c0-000000000038}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED CommandCompletionConfirmed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[CommandCompletionConfirmed := _motion.bMotionStopped AND NOT _stopUnconfirmed;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000039}">
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000039}" FolderPath="05_Stop\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmStopped := _motion.bMotionStopped AND NOT _stopUnconfirmed AND NOT _stopPending AND NOT _commandActive
                   AND NOT _unresolved;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000003a}">
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000003a}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[ConfirmRecovered                           := ConfirmStopped() AND SUPER^.ConfirmRecovered();
@@ -306,31 +313,31 @@ IF ConfirmRecovered THEN _interruptLatched := FALSE;
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadUnitStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003b}">
+    <Method Name="HW_ReadUnitStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003b}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadUnitStatus : ST_UnitStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Adapter required.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadMotionStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003c}">
+    <Method Name="HW_ReadMotionStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003c}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadMotionStatus : ST_MotionStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadMotionStatus.bFeedbackValid := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadMotionEvidence" Id="{b77b901e-415b-43ea-b5c0-00000000003d}">
+    <Method Name="HW_ReadMotionEvidence" Id="{b77b901e-415b-43ea-b5c0-00000000003d}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadMotionEvidence : ST_MotionEvidence
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadMotionEvidence.bFeedbackValid := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ReadStopStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003e}">
+    <Method Name="HW_ReadStopStatus" Id="{b77b901e-415b-43ea-b5c0-00000000003e}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadStopStatus : ST_StopStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadStopStatus.bFeedbackValid := FALSE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_StopMotion" Id="{b77b901e-415b-43ea-b5c0-00000000003f}">
+    <Method Name="HW_StopMotion" Id="{b77b901e-415b-43ea-b5c0-00000000003f}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_StopMotion : E_Result
 VAR_INPUT
     CmdID        : UINT;
@@ -340,7 +347,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_StopMotion := E_Result.FAILURE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="MotionAuthorized" Id="{b77b901e-415b-43ea-b5c0-0000000000fc}">
+    <Method Name="MotionAuthorized" Id="{b77b901e-415b-43ea-b5c0-0000000000fc}" FolderPath="03_Commands\">
       <Declaration><![CDATA[METHOD PRIVATE MotionAuthorized : BOOL
 VAR_INPUT
     nToken : UDINT;
@@ -357,7 +364,7 @@ MotionAuthorized := lease.bLocked AND (lease.nToken = nToken) AND NOT lease.bInh
                     AND NOT lease.bReleasePending AND _motionAuthority.HasMotionLease(nToken);
 ]]></ST></Implementation>
     </Method>
-    <Method Name="InterruptCommand" Id="{b77b901e-415b-43ea-b5c0-0000000000fd}">
+    <Method Name="InterruptCommand" Id="{b77b901e-415b-43ea-b5c0-0000000000fd}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED InterruptCommand
 VAR_INPUT
     dtt : TIME;
@@ -367,14 +374,14 @@ END_VAR
 QueueStop();
 ]]></ST></Implementation>
     </Method>
-    <Method Name="RecoveryTerminationConfirmed" Id="{c129fce7-2d84-4a09-8b63-000000000070}">
+    <Method Name="RecoveryTerminationConfirmed" Id="{c129fce7-2d84-4a09-8b63-000000000070}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED RecoveryTerminationConfirmed : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[RecoveryTerminationConfirmed := _motion.bMotionStopped AND NOT _stopPending AND NOT _stopUnconfirmed
                                 AND NOT _commandActive;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ExecuteReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000013}">
+    <Method Name="ExecuteReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000013}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ExecuteReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;
@@ -400,7 +407,7 @@ END_CASE
 ExecuteReaction := TRUE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="ConfirmReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000014}">
+    <Method Name="ConfirmReaction" Id="{0b8e21fa-d942-4d72-9e18-000000000014}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;
@@ -420,7 +427,7 @@ IF (eReaction = E_ErrorReaction.None) OR (eReaction = E_ErrorReaction.InhibitCom
 END_IF
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_PauseMotion" Id="{0b8e21fa-d942-4d72-9e18-000000000015}">
+    <Method Name="HW_PauseMotion" Id="{0b8e21fa-d942-4d72-9e18-000000000015}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_PauseMotion : E_Result
 VAR_INPUT
     nCommandId : UINT;
@@ -429,7 +436,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_PauseMotion := E_Result.FAILURE;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="HW_ResumeMotion" Id="{0b8e21fa-d942-4d72-9e18-000000000016}">
+    <Method Name="HW_ResumeMotion" Id="{0b8e21fa-d942-4d72-9e18-000000000016}" FolderPath="07_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ResumeMotion : E_Result
 VAR_INPUT
     nCommandId : UINT;
@@ -438,7 +445,7 @@ END_VAR
       <Implementation><ST><![CDATA[HW_ResumeMotion := E_Result.FAILURE; // Reserved for explicitly authorized continuation.
 ]]></ST></Implementation>
     </Method>
-    <Method Name="AlternativeTerminationConfirmed" Id="{2ca79764-10fb-44be-b5cb-00000000012d}">
+    <Method Name="AlternativeTerminationConfirmed" Id="{2ca79764-10fb-44be-b5cb-00000000012d}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED AlternativeTerminationConfirmed : BOOL
 VAR
     ev : ST_TerminationEvidence;
@@ -453,7 +460,7 @@ AlternativeTerminationConfirmed := _feedbackFresh AND ev.bValid AND ev.bStandsti
                                    AND _feedback.bNativeQueueEmpty;
 ]]></ST></Implementation>
     </Method>
-    <Method Name="SupportsReaction" Id="{2ca79764-10fb-44be-b5cb-00000000012e}">
+    <Method Name="SupportsReaction" Id="{2ca79764-10fb-44be-b5cb-00000000012e}" FolderPath="06_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC SupportsReaction : BOOL
 VAR_INPUT
     eReaction : E_ErrorReaction;

@@ -5,7 +5,8 @@
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Named BRF target; not a native homing action or a safety function.
 ]]></ST></Implementation>
-    <Method Name="DefaultPointName" Id="{cb991c8e-3e17-4607-b6ac-000000000004}">
+    <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000046}" />
+    <Method Name="DefaultPointName" Id="{cb991c8e-3e17-4607-b6ac-000000000004}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PROTECTED DefaultPointName : STRING(80)
 ]]></Declaration>
       <Implementation><ST><![CDATA[DefaultPointName := 'SAFE';

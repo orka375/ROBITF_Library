@@ -213,6 +213,7 @@ END_CASE
     </Implementation>
     <Folder Name="01_Commands" Id="{c87b349a-5123-44a0-aac0-000000000bba}" />
     <Folder Name="02_Status" Id="{c87b349a-5123-44a0-aac0-000000000bbb}" />
+    <Folder Name="03_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000001c}" />
     <Method Name="AppendLine" Id="{c87b349a-5123-44a0-aac0-000000000bbc}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC AppendLine : BOOL
 VAR_INPUT
@@ -284,7 +285,7 @@ END_IF
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="ResetError" Id="{c87b349a-5123-44a0-aac0-000000000bc0}" FolderPath="01_Commands\">
+    <Method Name="ResetError" Id="{c87b349a-5123-44a0-aac0-000000000bc0}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ResetError : BOOL
 ]]></Declaration>
       <Implementation>

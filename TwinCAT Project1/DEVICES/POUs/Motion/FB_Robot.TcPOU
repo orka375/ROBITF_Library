@@ -7,7 +7,8 @@
       <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
 ]]></ST>
     </Implementation>
-  <Method Name="ResolveCommand" Id="{d421c9a3-376b-4f3a-9f12-000000000012}"><Declaration><![CDATA[METHOD PROTECTED ResolveCommand : BOOL
+    <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000085}" />
+  <Method Name="ResolveCommand" Id="{d421c9a3-376b-4f3a-9f12-000000000012}" FolderPath="01_Commands\"><Declaration><![CDATA[METHOD PROTECTED ResolveCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
