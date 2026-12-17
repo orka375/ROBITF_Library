@@ -1,0 +1,319 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_A0_UR_Script" Id="{c87b349a-5123-44a0-aac0-000000000bb9}" SpecialFunc="None">
+    <Declaration><![CDATA[(*!
+<summary>
+Submits URScript commands to the robot script interface.
+</summary>
+*)
+(*
+Purpose:
+Submits URScript commands to the robot script interface.
+
+Implementation notes:
+See the existing declarations and code for operating conditions and results.
+*)
+{attribute 'hide_all_locals'}
+FUNCTION_BLOCK FB_A0_UR_Script
+
+VAR_INPUT
+    sRobotIP        : STRING(15) := ''; // - Robot IP input
+    bEnable         : BOOL; // - Enables component operation
+    tConnectTimeout : TIME       := T#5S; // - Connect Timeout duration
+    tSendTimeout    : TIME       := T#5S; // - Send Timeout duration
+END_VAR
+
+VAR_OUTPUT
+    bConnected   : BOOL; // - Connected status
+    bOperational : BOOL; // - Operational status
+    bBusy        : BOOL; // - Busy status
+    bError       : BOOL; // - Error status
+    nErrorID     : UDINT; // - Error ID status
+    sErrorText   : STRING(255); // - Error Text status
+
+    (* One-cycle pulse after the complete script buffer was handed to TCP successfully. *)
+    bScriptSent    : BOOL; // - Script Sent status
+    nLastSentBytes : UDINT; // - Last Sent Bytes output
+END_VAR
+
+VAR
+    fbConnect : FB_SocketConnect;
+    fbSend    : FB_SocketSend;
+    fbClose   : FB_SocketClose;
+    hSocket   : T_HSOCKET;
+
+    nState : INT := 0;
+
+    bConnectExecute : BOOL;
+    bConnectStarted : BOOL;
+    bSendExecute    : BOOL;
+    bSendStarted    : BOOL;
+    bCloseExecute   : BOOL;
+    bCloseStarted   : BOOL;
+
+    (* The script is built line-by-line so it is not limited by CONCAT'skillstep STRING(255) result. *)
+    aScript      : ARRAY[0..4095] OF BYTE;
+    nScriptLen   : UDINT;
+    bSendRequest : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(*
+    URScript transport for the Universal Robots Secondary client interface (TCP 30002).
+
+    This FB deliberately uses one TCP connection per submitted script:
+      connect -> send complete program -> close
+
+    Port 30002 continuously publishes robot-state data to connected clients. Since this FB only
+    needs to transmit scripts, closing after each script avoids maintaining/draining an unused
+    receive stream.
+
+    Build a program with ClearScript()/AppendLine(), then call SendBuffered().
+    AppendLine() always adds LF (16#0A). The final "end" line therefore also ends with LF.
+*)
+
+bScriptSent  := FALSE;
+bOperational := bEnable AND (nState = 0) AND NOT bSendRequest AND NOT bError;
+IF nState <> 10 THEN fbConnect(bExecute := FALSE);
+END_IF
+IF nState <> 20 THEN fbSend(bExecute := FALSE);
+END_IF
+IF nState <> 30 THEN fbClose(bExecute := FALSE);
+END_IF
+CASE nState OF
+    0: // idle / disconnected
+        bConnected := FALSE;
+        bBusy      := FALSE;
+        IF bSendRequest THEN
+            IF NOT bEnable THEN
+                bError       := TRUE;
+                nErrorID     := 16#E201;
+                sErrorText   := 'URScript interface disabled';
+                bSendRequest := FALSE;
+                nScriptLen   := 0;
+            ELSE
+                bError          := FALSE;
+                nErrorID        := 0;
+                sErrorText      := '';
+                bBusy           := TRUE;
+                bConnectExecute := TRUE;
+                bConnectStarted := FALSE;
+                nState          := 10;
+            END_IF
+        END_IF
+    10: // connect to Secondary interface :30002
+        fbConnect(
+            sSrvNetId   := '',
+            sRemoteHost := sRobotIP,
+            nRemotePort := 30002,
+            bExecute    := bConnectExecute,
+            tTimeout    := tConnectTimeout
+        );
+        IF bConnectExecute THEN
+            bConnectExecute := FALSE;
+            bConnectStarted := TRUE;
+        END_IF
+        IF bConnectStarted AND NOT fbConnect.bBusy THEN
+            IF fbConnect.bError THEN
+                bError       := TRUE;
+                nErrorID     := fbConnect.nErrId;
+                sErrorText   := 'URScript TCP connect failed';
+                bSendRequest := FALSE;
+                nScriptLen   := 0;
+                bBusy        := FALSE;
+                nState       := 0;
+            ELSE
+                hSocket    := fbConnect.hSocket;
+                bConnected := TRUE;
+                IF bEnable THEN
+                    bSendExecute := TRUE;
+                    bSendStarted := FALSE;
+                    nState       := 20;
+                ELSE
+                    bError        := TRUE;
+                    nErrorID      := 16#E201;
+                    sErrorText    := 'URScript interface disabled before send';
+                    bCloseExecute := TRUE;
+                    bCloseStarted := FALSE;
+                    nState        := 30;
+                END_IF
+            END_IF
+        END_IF
+    20: // send complete script buffer
+        IF bSendExecute AND NOT bEnable THEN
+            bError        := TRUE;
+            nErrorID      := 16#E201;
+            sErrorText    := 'URScript interface disabled before send';
+            bCloseExecute := TRUE;
+            bCloseStarted := FALSE;
+            nState        := 30;
+            RETURN;
+        END_IF
+        fbSend(
+            sSrvNetId := '',
+            hSocket   := hSocket,
+            cbLen     := nScriptLen,
+            pSrc      := ADR(aScript),
+            bExecute  := bSendExecute,
+            tTimeout  := tSendTimeout
+        );
+        IF bSendExecute THEN
+            bSendExecute := FALSE;
+            bSendStarted := TRUE;
+        END_IF
+        IF bSendStarted AND NOT fbSend.bBusy THEN
+            IF fbSend.bError THEN
+                bError     := TRUE;
+                nErrorID   := fbSend.nErrId;
+                sErrorText := 'URScript TCP send failed';
+            ELSE
+                nLastSentBytes := nScriptLen;
+                bScriptSent    := TRUE;
+            END_IF
+
+            bCloseExecute := TRUE;
+            bCloseStarted := FALSE;
+            nState        := 30;
+        END_IF
+    30: // close local socket after send
+        fbClose(
+            sSrvNetId := '',
+            hSocket   := hSocket,
+            bExecute  := bCloseExecute,
+            tTimeout  := T#5S
+        );
+        IF bCloseExecute THEN
+            bCloseExecute := FALSE;
+            bCloseStarted := TRUE;
+        END_IF
+        IF bCloseStarted AND NOT fbClose.bBusy THEN
+            IF fbClose.bError THEN
+                IF NOT bError THEN
+                    bError     := TRUE;
+                    nErrorID   := fbClose.nErrId;
+                    sErrorText := 'URScript TCP close failed';
+                END_IF
+                bBusy  := TRUE;
+                nState := 31;
+            ELSE
+                bConnected   := FALSE;
+                bBusy        := FALSE;
+                bSendRequest := FALSE;
+                nScriptLen   := 0;
+                nState       := 0;
+            END_IF
+        END_IF
+    31:
+        // The inactive FB call above rearms close without replacing the held socket.
+        bCloseExecute := TRUE;
+        bCloseStarted := FALSE;
+        nState        := 30;
+END_CASE
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Commands" Id="{c87b349a-5123-44a0-aac0-000000000bba}" />
+    <Folder Name="02_Status" Id="{c87b349a-5123-44a0-aac0-000000000bbb}" />
+    <Folder Name="03_Recovery" Id="{7eec2abd-72f5-4f17-8925-00000000001c}" />
+    <Method Name="AppendLine" Id="{c87b349a-5123-44a0-aac0-000000000bbc}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC AppendLine : BOOL
+VAR_INPUT
+    sLine : STRING(255); // - Line input
+END_VAR
+
+VAR
+    p : POINTER TO BYTE;
+    n : UDINT;
+    i : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[AppendLine := FALSE;
+IF (nState <> 0) OR bSendRequest THEN
+    RETURN;
+END_IF
+
+p := ADR(sLine);
+n := 0;
+WHILE (n < 255) AND (p[n] <> 0) DO
+    n := n + 1;
+END_WHILE
+
+(* +1 for LF *)
+IF (nScriptLen + n + 1) > SIZEOF(aScript) THEN
+    bError     := TRUE;
+    nErrorID   := 16#E202;
+    sErrorText := 'URScript buffer overflow';
+    RETURN;
+END_IF
+IF n > 0 THEN
+    FOR i := 0 TO n - 1 DO
+        aScript[nScriptLen + i] := p[i];
+    END_FOR
+END_IF
+
+nScriptLen          := nScriptLen + n;
+aScript[nScriptLen] := 16#0A;
+nScriptLen          := nScriptLen + 1;
+AppendLine          := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="BufferedBytes" Id="{c87b349a-5123-44a0-aac0-000000000bbd}" FolderPath="02_Status\">
+      <Declaration><![CDATA[PROPERTY BufferedBytes : UDINT
+]]></Declaration>
+      <Get Name="Get" Id="{c87b349a-5123-44a0-aac0-000000000bbe}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[BufferedBytes := nScriptLen;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Method Name="ClearScript" Id="{c87b349a-5123-44a0-aac0-000000000bbf}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC ClearScript : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nState = 0) AND NOT bSendRequest THEN
+    nScriptLen := 0;
+    ResetError();
+    ClearScript := TRUE;
+ELSE
+    ClearScript := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ResetError" Id="{c87b349a-5123-44a0-aac0-000000000bc0}" FolderPath="03_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC ResetError : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ResetError := (nState = 0) AND NOT bSendRequest AND NOT bBusy;
+IF ResetError THEN
+    bError     := FALSE;
+    nErrorID   := 0;
+    sErrorText := '';
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SendBuffered" Id="{c87b349a-5123-44a0-aac0-000000000bc1}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC SendBuffered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bEnable
+    AND (nState = 0)
+    AND NOT bSendRequest
+    AND NOT bError
+    AND (nScriptLen > 0) THEN
+    bSendRequest := TRUE;
+    SendBuffered := TRUE;
+ELSE
+    SendBuffered := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,224 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_F2_MotionManager" Id="{b77b901e-415b-43ea-b5c0-000000000065}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_MotionManager EXTENDS FB_F1_Feature
+
+VAR
+    _lease         : ST_MotionLease;
+    _nextToken     : UDINT;
+    _evidence      : ST_MotionEvidence;
+    _feedbackCycle : UDINT;
+    _currentCycle  : UDINT;
+END_VAR
+
+VAR_OUTPUT
+    sLastRejectReason : STRING(120);
+END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_MOTIONMANAGER_S : ST_HMI_MOTIONMANAGER_S;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+]]></ST></Implementation>
+    <Folder Name="01_MotionOwnership" Id="{7eec2abd-72f5-4f17-8925-0000000000a4}" />
+    <Folder Name="02_Evidence" Id="{7eec2abd-72f5-4f17-8925-0000000000a5}" />
+    <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000a6}" />
+    <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-0000000000a7}" />
+    <Folder Name="HMI" Id="{3a770751-f13d-4d70-a796-1610f1308cac}" />
+    <Method Name="SetMotionEvidence" Id="{b77b901e-415b-43ea-b5c0-000000000066}" FolderPath="02_Evidence\">
+      <Declaration><![CDATA[METHOD PUBLIC SetMotionEvidence
+VAR_INPUT
+    stEvidence : ST_MotionEvidence;
+    nCycleId   : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_evidence      := stEvidence;
+_feedbackCycle := nCycleId;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Update" Id="{b77b901e-415b-43ea-b5c0-000000000067}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC Update : E_Result
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_currentCycle := stContext.nCycleId;
+Update        := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetMotionLease" Id="{b77b901e-415b-43ea-b5c0-000000000068}" FolderPath="01_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC GetMotionLease : ST_MotionLease
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetMotionLease := _lease;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AcquireMotion" Id="{b77b901e-415b-43ea-b5c0-000000000069}" FolderPath="01_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC AcquireMotion : UDINT
+VAR_INPUT
+    eOwnerType : E_MotionOwnerType;
+    nOwnerId   : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[AcquireMotion := 0;
+IF (GetState() <> E_ComponentState.EXECUTING) OR _lease.bInhibited OR NOT EvidenceKnown() OR (eOwnerType
+    = E_MotionOwnerType.None) OR (nOwnerId = 0) THEN
+    sLastRejectReason := 'Inactive, inhibited, unknown feedback or invalid owner';
+    RETURN;
+END_IF
+IF _lease.bLocked THEN
+    IF (_lease.eOwnerType = eOwnerType) AND (_lease.nOwnerId = nOwnerId)
+        AND NOT _lease.bReleasePending THEN AcquireMotion := _lease.nToken;
+    ELSE sLastRejectReason := 'Motion already owned';
+    END_IF
+    RETURN;
+END_IF
+IF NOT Stationary() THEN sLastRejectReason := 'Standstill not confirmed';
+    RETURN;
+END_IF
+// Fail closed on exhaustion; never silently wrap a token in a live session.
+IF _nextToken = 16#FFFFFFFF THEN sLastRejectReason := 'Motion token space exhausted';
+    RETURN;
+END_IF
+_nextToken             := _nextToken + 1;
+_lease.bLocked         := TRUE;
+_lease.eOwnerType      := eOwnerType;
+_lease.nOwnerId        := nOwnerId;
+_lease.nToken          := _nextToken;
+_lease.bReleasePending := FALSE;
+sLastRejectReason      := '';
+AcquireMotion          := _lease.nToken;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+    sMessage := CONCAT('Motion granted to ', UDINT_TO_STRING(nOwnerId)));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HasMotionLease" Id="{b77b901e-415b-43ea-b5c0-00000000006a}" FolderPath="01_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC HasMotionLease : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[HasMotionLease := _lease.bLocked AND (nToken <> 0) AND (nToken = _lease.nToken);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanCommand" Id="{b77b901e-415b-43ea-b5c0-00000000006b}" FolderPath="01_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC CanCommand : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanCommand := HasMotionLease(nToken) AND NOT _lease.bReleasePending AND NOT _lease.bInhibited
+              AND EvidenceKnown() AND (GetState() = E_ComponentState.EXECUTING);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ReleaseMotion" Id="{b77b901e-415b-43ea-b5c0-00000000006c}" FolderPath="01_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseMotion : E_Result
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ReleaseMotion := E_Result.FAILURE;
+IF NOT HasMotionLease(nToken) THEN RETURN;
+END_IF
+_lease.bReleasePending                 := TRUE;
+IF NOT Stationary() THEN ReleaseMotion := E_Result.NONE;
+    sLastRejectReason := 'Release pending: standstill unknown';
+    RETURN;
+END_IF
+_lease.bLocked         := FALSE;
+_lease.bReleasePending := FALSE;
+_lease.nToken          := 0;
+_lease.nOwnerId        := 0;
+_lease.eOwnerType      := E_MotionOwnerType.None;
+sLastRejectReason      := '';
+ReleaseMotion          := E_Result.SUCCESS;
+MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+    sMessage := CONCAT('Motion released: ', UDINT_TO_STRING(nToken)));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Inhibit" Id="{b77b901e-415b-43ea-b5c0-00000000006d}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC Inhibit
+VAR_INPUT
+    sReason : STRING(120);
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_lease.bInhibited := TRUE;
+sLastRejectReason := sReason;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ClearInhibit" Id="{b77b901e-415b-43ea-b5c0-00000000006e}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC ClearInhibit : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF Stationary() AND NOT _lease.bLocked THEN _lease.bInhibited := FALSE;
+    sLastRejectReason := '';
+    ClearInhibit      := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EvidenceKnown" Id="{b77b901e-415b-43ea-b5c0-00000000006f}" FolderPath="02_Evidence\">
+      <Declaration><![CDATA[METHOD PRIVATE EvidenceKnown : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[EvidenceKnown := (_currentCycle <> 0) AND (_feedbackCycle = _currentCycle) AND _evidence.bFeedbackValid
+                 AND (_evidence.eState <> E_MotionEvidence.eUnknown);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Stationary" Id="{b77b901e-415b-43ea-b5c0-000000000070}" FolderPath="02_Evidence\">
+      <Declaration><![CDATA[METHOD PRIVATE Stationary : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[Stationary := EvidenceKnown() AND (_evidence.eState = E_MotionEvidence.eStationary)
+              AND _evidence.bWithinStopTolerance AND NOT _evidence.bNativeMotionActive;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000071}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmStopped := Stationary() AND NOT _lease.bLocked;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000072}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND NOT _lease.bInhibited;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="On_StateEnter" Id="{b77b901e-415b-43ea-b5c0-000000000073}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC On_StateEnter : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState
+    = E_ComponentState.FAULTED) THEN Inhibit('Host interrupted');
+END_IF
+On_StateEnter := E_Result.SUCCESS;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ClearSkillInhibit" Id="{d945c19c-c4df-4b31-93d2-000000000027}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC ClearSkillInhibit : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Retain the exact skill lease. This is not a safety reset.
+IF NOT Stationary() OR NOT HasMotionLease(nToken) OR _lease.bReleasePending
+    OR (_lease.eOwnerType <> E_MotionOwnerType.Skill) OR (GetState()
+    <> E_ComponentState.EXECUTING) THEN RETURN;
+END_IF
+_lease.bInhibited := FALSE;
+sLastRejectReason := '';
+ClearSkillInhibit := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{f4ecf2ec-39f7-4d2b-8da7-226a8a2eba12}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_MOTIONMANAGER_S.stLease := GetMotionLease();
+HMI_MOTIONMANAGER_S.stLease.nToken := 0; // Do not publish a usable lease token.
+HMI_MOTIONMANAGER_S.sLastRejectReason := sLastRejectReason;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

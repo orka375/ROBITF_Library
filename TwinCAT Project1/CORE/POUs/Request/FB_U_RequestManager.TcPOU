@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_U_RequestManager" Id="{4e6478dd-bde0-4a16-9f8b-00000000000e}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_RequestManager
+
+VAR
+    _active        : ST_RequestResult;
+    _caller        : UDINT;
+    _history       : ARRAY[1..16] OF ST_RequestResult;
+    _historyCaller : ARRAY[1..16] OF UDINT;
+    _cursor        : UINT;
+    _count         : UINT;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    <Folder Name="01_Requests" Id="{7eec2abd-72f5-4f17-8925-000000000063}" />
+    <Folder Name="02_Status" Id="{7eec2abd-72f5-4f17-8925-000000000064}" />
+    <Method Name="SubmitCore" Id="{4e6478dd-bde0-4a16-9f8b-00000000000f}" FolderPath="01_Requests\">
+      <Declaration><![CDATA[METHOD PRIVATE SubmitCore : ST_RequestReceipt
+VAR_INPUT
+    stRequest  : ST_Request;
+    eType      : E_RequestType;
+    bExecution : BOOL;
+END_VAR
+
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SubmitCore.nRequestId   := stRequest.nRequestId;
+SubmitCore.nExecutionId := stRequest.nExecutionId;
+IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) OR (NOT bExecution AND (stRequest.nExecutionId
+    <> 0)) OR (bExecution AND (stRequest.nExecutionId = 0)) THEN
+    SubmitCore.sReason := 'Invalid component request identity';
+    RETURN;
+END_IF
+IF _active.bValid AND (_active.nRequestId = stRequest.nRequestId) THEN
+    SubmitCore.bAccepted := (_caller = stRequest.nCallerId) AND (_active.eType = eType)
+                            AND (_active.nExecutionId = stRequest.nExecutionId);
+    RETURN;
+END_IF
+FOR i := 1 TO _count DO
+    IF _history[i].nRequestId = stRequest.nRequestId THEN
+        SubmitCore.bAccepted := (_historyCaller[i] = stRequest.nCallerId) AND (_history[i].eType = eType)
+                                AND (_history[i].nExecutionId = stRequest.nExecutionId);
+        RETURN;
+    END_IF
+END_FOR
+IF _active.bValid THEN
+    IF (eType <> E_RequestType.Stop) AND NOT (bExecution AND (eType = E_RequestType.Pause) AND ((_active.eType
+        = E_RequestType.Execute) OR (_active.eType = E_RequestType.Resume))) THEN
+        SubmitCore.sReason := 'Another request is pending';
+        RETURN;
+    END_IF
+    Complete(E_RequestState.Superseded, E_Result.FAILURE);
+END_IF
+_active.bValid       := TRUE;
+_active.nRequestId   := stRequest.nRequestId;
+_active.nExecutionId := stRequest.nExecutionId;
+_active.eType        := eType;
+_active.eState       := E_RequestState.Pending;
+_active.eResult      := E_Result.NONE;
+_caller              := stRequest.nCallerId;
+SubmitCore.bAccepted := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsKnown" Id="{4e6478dd-bde0-4a16-9f8b-000000000010}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC IsKnown : BOOL
+VAR_INPUT
+    nRequestId : UDINT;
+END_VAR
+
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsKnown := _active.bValid AND (_active.nRequestId = nRequestId);
+FOR i   := 1 TO _count DO
+    IsKnown := IsKnown OR (_history[i].nRequestId = nRequestId);
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Active" Id="{4e6478dd-bde0-4a16-9f8b-000000000011}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC Active : ST_RequestResult
+]]></Declaration>
+      <Implementation><ST><![CDATA[Active := _active;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Complete" Id="{4e6478dd-bde0-4a16-9f8b-000000000012}" FolderPath="01_Requests\">
+      <Declaration><![CDATA[METHOD PUBLIC Complete
+VAR_INPUT
+    eState  : E_RequestState;
+    eResult : E_Result;
+END_VAR
+
+VAR
+    _empty : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _active.bValid THEN RETURN;
+END_IF
+_cursor                    := (_cursor MOD 16) + 1;
+IF _count < 16 THEN _count := _count + 1;
+END_IF
+_active.eState          := eState;
+_active.eResult         := eResult;
+_history[_cursor]       := _active;
+_historyCaller[_cursor] := _caller;
+_active                 := _empty;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetResult" Id="{4e6478dd-bde0-4a16-9f8b-000000000013}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetResult : ST_RequestResult
+VAR_INPUT
+    nRequestId : UDINT;
+END_VAR
+
+VAR
+    i      : UINT;
+    _empty : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetResult                                                              := _empty;
+IF _active.bValid AND (_active.nRequestId = nRequestId) THEN GetResult := _active;
+    RETURN;
+END_IF
+FOR i := 1 TO _count DO
+    IF _history[i].nRequestId = nRequestId THEN GetResult := _history[i];
+        RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Submit" Id="{a80930d2-798c-4d37-8d21-000000000001}" FolderPath="01_Requests\">
+      <Declaration><![CDATA[METHOD PUBLIC Submit : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+    eType     : E_RequestType;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Submit := SubmitCore(stRequest, eType, FALSE);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="SubmitExecution" Id="{a80930d2-798c-4d37-8d21-000000000002}" FolderPath="01_Requests\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitExecution : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+    eType     : E_RequestType;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SubmitExecution := SubmitCore(stRequest, eType, TRUE);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

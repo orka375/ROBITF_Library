@@ -33,25 +33,25 @@
     <Compile Include="DUTs\ST_NativeFeedback.TcDUT">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Native\FB_NativeUnitAdapter.TcPOU">
+    <Compile Include="POUs\Native\FB_A4_NativeUnitAdapter.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Native\FB_NativeCameraAdapter.TcPOU">
+    <Compile Include="POUs\Native\FB_A3_NativeCameraAdapter.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Axis\FB_Transport_Beckhoff.TcPOU">
+    <Compile Include="POUs\Axis\FB_A0_Transport_Beckhoff.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Axis\FB_Comm_Beckhoff.TcPOU">
+    <Compile Include="POUs\Axis\FB_A5_Comm_Beckhoff.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Axis\FB_Transport_Xenax.TcPOU">
+    <Compile Include="POUs\Axis\FB_A0_Transport_Xenax.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Axis\FB_Comm_Xenax.TcPOU">
+    <Compile Include="POUs\Axis\FB_A6_Comm_Xenax.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_Transport_Mecademic.TcPOU">
+    <Compile Include="POUs\Robot\FB_A0_Transport_Mecademic.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Robot\F_Meca_Atan2.TcPOU">
@@ -60,16 +60,16 @@
     <Compile Include="POUs\Robot\F_Meca_ConvertPose.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_Comm_Mecademic.TcPOU">
+    <Compile Include="POUs\Robot\FB_A5_Comm_Mecademic.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_UR_Dashboard.TcPOU">
+    <Compile Include="POUs\Robot\FB_A0_UR_Dashboard.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_UR_RTDE.TcPOU">
+    <Compile Include="POUs\Robot\FB_A0_UR_RTDE.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_UR_Script.TcPOU">
+    <Compile Include="POUs\Robot\FB_A0_UR_Script.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Robot\F_UR_CommandFeedback.TcPOU">
@@ -78,31 +78,31 @@
     <Compile Include="POUs\Robot\F_UR_RpyToRotation.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_Transport_UR.TcPOU">
+    <Compile Include="POUs\Robot\FB_A0_Transport_UR.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Robot\FB_Comm_UR.TcPOU">
+    <Compile Include="POUs\Robot\FB_A5_Comm_UR.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Camera\F_Baumer_FrameLength.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Camera\FB_Transport_Baumer.TcPOU">
+    <Compile Include="POUs\Camera\FB_A0_Transport_Baumer.TcPOU">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="POUs\Camera\F_Baumer_Hex4.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Camera\FB_Comm_Baumer.TcPOU">
+    <Compile Include="POUs\Camera\FB_A4_Comm_Baumer.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tool\FB_Gripper_PLC.TcPOU">
+    <Compile Include="POUs\Tool\FB_A4_Gripper_PLC.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tool\FB_Gripper_Robot.TcPOU">
+    <Compile Include="POUs\Tool\FB_A4_Gripper_Robot.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tool\FB_Gripper_Gimatic.TcPOU">
+    <Compile Include="POUs\Tool\FB_A5_Gripper_Gimatic.TcPOU">
       <SubType>Code</SubType>
     </Compile>
   </ItemGroup>

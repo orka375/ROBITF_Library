@@ -1,0 +1,628 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_A0_Transport_UR" Id="{c87b349a-5123-44a0-aac0-000000001388}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_UR
+
+VAR_INPUT
+    stRequest : ST_NativeRequest;
+    sRobotIP : STRING(15);
+    bHardwareEnabled : BOOL;
+    bMotionPermitted : BOOL;
+    bToolOutputConfigurationPermitted : BOOL; // Explicit electrical commissioning permission.
+    bExclusiveProgramControl : BOOL; // Commission exclusive use of script channel and RTDE registers 24..27.
+    bPowerOnRequest : BOOL;
+    bBrakeReleaseRequest : BOOL;
+    bPowerOffRequest : BOOL;
+    bResetPermitted : BOOL;
+    bUnlockPermitted : BOOL; // Separate operator authorization; never derived from RTDE safety bits.
+    bSafetyRestartPermitted : BOOL;
+    bManualConditionConfirmed : BOOL;
+    fMaxJointVelocity : LREAL      := 0.1;
+    fMaxJointAcceleration : LREAL  := 0.2;
+    fMaxLinearVelocity : LREAL     := 0.025; // m/skillstep
+    fMaxLinearAcceleration : LREAL := 0.1; // m/skillstep^2
+    fMaxCartesianDistance : LREAL  := 2.0; // m, commissioned geometric limit (not a safety limit)
+    fStopVelocityTolerance : LREAL := 0.0001;
+    tFeedbackTimeout : TIME        := T#500MS;
+    tOperationTimeout : TIME       := T#15S;
+END_VAR
+
+VAR_OUTPUT
+    stFeedback       : ST_NativeFeedback;
+    bRemoteConfirmed : BOOL;
+    bScriptSent      : BOOL;
+END_VAR
+
+VAR
+    _dashboard : FB_A0_UR_Dashboard;
+    _rtde : FB_A0_UR_RTDE;
+    _script : FB_A0_UR_Script;
+    _feedbackWatch : TON;
+    _remotePoll : TON;
+    _remoteWatch : TON;
+    _operationWatch : TON;
+    _powerOnEdge, _brakeEdge, _powerOffEdge : R_TRIG;
+    _connected, _enabled, _fresh, _sampleSeen, _valid, _finite, _stationary, _idle, _powered, _safetyFault, _emergency, _protective, _fault, _ready : BOOL;
+    _lastTimestamp : LREAL;
+    _sample, _lastRequest, _startSample, _stopSequence, _stopReplySample, _recoverySequence, _recoveryReplySample : UDINT;
+    _active : ST_NativeRequest;
+    _wireToken : DINT;
+    _activeCommand, _stopPending, _stopQueued, _stopReply, _stopConfirmed, _recoveryPending, _recoveryQueued, _recoveryReply : BOOL;
+    _recoveryAction : E_ErrorRecovery;
+    _nativeCommandState : E_NativeCommandState;
+    _remoteReply, _powerQueued : BOOL;
+    _faultLatched : BOOL;
+    _faultCode : UDINT;
+    _idx, _errorCount : UINT;
+    _blankError : ST_NativeError;
+    _pose : ST_Pose;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Functional control only. A separate safety-rated system owns emergency stopping.
+_powerOnEdge(CLK := bPowerOnRequest);
+_brakeEdge(CLK := bBrakeReleaseRequest);
+_powerOffEdge(CLK := bPowerOffRequest);
+_enabled := bHardwareEnabled AND (LEN(sRobotIP) > 0);
+IF NOT _enabled THEN
+    _connected       := FALSE;
+    _activeCommand   := FALSE;
+    _stopPending     := FALSE;
+    _stopConfirmed   := FALSE;
+    _recoveryPending := FALSE;
+    _sampleSeen      := FALSE;
+    bRemoteConfirmed := FALSE;
+END_IF
+// Stop has priority over any unsent script. Drain an already-started TCP send before Dashboard stop.
+IF _enabled AND (stRequest.nSequence > _lastRequest) THEN
+    CASE stRequest.eAction OF
+        E_NativeAction.Connect:
+            _connected   := TRUE;
+            _lastRequest := stRequest.nSequence;
+        E_NativeAction.Stop, E_NativeAction.Abort:
+            IF _connected AND NOT _stopPending THEN
+                _lastRequest                               := stRequest.nSequence;
+                _stopPending                               := TRUE;
+                _stopQueued                                := FALSE;
+                _stopReply                                 := FALSE;
+                _stopConfirmed                             := FALSE;
+                _stopSequence                              := stRequest.nStopSequence;
+                _activeCommand                             := FALSE;
+                _recoveryPending                           := FALSE;
+                _recoveryQueued                            := FALSE;
+                stFeedback.stStop.nStopSequence            := _stopSequence;
+                stFeedback.stStop.eProgress                := E_Progress.RUNNING;
+                stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+                IF stFeedback.stCommand.eState
+                    <> E_NativeCommandState.eCompleted THEN stFeedback.stCommand.eState := E_NativeCommandState.eFailed;
+                END_IF
+            END_IF
+    END_CASE
+END_IF
+_dashboard(sRobotIP := sRobotIP, bConnect := _connected AND _enabled);
+_rtde(sRobotIP := sRobotIP, bEnable := _connected AND _enabled, fFrequency := 10.0, bEnableInputs := FALSE);
+
+_finite  := (_rtde.fTimestamp >= 0.0) AND (_rtde.fTimestamp <= 1.0E12);
+FOR _idx := 0 TO 5 DO
+    IF NOT (ABS(_rtde.aActualQ[_idx]) <= 1.0E6) OR NOT (ABS(_rtde.aActualQd[_idx]) <= 1.0E6)
+        OR NOT (ABS(_rtde.aActualTCPPose[_idx]) <= 1.0E6) OR NOT (ABS(_rtde.aActualTCPSpeed[_idx])
+        <= 1.0E6) THEN _finite := FALSE;
+    END_IF
+END_FOR
+_fresh := FALSE;
+IF NOT (_rtde.bConnected AND _rtde.bOperational AND _rtde.bStreaming) OR _rtde.bError THEN
+    _sampleSeen := FALSE;
+ELSIF _rtde.bNewData THEN
+    IF NOT _finite OR (_sampleSeen AND (_rtde.fTimestamp < _lastTimestamp)) THEN
+        _sampleSeen   := FALSE;
+        _faultLatched := TRUE;
+        _faultCode    := 16#E301;
+    ELSIF (NOT _sampleSeen OR (_rtde.fTimestamp > _lastTimestamp)) AND (_sample < 16#FFFFFFFF) THEN
+        _sampleSeen    := TRUE;
+        _lastTimestamp := _rtde.fTimestamp;
+        _sample        := _sample + 1;
+        _fresh         := TRUE;
+    END_IF
+END_IF
+_feedbackWatch(IN := _sampleSeen AND NOT _fresh, PT := tFeedbackTimeout);
+_valid := _connected AND _enabled AND _sampleSeen AND NOT _feedbackWatch.Q AND (tFeedbackTimeout > T#0S)
+          AND _rtde.bConnected AND _rtde.bOperational AND _rtde.bStreaming AND NOT _rtde.bError AND _finite;
+_remoteReply := _dashboard.bResponseValid AND (_dashboard.sLastCommand = 'is in remote control');
+IF _remoteReply THEN bRemoteConfirmed := _dashboard.sLastResponse = 'true';
+END_IF
+_remoteWatch(IN := NOT _remoteReply AND _dashboard.bConnected, PT := T#5S);
+IF NOT _dashboard.bConnected OR _dashboard.bError OR _remoteWatch.Q THEN bRemoteConfirmed := FALSE;
+END_IF
+_powered := _valid AND ((_rtde.nRobotStatusBits AND 16#00000001) <> 0);
+_emergency := (_rtde.nSafetyStatusBits AND 16#000000E0) <> 0;
+_protective := (_rtde.nSafetyStatusBits AND 16#00000414) <> 0;
+_safetyFault := (_rtde.nSafetyStatusBits AND 16#00000300) <> 0;
+_fault := _emergency OR _protective OR _safetyFault OR _faultLatched OR _script.bError OR _dashboard.bError
+          OR _rtde.bError;
+_stationary := _valid AND (fStopVelocityTolerance > 0.0);
+FOR _idx    := 0 TO 5 DO
+    IF NOT (ABS(_rtde.aActualQd[_idx]) <= fStopVelocityTolerance) THEN _stationary := FALSE;
+    END_IF
+END_FOR
+// Runtime 1 = stopped. Paused is deliberately NOT proof of queue cancellation.
+_script(sRobotIP := sRobotIP,
+        bEnable  := _valid AND _dashboard.bConnected AND bMotionPermitted AND bExclusiveProgramControl
+        AND bRemoteConfirmed AND _powered AND NOT _stopPending AND NOT _recoveryPending AND NOT _fault
+        AND (NOT _activeCommand OR (_active.nOpcode <> 19) OR bToolOutputConfigurationPermitted));
+bScriptSent := _script.bScriptSent;
+_fault      := _fault OR _script.bError;
+_idle       := _valid AND bExclusiveProgramControl AND (_rtde.nRuntimeState = 1) AND _stationary
+               AND NOT _script.bBusy;
+_ready := _valid AND _dashboard.bConnected AND bRemoteConfirmed AND bExclusiveProgramControl AND _powered
+          AND NOT _fault AND bMotionPermitted;
+IF _activeCommand AND (NOT _ready OR ((_active.nOpcode = 19) AND NOT bToolOutputConfigurationPermitted)) THEN
+    _activeCommand                             := FALSE;
+    _faultLatched                              := TRUE;
+    _faultCode                                 := 16#E302;
+    stFeedback.stCommand.eState                := E_NativeCommandState.eError;
+    stFeedback.stCommand.nErrorId              := _faultCode;
+    stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+END_IF
+_nativeCommandState := F_UR_CommandFeedback(_fresh AND (_sample <> _startSample),
+                                            _activeCommand,
+                                            _wireToken,
+                                            _active.nOpcode,
+                                            _rtde.nBAExecuteID,
+                                            _rtde.nBACommand,
+                                            _rtde.nBAStatus,
+                                            _idle);
+IF _nativeCommandState <> E_NativeCommandState.eNone THEN
+    CASE _nativeCommandState OF
+        E_NativeCommandState.eAcknowledged:
+            IF stFeedback.stCommand.eState
+                = E_NativeCommandState.eNone THEN stFeedback.stCommand.eState := _nativeCommandState;
+            END_IF
+            E_NativeCommandState.eRunning : stFeedback.stCommand.eState := _nativeCommandState;
+        E_NativeCommandState.eCompleted:
+            IF _idle THEN
+                _activeCommand                             := FALSE;
+                stFeedback.stCommand.eState                := E_NativeCommandState.eCompleted;
+                stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+                stFeedback.stFeedback.nOutcomeCommandId    := _active.nCommandId;
+                stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.Completed;
+                IF _active.nOpcode = 5 THEN
+                    IF (_rtde.nBAResult = 0) OR (_rtde.nBAResult = 1) THEN
+                        stFeedback.stCommand.bValueValid := TRUE;
+                        stFeedback.stCommand.bValue      := _rtde.nBAResult = 1;
+                    ELSE stFeedback.stCommand.eState := E_NativeCommandState.eError;
+                        stFeedback.stCommand.nErrorId := 16#E303;
+                    END_IF
+                END_IF
+            END_IF
+        E_NativeCommandState.eError:
+            _activeCommand                := FALSE;
+            stFeedback.stCommand.eState   := E_NativeCommandState.eError;
+            stFeedback.stCommand.nErrorId := 16#E304;
+            _faultLatched                 := TRUE;
+            _faultCode                    := 16#E304;
+    END_CASE
+END_IF
+IF _valid AND (stRequest.nSequence > _lastRequest) THEN
+    CASE stRequest.eAction OF
+        E_NativeAction.Disconnect:
+            IF _idle AND NOT _activeCommand AND NOT _stopPending AND NOT _recoveryPending THEN
+                _lastRequest     := stRequest.nSequence;
+                _connected       := FALSE;
+                bRemoteConfirmed := FALSE;
+            END_IF
+        E_NativeAction.Command:
+            IF NOT _activeCommand AND NOT _stopPending AND NOT _recoveryPending THEN
+                _lastRequest                               := stRequest.nSequence;
+                stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
+                stFeedback.stCommand.nErrorId              := 0;
+                stFeedback.stCommand.bValueValid           := FALSE;
+                stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+                IF _ready AND _idle AND (stRequest.nCommandId <> 0) AND (stRequest.nSequence <= 16#7FFFFFFF)
+                    AND (UDINT_TO_DINT(stRequest.nSequence) <> _rtde.nBAExecuteID) THEN
+                    IF BuildScript(stRequest) THEN
+                        _active                     := stRequest;
+                        _wireToken                  := UDINT_TO_DINT(stRequest.nSequence);
+                        _startSample                := _sample;
+                        _activeCommand              := TRUE;
+                        _stopConfirmed              := FALSE;
+                        stFeedback.stCommand.eState := E_NativeCommandState.eNone;
+                    ELSE RejectCommand();
+                    END_IF
+                ELSE RejectCommand();
+                END_IF
+            END_IF
+        E_NativeAction.Reset, E_NativeAction.Recovery:
+            IF NOT _activeCommand AND NOT _stopPending AND NOT _recoveryPending THEN
+                _lastRequest                                  := stRequest.nSequence;
+                stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
+                IF _idle AND bRemoteConfirmed AND bResetPermitted AND (stRequest.nRecoveryActionSequence
+                    <> 0) THEN
+                    CASE stRequest.eRecoveryAction OF
+                        E_ErrorRecovery.ResetError:
+                            IF NOT _emergency AND NOT _protective AND NOT _safetyFault
+                                AND _script.ResetError() THEN
+                                _recoveryPending     := TRUE;
+                                _recoveryQueued      := TRUE;
+                                _recoveryReply       := TRUE;
+                                _recoveryReplySample := _sample;
+                                _faultLatched        := FALSE;
+                                _faultCode           := 0;
+                            END_IF
+                        E_ErrorRecovery.UnlockProtectiveStop:
+                            IF bManualConditionConfirmed AND bUnlockPermitted AND _protective
+                                AND NOT _emergency AND NOT _safetyFault THEN
+                                _recoveryPending := TRUE;
+                                _recoveryQueued  := FALSE;
+                                _recoveryReply   := FALSE;
+                            END_IF
+                        E_ErrorRecovery.RestartSafety:
+                            IF bManualConditionConfirmed AND bSafetyRestartPermitted AND _safetyFault
+                                AND NOT _emergency AND NOT _protective THEN
+                                _recoveryPending := TRUE;
+                                _recoveryQueued  := FALSE;
+                                _recoveryReply   := FALSE;
+                            END_IF
+                    END_CASE
+                    _recoveryAction   := stRequest.eRecoveryAction;
+                    _recoverySequence := stRequest.nRecoveryActionSequence;
+                END_IF
+            END_IF
+    END_CASE
+END_IF
+// Dashboard transactions are serialized. A stop is never issued ahead of an in-flight script send.
+IF _stopPending THEN
+    IF NOT _stopQueued AND NOT _script.bBusy AND _dashboard.bConnected AND NOT _dashboard.bBusy THEN
+        _stopQueued := _dashboard.Stop();
+    END_IF
+    IF _stopQueued AND _dashboard.bResponseValid AND (_dashboard.sLastCommand = 'stop') THEN
+        IF _dashboard.sLastResponse = 'Stopped' THEN _stopReply := TRUE;
+            _stopReplySample := _sample;
+        ELSE _stopPending := FALSE;
+            stFeedback.stStop.eProgress := E_Progress.ABORTED;
+        END_IF
+    END_IF
+    IF _stopReply AND _fresh AND (_sample <> _stopReplySample) AND _idle THEN
+        _stopPending                := FALSE;
+        _stopConfirmed              := TRUE;
+        stFeedback.stStop.eProgress := E_Progress.FINALIZED;
+    END_IF
+ELSIF _recoveryPending THEN
+    IF NOT _recoveryQueued AND _dashboard.bConnected AND NOT _dashboard.bBusy THEN
+        CASE _recoveryAction OF
+            E_ErrorRecovery.UnlockProtectiveStop:
+                IF bManualConditionConfirmed AND bUnlockPermitted AND bResetPermitted AND bRemoteConfirmed
+                    AND _idle AND _protective AND NOT _emergency AND NOT _safetyFault THEN
+                    _recoveryQueued := _dashboard.UnlockProtectiveStop();
+                END_IF
+            E_ErrorRecovery.RestartSafety:
+                IF bManualConditionConfirmed AND bSafetyRestartPermitted AND bResetPermitted
+                    AND bRemoteConfirmed AND _idle AND _safetyFault AND NOT _emergency
+                    AND NOT _protective THEN
+                    _recoveryQueued := _dashboard.RestartSafety();
+                END_IF
+        END_CASE
+    END_IF
+    IF _recoveryQueued AND _dashboard.bResponseValid THEN
+        IF ((_recoveryAction = E_ErrorRecovery.UnlockProtectiveStop) AND (_dashboard.sLastCommand
+            = 'unlock protective stop')
+            AND (_dashboard.sLastResponse = 'Protective stop releasing'))
+            OR ((_recoveryAction = E_ErrorRecovery.RestartSafety) AND (_dashboard.sLastCommand
+            = 'restart safety')
+            AND (FIND(_dashboard.sLastResponse, 'Restarting safety') = 1)) THEN
+            _recoveryReply       := TRUE;
+            _recoveryReplySample := _sample;
+        END_IF
+    END_IF
+    IF _recoveryReply AND _fresh AND (_sample <> _recoveryReplySample) AND _idle AND NOT _emergency
+        AND NOT _protective AND NOT _safetyFault
+        AND NOT _dashboard.bError AND NOT _rtde.bError AND bResetPermitted THEN
+        IF _script.ResetError() THEN
+            _faultLatched                                  := FALSE;
+            _faultCode                                     := 0;
+            _recoveryPending                               := FALSE;
+            stFeedback.stFeedback.bRecoveryActionComplete  := TRUE;
+            stFeedback.stFeedback.eCompletedRecoveryAction := _recoveryAction;
+            stFeedback.stFeedback.nRecoveryActionSequence  := _recoverySequence;
+        END_IF
+    END_IF
+END_IF
+_operationWatch(IN := _stopPending OR _recoveryPending, PT := tOperationTimeout);
+IF _operationWatch.Q OR (tOperationTimeout <= T#0S) THEN
+    IF _stopPending THEN stFeedback.stStop.eProgress := E_Progress.ABORTED;
+    END_IF
+    _stopPending     := FALSE;
+    _recoveryPending := FALSE;
+    _faultLatched    := TRUE;
+    _faultCode       := 16#E305;
+END_IF
+_remotePoll(IN := _dashboard.bConnected AND NOT _remoteReply, PT := T#1S);
+IF NOT _stopPending AND NOT _recoveryPending AND NOT _activeCommand AND _dashboard.bConnected
+    AND NOT _dashboard.bBusy THEN
+    IF _powerOffEdge.Q AND _idle AND bRemoteConfirmed THEN _powerQueued := _dashboard.PowerOff();
+    ELSIF _powerOnEdge.Q AND _idle AND bRemoteConfirmed AND NOT _fault
+        AND bMotionPermitted THEN _powerQueued := _dashboard.PowerOn();
+    ELSIF _brakeEdge.Q AND _idle AND bRemoteConfirmed AND NOT _fault
+        AND bMotionPermitted THEN _powerQueued := _dashboard.BrakeRelease();
+    ELSIF _remotePoll.Q OR NOT bRemoteConfirmed THEN _powerQueued := _dashboard.IsInRemoteControl();
+    END_IF
+ELSIF _activeCommand AND _dashboard.bConnected AND NOT _dashboard.bBusy AND _remotePoll.Q THEN
+    _powerQueued := _dashboard.IsInRemoteControl();
+END_IF
+stFeedback.nAcceptedSequence := _lastRequest;
+stFeedback.stController.bConnected := _connected AND _dashboard.bConnected AND _rtde.bConnected;
+stFeedback.stController.bOperational := stFeedback.stController.bConnected AND _valid;
+stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _fault;
+stFeedback.stFeedback.bValid := stFeedback.stController.bOperational;
+stFeedback.stFeedback.nSequence := _sample;
+IF bRemoteConfirmed THEN stFeedback.stFeedback.eAuthority := E_ControlAuthority.Remote;
+ELSE stFeedback.stFeedback.eAuthority := E_ControlAuthority.Unknown;
+END_IF
+stFeedback.stFeedback.bNativeQueueEmpty := _idle AND NOT _activeCommand AND NOT _stopPending;
+stFeedback.stFeedback.bFaultActive      := _fault OR _faultLatched;
+stFeedback.stFeedback.nNativeErrorCode  := _faultCode;
+_errorCount                             := 0;
+FOR _idx                                := 1 TO 8 DO stFeedback.stFeedback.aNativeErrors[_idx] := _blankError;
+END_FOR
+IF _emergency THEN AddError(E_ErrorSource.Safety, 0, 1);
+END_IF
+IF _protective THEN AddError(E_ErrorSource.Safety, 0, 2);
+END_IF
+IF _safetyFault THEN AddError(E_ErrorSource.Safety, 0, 3);
+END_IF
+IF _dashboard.bError THEN AddError(E_ErrorSource.Communication, _dashboard.nErrorID, 1);
+END_IF
+IF _rtde.bError THEN AddError(E_ErrorSource.Communication, _rtde.nErrorID, 2);
+END_IF
+IF _script.bError THEN AddError(E_ErrorSource.Communication, _script.nErrorID, 3);
+END_IF
+IF _faultLatched THEN AddError(E_ErrorSource.Controller, _faultCode, 0);
+END_IF
+stFeedback.stFeedback.nNativeErrors        := _errorCount;
+stFeedback.stCommand.bValid                := _valid;
+stFeedback.stUnit.bPowered                 := _powered;
+stFeedback.stUnit.bHomed                   := _powered;
+stFeedback.stUnit.bError                   := stFeedback.stFeedback.bFaultActive;
+stFeedback.stUnit.bEmergencyStop           := _emergency;
+stFeedback.stUnit.bProtectiveStop          := _protective;
+stFeedback.stEvidence.bFeedbackValid       := _valid;
+stFeedback.stEvidence.bVelocityValid       := _valid;
+stFeedback.stEvidence.bWithinStopTolerance := _stationary;
+stFeedback.stEvidence.bNativeMotionActive  := _valid AND (NOT _idle OR _activeCommand);
+stFeedback.stEvidence.eState               := E_MotionEvidence.eUnknown;
+IF _valid THEN
+    IF _stationary THEN stFeedback.stEvidence.eState := E_MotionEvidence.eStationary;
+    ELSE stFeedback.stEvidence.eState                := E_MotionEvidence.eMoving;
+    END_IF
+END_IF
+stFeedback.stMotion.bFeedbackValid  := _valid;
+stFeedback.stMotion.bMotionStopped  := _idle AND NOT _activeCommand;
+stFeedback.stMotion.bMoving         := _valid AND NOT _stationary;
+stFeedback.stMotion.bPaused         := _valid AND (_rtde.nRuntimeState = 4);
+stFeedback.stMotion.eMotionEvidence := stFeedback.stEvidence.eState;
+IF _valid THEN
+    _pose := RotationToRpy(_rtde.aActualTCPPose[3], _rtde.aActualTCPPose[4], _rtde.aActualTCPPose[5]);
+    _pose.x := _rtde.aActualTCPPose[0] * 1000.0;
+    _pose.y := _rtde.aActualTCPPose[1] * 1000.0;
+    _pose.z := _rtde.aActualTCPPose[2] * 1000.0;
+    stFeedback.stMotion.stTCPPosition := _pose;
+    stFeedback.stMotion.stTCPVelocity.x := _rtde.aActualTCPSpeed[0] * 1000.0;
+    stFeedback.stMotion.stTCPVelocity.y := _rtde.aActualTCPSpeed[1] * 1000.0;
+    stFeedback.stMotion.stTCPVelocity.z := _rtde.aActualTCPSpeed[2] * 1000.0;
+    stFeedback.stMotion.stTCPVelocity.roll := _rtde.aActualTCPSpeed[3];
+    stFeedback.stMotion.stTCPVelocity.pitch := _rtde.aActualTCPSpeed[4];
+    stFeedback.stMotion.stTCPVelocity.yaw := _rtde.aActualTCPSpeed[5];
+    stFeedback.stMotion.stJointPosition.joint1 := _rtde.aActualQ[0];
+    stFeedback.stMotion.stJointVelocity.joint1 := _rtde.aActualQd[0];
+    stFeedback.stMotion.stJointPosition.joint2 := _rtde.aActualQ[1];
+    stFeedback.stMotion.stJointVelocity.joint2 := _rtde.aActualQd[1];
+    stFeedback.stMotion.stJointPosition.joint3 := _rtde.aActualQ[2];
+    stFeedback.stMotion.stJointVelocity.joint3 := _rtde.aActualQd[2];
+    stFeedback.stMotion.stJointPosition.joint4 := _rtde.aActualQ[3];
+    stFeedback.stMotion.stJointVelocity.joint4 := _rtde.aActualQd[3];
+    stFeedback.stMotion.stJointPosition.joint5 := _rtde.aActualQ[4];
+    stFeedback.stMotion.stJointVelocity.joint5 := _rtde.aActualQd[4];
+    stFeedback.stMotion.stJointPosition.joint6 := _rtde.aActualQ[5];
+    stFeedback.stMotion.stJointVelocity.joint6 := _rtde.aActualQd[5];
+END_IF
+stFeedback.stStop.bFeedbackValid      := _valid AND (_stopSequence <> 0);
+stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _idle;
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000015}" />
+    <Folder Name="02_Conversion" Id="{7eec2abd-72f5-4f17-8925-000000000016}" />
+    <Folder Name="03_Diagnostics" Id="{7eec2abd-72f5-4f17-8925-000000000017}" />
+    <Method Name="AddError" Id="{c87b349a-5123-44a0-aac0-00000000138b}" FolderPath="03_Diagnostics\">
+      <Declaration><![CDATA[METHOD PRIVATE AddError
+VAR_INPUT
+    eSource  : E_ErrorSource;
+    nCode    : UDINT;
+    nSubCode : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _errorCount >= 8 THEN stFeedback.stFeedback.bNativeErrorOverflow := TRUE;
+    RETURN;
+END_IF
+_errorCount                                               := _errorCount + 1;
+stFeedback.stFeedback.aNativeErrors[_errorCount].bActive  := TRUE;
+stFeedback.stFeedback.aNativeErrors[_errorCount].eSource  := eSource;
+stFeedback.stFeedback.aNativeErrors[_errorCount].nCode    := nCode;
+stFeedback.stFeedback.aNativeErrors[_errorCount].nSubCode := nSubCode;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="BuildScript" Id="{c87b349a-5123-44a0-aac0-000000001389}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE BuildScript : BOOL
+VAR_INPUT
+    req : ST_NativeRequest;
+END_VAR
+
+VAR
+    line  : STRING(255);
+    idx   : UINT;
+    ok    : BOOL;
+    pinNo : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF req.nOpcode = 1 THEN
+    IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxJointVelocity AND req.fAcceleration > 0.0
+        AND req.fAcceleration <= fMaxJointAcceleration) THEN RETURN;
+    END_IF
+    FOR idx := 1 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 6.283185307179586) THEN RETURN;
+        END_IF END_FOR
+ELSIF (req.nOpcode = 0) OR (req.nOpcode = 2) OR (req.nOpcode = 15) THEN
+    FOR idx := 1 TO 3 DO IF NOT (ABS(req.aArguments[idx]) <= fMaxCartesianDistance) THEN RETURN;
+        END_IF END_FOR
+    FOR idx := 4 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 3.141592653589793) THEN RETURN;
+        END_IF END_FOR
+    IF req.nOpcode = 0 THEN
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxLinearVelocity AND req.fAcceleration > 0.0
+            AND req.fAcceleration <= fMaxLinearAcceleration) THEN RETURN;
+        END_IF
+    ELSIF req.nOpcode = 2 THEN
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= fMaxJointVelocity AND req.fAcceleration > 0.0
+            AND req.fAcceleration <= fMaxJointAcceleration) THEN RETURN;
+        END_IF
+    END_IF
+ELSIF (req.nOpcode = 18) OR (req.nOpcode = 19) THEN
+    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 1.0) THEN RETURN;
+    END_IF
+    pinNo := LREAL_TO_UINT(req.aArguments[1]);
+    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN RETURN;
+    END_IF
+    IF (req.nOpcode = 18) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN RETURN;
+    END_IF
+    IF (req.nOpcode = 19) AND NOT bToolOutputConfigurationPermitted THEN RETURN;
+    END_IF
+ELSIF (req.nOpcode = 4) OR (req.nOpcode = 5) THEN
+    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 7.0) THEN RETURN;
+    END_IF
+    pinNo := LREAL_TO_UINT(req.aArguments[1]);
+    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN RETURN;
+    END_IF
+    IF (req.nOpcode = 4) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN RETURN;
+    END_IF
+ELSE RETURN;
+END_IF
+IF NOT _script.ClearScript() THEN RETURN;
+END_IF
+ok   := _script.AppendLine('def plc_ba():');
+ok   := _script.AppendLine('  write_output_integer_register(26,1)') AND ok;
+line := CONCAT('  write_output_integer_register(25,', CONCAT(UDINT_TO_STRING(req.nOpcode), ')'));
+ok   := _script.AppendLine(line) AND ok;
+ok   := _script.AppendLine('  write_output_integer_register(27,0)') AND ok;
+line := CONCAT('  write_output_integer_register(24,', CONCAT(UDINT_TO_STRING(req.nSequence), ')'));
+ok   := _script.AppendLine(line) AND ok;
+ok   := _script.AppendLine('  write_output_integer_register(26,2)') AND ok;
+CASE req.nOpcode OF
+    0, 2, 15:
+        IF req.nOpcode = 0 THEN line    := '  movel(p[';
+        ELSIF req.nOpcode = 2 THEN line := '  movej(p[';
+        ELSE line                       := '  set_tcp(p[';
+        END_IF
+        FOR idx := 1 TO 6 DO
+            IF idx > 1 THEN line := CONCAT(line, ',');
+            END_IF
+            line := CONCAT(line, LREAL_TO_STRING(req.aArguments[idx]));
+        END_FOR
+        IF req.nOpcode = 15 THEN ok := _script.AppendLine(CONCAT(line, '])')) AND ok;
+        ELSE
+            line := CONCAT(line, CONCAT('],a=', LREAL_TO_STRING(req.fAcceleration)));
+            line := CONCAT(line, CONCAT(',v=', LREAL_TO_STRING(req.fVelocity)));
+            ok   := _script.AppendLine(CONCAT(line, ',res=0)')) AND ok;
+        END_IF
+    1:
+        line    := '  movej([';
+        FOR idx := 1 TO 6 DO
+            IF idx > 1 THEN line := CONCAT(line, ',');
+            END_IF
+            line := CONCAT(line, LREAL_TO_STRING(req.aArguments[idx]));
+        END_FOR
+        line := CONCAT(line, CONCAT('],a=', LREAL_TO_STRING(req.fAcceleration)));
+        line := CONCAT(line, CONCAT(',v=', LREAL_TO_STRING(req.fVelocity)));
+        ok   := _script.AppendLine(CONCAT(line, ',res=0)')) AND ok;
+    18:
+        line := CONCAT('  set_tool_digital_out(', CONCAT(UINT_TO_STRING(pinNo), ','));
+        IF req.aArguments[2] = 1.0 THEN line := CONCAT(line, 'True)');
+        ELSE line := CONCAT(line, 'False)');
+        END_IF
+        ok := _script.AppendLine(line) AND ok;
+    19:
+        ok   := _script.AppendLine('  set_tool_voltage(24)') AND ok;
+        line := CONCAT('  set_tool_digital_output_mode(', CONCAT(UINT_TO_STRING(pinNo), ',1)'));
+        ok   := _script.AppendLine(line) AND ok;
+    4:
+        line := CONCAT('  set_standard_digital_out(', CONCAT(UINT_TO_STRING(pinNo), ','));
+        IF req.aArguments[2] = 1.0 THEN line := CONCAT(line, 'True)');
+        ELSE line := CONCAT(line, 'False)');
+        END_IF
+        ok := _script.AppendLine(line) AND ok;
+    5:
+        line := CONCAT('  if get_standard_digital_in(', CONCAT(UINT_TO_STRING(pinNo), '):'));
+        ok   := _script.AppendLine(line) AND ok;
+        ok   := _script.AppendLine('    write_output_integer_register(27,1)') AND ok;
+        ok   := _script.AppendLine('  else:') AND ok;
+        ok   := _script.AppendLine('    write_output_integer_register(27,0)') AND ok;
+        ok   := _script.AppendLine('  end') AND ok;
+END_CASE
+ok                     := _script.AppendLine('  write_output_integer_register(26,3)') AND ok;
+ok                     := _script.AppendLine('end') AND ok;
+IF ok THEN BuildScript := _script.SendBuffered();
+ELSE _script.ClearScript();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RejectCommand" Id="{c87b349a-5123-44a0-aac0-00000000138a}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PRIVATE RejectCommand
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
+stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+stFeedback.stFeedback.nOutcomeCommandId    := stRequest.nCommandId;
+stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.NotExecuted;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RotationToRpy" Id="{c87b349a-5123-44a0-aac0-00000000138d}" FolderPath="02_Conversion\">
+      <Declaration><![CDATA[METHOD PRIVATE RotationToRpy : ST_Pose
+VAR_INPUT
+    rx : LREAL;
+    ry : LREAL;
+    rz : LREAL;
+END_VAR
+
+VAR
+    theta, kx, ky, kz, cc, ss, omc : LREAL;
+    stMatrix                       : ST_TransformMatrix;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[theta                                 := SQRT(rx * rx + ry * ry + rz * rz);
+IF theta < 1.0E-12 THEN RotationToRpy := F_TransformToPose(F_TransformIdentity());
+    RETURN;
+END_IF
+kx  := rx / theta;
+ky  := ry / theta;
+kz  := rz / theta;
+cc  := COS(theta);
+ss  := SIN(theta);
+omc := 1.0 - cc;
+// Rodrigues rotation vector conversion is UR-specific; Euler extraction is shared.
+stMatrix      := F_TransformIdentity();
+stMatrix.r11  := cc + kx * kx * omc;
+stMatrix.r12  := kx * ky * omc - kz * ss;
+stMatrix.r13  := kx * kz * omc + ky * ss;
+stMatrix.r21  := ky * kx * omc + kz * ss;
+stMatrix.r22  := cc + ky * ky * omc;
+stMatrix.r23  := ky * kz * omc - kx * ss;
+stMatrix.r31  := kz * kx * omc - ky * ss;
+stMatrix.r32  := kz * ky * omc + kx * ss;
+stMatrix.r33  := cc + kz * kz * omc;
+RotationToRpy := F_TransformToPose(stMatrix);
+]]></ST>
+      </Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

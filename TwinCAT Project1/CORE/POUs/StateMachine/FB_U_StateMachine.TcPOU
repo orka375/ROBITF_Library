@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_U_StateMachine" Id="{4e6478dd-bde0-4a16-9f8b-000000000001}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_StateMachine
+
+VAR
+    _state    : E_ComponentState := E_ComponentState.UNAVAILABLE;
+    _previous : E_ComponentState := E_ComponentState.UNAVAILABLE;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[
+]]></ST></Implementation>
+    <Folder Name="01_Transitions" Id="{7eec2abd-72f5-4f17-8925-000000000065}" />
+    <Folder Name="02_Status" Id="{7eec2abd-72f5-4f17-8925-000000000066}" />
+    <Method Name="GetState" Id="{4e6478dd-bde0-4a16-9f8b-000000000002}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetState : E_ComponentState
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetState := _state;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetPreviousState" Id="{4e6478dd-bde0-4a16-9f8b-000000000003}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetPreviousState : E_ComponentState
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetPreviousState := _previous;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsLegal" Id="{4e6478dd-bde0-4a16-9f8b-000000000004}" FolderPath="01_Transitions\">
+      <Declaration><![CDATA[METHOD PUBLIC IsLegal : BOOL
+VAR_INPUT
+    eTarget : E_ComponentState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsLegal := FALSE;
+IF eTarget = _state THEN RETURN;
+END_IF
+IF eTarget = E_ComponentState.FAULTED THEN IsLegal := TRUE;
+    RETURN;
+END_IF
+CASE _state OF
+    E_ComponentState.UNAVAILABLE:
+        IsLegal := eTarget = E_ComponentState.INITIALIZING;
+    E_ComponentState.INITIALIZING:
+        IsLegal := (eTarget = E_ComponentState.NOT_READY) OR (eTarget = E_ComponentState.STOPPING);
+    E_ComponentState.NOT_READY:
+        IsLegal := (eTarget = E_ComponentState.READY) OR (eTarget = E_ComponentState.STOPPING);
+    E_ComponentState.READY:
+        IsLegal := (eTarget = E_ComponentState.STARTING) OR (eTarget = E_ComponentState.NOT_READY) OR (eTarget
+            = E_ComponentState.STOPPING) OR (eTarget = E_ComponentState.PAUSING);
+    E_ComponentState.STARTING:
+        IsLegal := (eTarget = E_ComponentState.EXECUTING) OR (eTarget = E_ComponentState.STOPPING) OR (eTarget
+            = E_ComponentState.PAUSING);
+    E_ComponentState.EXECUTING:
+        IsLegal := (eTarget = E_ComponentState.READY) OR (eTarget = E_ComponentState.PAUSING) OR (eTarget
+            = E_ComponentState.STOPPING);
+    E_ComponentState.PAUSING:
+        IsLegal := (eTarget = E_ComponentState.PAUSED) OR (eTarget = E_ComponentState.STOPPING);
+    E_ComponentState.PAUSED:
+        IsLegal := (eTarget = E_ComponentState.STARTING) OR (eTarget = E_ComponentState.STOPPING) OR (eTarget
+            = E_ComponentState.RECOVERY_REQUIRED);
+    E_ComponentState.STOPPING:
+        IsLegal := eTarget = E_ComponentState.STOPPED;
+    E_ComponentState.STOPPED:
+        IsLegal := eTarget = E_ComponentState.RECOVERY_REQUIRED;
+    E_ComponentState.FAULTED:
+        IsLegal := (eTarget = E_ComponentState.RECOVERY_REQUIRED) OR (eTarget = E_ComponentState.STOPPING);
+    E_ComponentState.RECOVERY_REQUIRED:
+        IsLegal := (eTarget = E_ComponentState.RECOVERING) OR (eTarget = E_ComponentState.STOPPING);
+    E_ComponentState.RECOVERING:
+        IsLegal := (eTarget = E_ComponentState.NOT_READY) OR (eTarget = E_ComponentState.STOPPING) OR (eTarget
+            = E_ComponentState.PAUSED) OR (eTarget = E_ComponentState.PAUSING);
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Commit" Id="{4e6478dd-bde0-4a16-9f8b-000000000005}" FolderPath="01_Transitions\">
+      <Declaration><![CDATA[METHOD INTERNAL Commit : BOOL
+VAR_INPUT
+    eTarget : E_ComponentState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Commit := IsLegal(eTarget);
+IF Commit THEN
+    _previous := _state;
+    _state    := eTarget;
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

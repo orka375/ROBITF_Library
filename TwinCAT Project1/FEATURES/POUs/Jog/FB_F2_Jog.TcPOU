@@ -1,0 +1,930 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_F2_Jog" Id="{b77b901e-415b-43ea-b5c0-00000000008a}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_Jog EXTENDS FB_F1_Feature
+
+VAR
+    _device             : I_Motion;
+    _token              : UDINT;
+    _commandId          : UINT;
+    _requestId          : UDINT;
+    _ownerId            : UDINT;
+    _lastCycle          : UDINT;
+    _stopSequenceBefore : UDINT;
+    _state              : UINT;
+    _rearm              : BOOL := TRUE;
+    _issuedStop         : BOOL;
+    _stepCommand        : ST_CommandRequest;
+    _heldLast           : BOOL;
+    _elapsed2           : TIME;
+    _methodRequests     : ARRAY[1..24] OF BOOL;
+    _activeDirection    : UINT;
+    _directionMode      : BOOL;
+    _activeContinuous   : BOOL;
+    _customPending      : BOOL;
+    _customRequested    : ST_Pose;
+    _stopMethod         : BOOL;
+END_VAR
+
+VAR_INPUT
+    bEnable                : BOOL;
+    bHeld                  : BOOL;
+    bStop                  : BOOL;
+    bContinuousJog         : BOOL;
+    bAxisMode              : BOOL;
+    bAlignTcpZ             : BOOL; // Hold-to-run, same supervision as other directions.
+    bSupportsCartesian     : BOOL;
+    bSupportsJointCommands : BOOL;
+    bSupportsAlignment     : BOOL;
+    bSelectedFrameValid    : BOOL;
+    nNextCommandId         : UINT; // Supplied by device owner, shared command ID namespace.
+    fJointStep             : LREAL      := 0.17453292519943295;
+    fJointVelocity         : LREAL      := 0.1;
+    bJogXPlus              : BOOL;
+    bJogXMinus             : BOOL;
+    bJogYPlus              : BOOL;
+    bJogYMinus             : BOOL;
+    bJogZPlus              : BOOL;
+    bJogZMinus             : BOOL;
+    bJogRxPlus             : BOOL;
+    bJogRxMinus            : BOOL;
+    bJogRyPlus             : BOOL;
+    bJogRyMinus            : BOOL;
+    bJogRzPlus             : BOOL;
+    bJogRzMinus            : BOOL;
+    bJogJoint1Plus         : BOOL;
+    bJogJoint1Minus        : BOOL;
+    bJogJoint2Plus         : BOOL;
+    bJogJoint2Minus        : BOOL;
+    bJogJoint3Plus         : BOOL;
+    bJogJoint3Minus        : BOOL;
+    bJogJoint4Plus         : BOOL;
+    bJogJoint4Minus        : BOOL;
+    bJogJoint5Plus         : BOOL;
+    bJogJoint5Minus        : BOOL;
+    bJogJoint6Plus         : BOOL;
+    bJogJoint6Minus        : BOOL;
+    bPermission            : BOOL;
+    bRecoveryInhibit       : BOOL;
+    fLinearStep            : LREAL      := 10.0; // mm
+    fAngularStep           : LREAL      := 0.17453292519943295; // rad
+    fLinearVelocity        : LREAL      := 10.0;
+    fAngularVelocity       : LREAL      := 0.1;
+    fLinearAcceleration    : LREAL      := 100.0;
+    fAngularAcceleration   : LREAL      := 0.2;
+    eFrame                 : E_RefFrame := E_RefFrame.BRF;
+    tJogCommandTimeout     : TIME       := T#30S;
+    tJogStopTimeout        : TIME       := T#10S;
+END_VAR
+
+VAR_OUTPUT
+    bMotionOwned : BOOL;
+    bPending : BOOL;
+    bFaulted : BOOL;
+    bOperational, bMoving, bCommandIssued : BOOL;
+    ActualPose : ST_Pose;
+    ActiveFramePose : ST_Pose; // Actual TCP expressed in selected frame, PLC units.
+    CustomFrame : ST_Pose;
+    bActiveFrameValid, bCustomFrameValid, bCustomFramePending : BOOL;
+    bSupportsX, bSupportsY, bSupportsZ, bSupportsRx, bSupportsRy, bSupportsRz, bSupportsJoint, bSupportsAlignTcpZ, bStepJog : BOOL;
+    ActualJoints : ST_Joint6;
+    bActualValid : BOOL;
+    nActiveDirection : UINT;
+    sLastReject : STRING(80);
+END_VAR
+
+VAR
+    _hmiJogHeartbeat : UDINT;
+    _hmiJogAge : TIME := T#1S;
+    _hmiJogFresh : BOOL;
+    _hmiJogArmed : BOOL;
+    _hmiJogWasSelected : BOOL;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_JOG_S : ST_HMI_JOG_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_JOG_C : ST_HMI_JOG_C;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000009e}" />
+    <Folder Name="02_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000009f}" />
+    <Folder Name="03_CartesianJog" Id="{7eec2abd-72f5-4f17-8925-0000000000a0}" />
+    <Folder Name="04_JointJog" Id="{7eec2abd-72f5-4f17-8925-0000000000a1}" />
+    <Folder Name="05_Motion" Id="{7eec2abd-72f5-4f17-8925-0000000000a2}" />
+    <Folder Name="06_Frames" Id="{7eec2abd-72f5-4f17-8925-0000000000a3}" />
+    <Folder Name="HMI" Id="{311b6b06-800d-480f-9f99-aeb627309a0a}" />
+    <Method Name="Bind" Id="{b77b901e-415b-43ea-b5c0-00000000008b}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC Bind : BOOL
+VAR_INPUT
+    ipMotion : I_Motion;
+    nOwnerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (ipMotion = 0) OR (_device <> 0) OR (nOwnerId = 0) OR (GetState()
+    <> E_ComponentState.UNAVAILABLE) THEN RETURN;
+END_IF
+_device  := ipMotion;
+_ownerId := nOwnerId;
+Bind     := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000090}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND NOT bHeld;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000008f}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmStopped := (_state = 0) AND (_token = 0);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="On_StateEnter" Id="{b77b901e-415b-43ea-b5c0-000000000091}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC On_StateEnter : E_Result
+VAR_INPUT
+    stContext : ST_TransitionContext;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState = E_ComponentState.FAULTED) THEN
+    _rearm                                        := TRUE;
+    IF (_token <> 0) AND (_state = 1) THEN _state := 2;
+        _elapsed2 := T#0S;
+    END_IF
+END_IF
+On_StateEnter := E_Result.SUCCESS;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000008e}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnReadyCheck := _device <> 0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{b77b901e-415b-43ea-b5c0-00000000008d}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    identity        : ST_ComponentIdentity;
+    enabled         : BOOL;
+    result          : ST_CommandResult;
+    stop            : ST_StopStatus;
+    request         : ST_Request;
+    receipt         : ST_RequestReceipt;
+    evidence        : ST_MotionEvidence;
+    status          : ST_MotionStatus;
+    inputs          : ARRAY[1..24] OF BOOL;
+    idx, count, dir : UINT;
+    held, prepared  : BOOL;
+    stopNow         : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[identity := GetIdentity();
+IF (identity.nComponentId = 0) OR (stContext.nHostId <> identity.nComponentId) OR (stContext.nCycleId = 0)
+    OR (stContext.nCycleId = _lastCycle) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
+END_IF
+_lastCycle := stContext.nCycleId;
+SUPER^.Cyclic(stContext);
+IF HMI_ControlPermitted() AND (HMI_JOG_C.nHeartbeat <> _hmiJogHeartbeat) THEN
+    _hmiJogHeartbeat := HMI_JOG_C.nHeartbeat;
+    _hmiJogAge := T#0S;
+ELSIF _hmiJogAge < T#1S THEN
+    _hmiJogAge := _hmiJogAge + stContext.tCycleTime;
+END_IF
+_hmiJogFresh := HMI_ControlPermitted() AND (_hmiJogAge < T#500MS);
+IF NOT _hmiJogFresh THEN _hmiJogArmed := FALSE;
+ELSIF NOT HMI_JOG_C.bHeld THEN _hmiJogArmed := TRUE; END_IF
+IF _device = 0 THEN RETURN;
+END_IF
+stopNow             := bStop OR _stopMethod OR (_hmiJogWasSelected <> HMI_ControlPermitted());
+_hmiJogWasSelected := HMI_ControlPermitted();
+_stopMethod         := FALSE;
+bSupportsX          := bSupportsCartesian;
+bSupportsY          := bSupportsCartesian AND NOT bAxisMode;
+bSupportsZ          := bSupportsY;
+bSupportsRx         := bSupportsY;
+bSupportsRy         := bSupportsY;
+bSupportsRz         := bSupportsY;
+bSupportsJoint      := bSupportsJointCommands AND NOT bAxisMode;
+bSupportsAlignTcpZ  := bSupportsAlignment AND NOT bAxisMode;
+bStepJog            := NOT bContinuousJog;
+IF HMI_ControlPermitted() THEN bStepJog := NOT HMI_JOG_C.bContinuousJog; END_IF
+bCustomFramePending := _customPending;
+enabled             := bEnable AND bPermission AND NOT bRecoveryInhibit AND NOT stopNow AND (GetState()
+    = E_ComponentState.EXECUTING);
+bOperational   := enabled;
+status         := _device.GetMotionStatus();
+bActualValid   := status.bFeedbackValid;
+bMoving        := status.bMoving;
+ActualPose     := status.stTCPPosition;
+ActualJoints   := status.stJointPosition;
+bCommandIssued := FALSE;
+count          := 0;
+dir            := 0;
+inputs[1]      := bJogXPlus OR _methodRequests[1];
+inputs[2]      := bJogXMinus OR _methodRequests[2];
+inputs[3]      := bJogYPlus OR _methodRequests[3];
+inputs[4]      := bJogYMinus OR _methodRequests[4];
+inputs[5]      := bJogZPlus OR _methodRequests[5];
+inputs[6]      := bJogZMinus OR _methodRequests[6];
+inputs[7]      := bJogRxPlus OR _methodRequests[7];
+inputs[8]      := bJogRxMinus OR _methodRequests[8];
+inputs[9]      := bJogRyPlus OR _methodRequests[9];
+inputs[10]     := bJogRyMinus OR _methodRequests[10];
+inputs[11]     := bJogRzPlus OR _methodRequests[11];
+inputs[12]     := bJogRzMinus OR _methodRequests[12];
+inputs[13]     := bJogJoint1Plus OR _methodRequests[13];
+inputs[14]     := bJogJoint1Minus OR _methodRequests[14];
+inputs[15]     := bJogJoint2Plus OR _methodRequests[15];
+inputs[16]     := bJogJoint2Minus OR _methodRequests[16];
+inputs[17]     := bJogJoint3Plus OR _methodRequests[17];
+inputs[18]     := bJogJoint3Minus OR _methodRequests[18];
+inputs[19]     := bJogJoint4Plus OR _methodRequests[19];
+inputs[20]     := bJogJoint4Minus OR _methodRequests[20];
+inputs[21]     := bJogJoint5Plus OR _methodRequests[21];
+inputs[22]     := bJogJoint5Minus OR _methodRequests[22];
+inputs[23]     := bJogJoint6Plus OR _methodRequests[23];
+inputs[24]     := bJogJoint6Minus OR _methodRequests[24];
+IF HMI_ControlPermitted() THEN
+    // When HMI is the selected source, do not combine stale application and HMI directions.
+    inputs[1] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogXPlus;
+    inputs[2] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogXMinus;
+    inputs[3] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogYPlus;
+    inputs[4] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogYMinus;
+    inputs[5] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogZPlus;
+    inputs[6] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogZMinus;
+    inputs[7] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRxPlus;
+    inputs[8] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRxMinus;
+    inputs[9] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRyPlus;
+    inputs[10] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRyMinus;
+    inputs[11] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRzPlus;
+    inputs[12] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogRzMinus;
+    inputs[13] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint1Plus;
+    inputs[14] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint1Minus;
+    inputs[15] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint2Plus;
+    inputs[16] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint2Minus;
+    inputs[17] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint3Plus;
+    inputs[18] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint3Minus;
+    inputs[19] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint4Plus;
+    inputs[20] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint4Minus;
+    inputs[21] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint5Plus;
+    inputs[22] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint5Minus;
+    inputs[23] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint6Plus;
+    inputs[24] := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bJogJoint6Minus;
+END_IF
+FOR idx        := 1 TO 24 DO
+    _methodRequests[idx]      := FALSE;
+    IF inputs[idx] THEN count := count + 1;
+        dir := idx;
+    END_IF
+END_FOR
+IF ((NOT HMI_ControlPermitted()) AND bAlignTcpZ) OR (_hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND HMI_JOG_C.bAlignTcpZ) THEN count := count + 1;
+    dir := 25;
+END_IF
+held := bHeld OR (count = 1);
+IF HMI_ControlPermitted() THEN held := _hmiJogFresh AND _hmiJogArmed AND HMI_JOG_C.bHeld AND (count = 1); END_IF
+IF (count > 1) OR (NOT HMI_ControlPermitted() AND bHeld AND (count > 0)) OR (bAxisMode AND (dir > 2)) OR ((dir >= 1) AND (dir <= 12)
+    AND (NOT bSupportsCartesian OR NOT bSelectedFrameValid)) OR ((dir >= 13) AND (dir <= 24)
+    AND NOT bSupportsJoint) OR ((dir = 25) AND NOT bSupportsAlignTcpZ) THEN
+    held        := FALSE;
+    enabled     := FALSE;
+    sLastReject := 'Conflicting or unsupported jog direction';
+END_IF
+IF (_state <> 0) AND _directionMode AND ((count <> 1) OR (dir <> _activeDirection)) THEN held := FALSE;
+END_IF
+IF stopNow THEN held := FALSE;
+END_IF
+IF (_state = 0) AND enabled AND (count = 1) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT _heldLast AND NOT _rearm THEN
+    prepared                        := PrepareDirection(dir, nNextCommandId);
+    IF prepared THEN _directionMode := TRUE;
+        _activeDirection  := dir;
+        _activeContinuous := (dir <> 25) AND ((NOT HMI_ControlPermitted() AND bContinuousJog) OR (HMI_ControlPermitted() AND HMI_JOG_C.bContinuousJog));
+    ELSE enabled := FALSE;
+        sLastReject := 'Jog step rejected';
+    END_IF
+ELSIF (_state = 0) AND (count = 0) THEN _directionMode := FALSE;
+END_IF
+IF NOT held AND (count = 0) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT stopNow THEN _rearm := FALSE;
+END_IF
+IF (_state = 1) AND (NOT enabled OR NOT held) THEN _state := 2;
+    _elapsed2 := T#0S;
+    _rearm    := TRUE;
+END_IF
+CASE _state OF
+    0:
+        IF enabled AND held AND NOT _heldLast AND NOT _rearm AND (_stepCommand.stSettings.ID
+            > _commandId) THEN
+            _token := _device.AcquireMotion(E_MotionOwnerType.Jogging, _ownerId);
+            IF _token <> 0 THEN
+                _stepCommand.nMotionToken                          := _token;
+                _commandId                                         := _stepCommand.stSettings.ID;
+                _elapsed2                                          := T#0S;
+                IF _device.SubmitCommand(_stepCommand) THEN _state := 1;
+                    bCommandIssued := TRUE;
+                ELSE _state := 2;
+                END_IF
+            END_IF
+            _rearm := TRUE;
+        END_IF
+    1:
+        _elapsed2 := _elapsed2 + stContext.tCycleTime;
+        IF (tJogCommandTimeout <= T#0S) OR (_elapsed2 >= tJogCommandTimeout) THEN
+            _state    := 2;
+            _elapsed2 := T#0S;
+            _rearm    := TRUE;
+            bFaulted  := TRUE;
+            ReportFault(241, 'Jog command timed out');
+        END_IF
+        result := _device.GetCommandResult(_commandId);
+        IF (_state = 1) AND result.bValid AND (result.nCommandId = _commandId) THEN
+            IF (result.eProgress = E_Progress.FINALIZED) AND (result.eResult = E_Result.SUCCESS) THEN
+                IF _directionMode AND _activeContinuous AND enabled AND held THEN _state := 4;
+                ELSE _state                                                              := 3;
+                END_IF
+            ELSIF (result.eProgress = E_Progress.ABORTED) OR (result.eProgress
+                = E_Progress.FINALIZED) THEN _state := 2;
+                _elapsed2                           := T#0S;
+            END_IF
+        END_IF
+    2:
+        IF _elapsed2 < T#1H THEN _elapsed2 := _elapsed2 + stContext.tCycleTime;
+        END_IF
+        IF NOT _issuedStop THEN
+            stop                                      := _device.GetStopStatus();
+            _stopSequenceBefore                       := stop.nStopSequence;
+            IF _requestId = 16#FFFFFFFF THEN bFaulted := TRUE;
+                RETURN;
+            END_IF
+            _requestId                             := _requestId + 1;
+            request.nRequestId                     := _requestId;
+            request.nCallerId                      := _ownerId;
+            receipt                                := _device.StopMotion(request);
+            _issuedStop                            := TRUE;
+            IF NOT receipt.bAccepted THEN bFaulted := TRUE;
+                ReportFault(240, 'Jog stop rejected');
+            END_IF
+        ELSE
+            stop := _device.GetStopStatus();
+            IF (stop.nStopSequence <> 0) AND (stop.nStopSequence <> _stopSequenceBefore)
+                AND stop.bFeedbackValid AND stop.bStandstillVerified AND (stop.eProgress
+                = E_Progress.FINALIZED) THEN _state := 3;
+            ELSIF (stop.eProgress = E_Progress.ABORTED) OR (tJogStopTimeout <= T#0S) OR (_elapsed2
+                >= tJogStopTimeout) THEN
+                IF NOT bFaulted THEN ReportFault(242, 'Jog stop unconfirmed');
+                END_IF
+                bFaulted := TRUE;
+            END_IF
+        END_IF
+    4:
+        IF NOT enabled OR NOT held OR NOT _device.HasMotionLease(_token) THEN _state := 3;
+        ELSIF status.bFeedbackValid AND status.bMotionStopped THEN
+            IF (nNextCommandId > _commandId) AND PrepareDirection(_activeDirection, nNextCommandId) THEN
+                _stepCommand.nMotionToken                          := _token;
+                _commandId                                         := _stepCommand.stSettings.ID;
+                _elapsed2                                          := T#0S;
+                IF _device.SubmitCommand(_stepCommand) THEN _state := 1;
+                    bCommandIssued := TRUE;
+                ELSE _state := 2;
+                END_IF
+            END_IF
+        END_IF
+    3:
+        evidence := _device.GetMotionEvidence();
+        IF evidence.bFeedbackValid AND (evidence.eState = E_MotionEvidence.eStationary)
+            AND evidence.bWithinStopTolerance AND NOT evidence.bNativeMotionActive THEN
+            IF _device.ReleaseMotion(_token) = E_Result.SUCCESS THEN _token := 0;
+                _state      := 0;
+                _issuedStop := FALSE;
+            END_IF
+        END_IF
+END_CASE
+_heldLast                            := held;
+nActiveDirection                     := 0;
+IF _state <> 0 THEN nActiveDirection := _activeDirection;
+END_IF
+bMotionOwned := _token <> 0;
+bPending     := _state <> 0;
+
+HMI_UpdateStatus();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetStep" Id="{b77b901e-415b-43ea-b5c0-00000000008c}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC SetStep : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Caller supplies a validated, frame-resolved finite relative step and fresh command ID.
+IF ((_state <> 0) AND (_state <> 4)) OR bHeld OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID
+    <= _commandId) THEN RETURN;
+END_IF
+IF (stCommand.eCommand <> E_Commands.MoveLRelativ) AND (stCommand.eCommand <> E_Commands.MoveJRelativ)
+    AND NOT ((stCommand.eCommand = E_Commands.MoveJJoints) AND stCommand.stSettings.bValue) THEN RETURN;
+END_IF
+IF NOT (stCommand.stSettings.Velocity > 0.0) OR NOT (stCommand.stSettings.Velocity <= 1.0E6) THEN RETURN;
+END_IF
+_stepCommand := stCommand;
+SetStep      := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+      <Method Name="PrepareCartesianStep" Id="{e42dbeab-9125-4e98-b630-000000000007}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareCartesianStep : BOOL
+VAR_INPUT
+    nAxis      : UINT;
+    bPositive  : BOOL;
+    nCommandId : UINT;
+END_VAR
+
+VAR
+    cmd   : ST_CommandRequest;
+    fSign : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (nAxis < 1) OR (nAxis > 6) THEN RETURN;
+END_IF
+IF NOT ((fLinearStep > 0.0) AND (fLinearStep <= 1000.0) AND (fAngularStep > 0.0) AND (fAngularStep
+    <= 3.141592653589793)) THEN RETURN;
+END_IF
+fSign                       := 1.0;
+IF NOT bPositive THEN fSign := -1.0;
+END_IF
+cmd.eCommand                    := E_Commands.MoveLRelativ;
+cmd.stSettings.ID               := nCommandId;
+cmd.stSettings.Target.ref_frame := eFrame;
+cmd.stSettings.Velocity         := fLinearVelocity;
+cmd.stSettings.Acceleration     := fLinearAcceleration;
+CASE nAxis OF
+    1 : cmd.stSettings.Pose.x     := fSign * fLinearStep;
+    2 : cmd.stSettings.Pose.y     := fSign * fLinearStep;
+    3 : cmd.stSettings.Pose.z     := fSign * fLinearStep;
+    4 : cmd.stSettings.Pose.roll  := fSign * fAngularStep;
+    5 : cmd.stSettings.Pose.pitch := fSign * fAngularStep;
+    6 : cmd.stSettings.Pose.yaw   := fSign * fAngularStep;
+END_CASE
+// Pure rotations still use native linear Cartesian velocity plus the transport angular limit.
+IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= 1.0E6) THEN RETURN;
+END_IF
+PrepareCartesianStep := SetStep(cmd);
+]]></ST></Implementation></Method>
+    <Method Name="PrepareJointStep" Id="{e42dbeab-9125-4e98-b630-000000000008}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareJointStep : BOOL
+VAR_INPUT
+    nJoint     : UINT;
+    bPositive  : BOOL;
+    nCommandId : UINT;
+END_VAR
+
+VAR
+    cmd    : ST_CommandRequest;
+    fDelta : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (nJoint < 1) OR (nJoint > 6) OR NOT (fJointStep > 0.0 AND fJointStep <= 3.141592653589793) THEN RETURN;
+END_IF
+fDelta                       := fJointStep;
+IF NOT bPositive THEN fDelta := -fDelta;
+END_IF
+cmd.eCommand                := E_Commands.MoveJJoints;
+cmd.stSettings.bValue       := TRUE;
+cmd.stSettings.ID           := nCommandId;
+cmd.stSettings.Velocity     := fJointVelocity;
+cmd.stSettings.Acceleration := fAngularAcceleration;
+CASE nJoint OF
+    1 : cmd.stSettings.Joints.joint1 := fDelta;
+    2 : cmd.stSettings.Joints.joint2 := fDelta;
+    3 : cmd.stSettings.Joints.joint3 := fDelta;
+    4 : cmd.stSettings.Joints.joint4 := fDelta;
+    5 : cmd.stSettings.Joints.joint5 := fDelta;
+    6 : cmd.stSettings.Joints.joint6 := fDelta;
+END_CASE
+IF NOT (fAngularAcceleration > 0.0 AND fAngularAcceleration <= 1.0E6) THEN RETURN;
+END_IF
+PrepareJointStep := SetStep(cmd);
+]]></ST></Implementation></Method>
+    <Method Name="PrepareAxisStep" Id="{e42dbeab-9125-4e98-b630-000000000009}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareAxisStep : BOOL
+VAR_INPUT
+    bPositive  : BOOL;
+    nCommandId : UINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT (fLinearStep > 0.0 AND fLinearStep <= 1000.0 AND fLinearAcceleration > 0.0 AND fLinearAcceleration
+    <= 1.0E6) THEN RETURN;
+END_IF
+cmd.eCommand                                := E_Commands.MoveLRelativ;
+cmd.stSettings.ID                           := nCommandId;
+cmd.stSettings.Target.ref_frame             := E_RefFrame.BRF;
+cmd.stSettings.Pose.x                       := fLinearStep;
+IF NOT bPositive THEN cmd.stSettings.Pose.x := -fLinearStep;
+END_IF
+cmd.stSettings.Velocity     := fLinearVelocity;
+cmd.stSettings.Acceleration := fLinearAcceleration;
+cmd.stSettings.Deceleration := fLinearAcceleration;
+cmd.stSettings.Jerk         := fLinearAcceleration;
+PrepareAxisStep             := SetStep(cmd);
+]]></ST></Implementation></Method>
+      <Method Name="PrepareDirection" Id="{e9b91f70-bb2a-4df8-a511-000000000001}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareDirection : BOOL
+VAR_INPUT
+    nDirection, nCommandId : UINT;
+END_VAR
+
+VAR
+    axis     : UINT;
+    positive : BOOL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF nDirection = 25 THEN PrepareDirection := PrepareAlignment(nCommandId);
+    RETURN;
+END_IF
+IF (nDirection < 1) OR (nDirection > 24) THEN RETURN;
+END_IF
+positive := (nDirection MOD 2) = 1;
+IF bAxisMode THEN
+    IF nDirection > 2 THEN RETURN;
+    END_IF
+    PrepareDirection := PrepareAxisStep(positive, nCommandId);
+ELSIF nDirection <= 12 THEN
+    axis             := (nDirection + 1) / 2;
+    PrepareDirection := PrepareCartesianStep(axis, positive, nCommandId);
+ELSE
+    axis             := (nDirection - 11) / 2;
+    PrepareDirection := PrepareJointStep(axis, positive, nCommandId);
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogXPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000002}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogXPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[1] := TRUE;
+    JogXPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogXMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000003}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogXMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[2] := TRUE;
+    JogXMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogYPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000004}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogYPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[3] := TRUE;
+    JogYPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogYMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000005}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogYMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[4] := TRUE;
+    JogYMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogZPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000006}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogZPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[5] := TRUE;
+    JogZPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogZMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000007}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogZMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[6] := TRUE;
+    JogZMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRxPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000008}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRxPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[7] := TRUE;
+    JogRxPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRxMinus" Id="{e9b91f70-bb2a-4df8-a511-000000000009}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRxMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[8] := TRUE;
+    JogRxMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRyPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000a}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRyPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[9] := TRUE;
+    JogRyPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRyMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000b}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRyMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[10] := TRUE;
+    JogRyMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRzPlus" Id="{e9b91f70-bb2a-4df8-a511-00000000000c}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRzPlus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[11] := TRUE;
+    JogRzPlus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogRzMinus" Id="{e9b91f70-bb2a-4df8-a511-00000000000d}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogRzMinus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[12] := TRUE;
+    JogRzMinus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint1Plus" Id="{e9b91f70-bb2a-4df8-a511-00000000000e}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[13] := TRUE;
+    JogJoint1Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint1Minus" Id="{e9b91f70-bb2a-4df8-a511-00000000000f}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint1Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[14] := TRUE;
+    JogJoint1Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint2Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000010}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[15] := TRUE;
+    JogJoint2Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint2Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000011}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint2Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[16] := TRUE;
+    JogJoint2Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint3Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000012}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[17] := TRUE;
+    JogJoint3Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint3Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000013}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint3Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[18] := TRUE;
+    JogJoint3Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint4Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000014}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[19] := TRUE;
+    JogJoint4Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint4Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000015}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint4Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[20] := TRUE;
+    JogJoint4Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint5Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000016}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[21] := TRUE;
+    JogJoint5Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint5Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000017}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint5Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[22] := TRUE;
+    JogJoint5Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint6Plus" Id="{e9b91f70-bb2a-4df8-a511-000000000018}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Plus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[23] := TRUE;
+    JogJoint6Plus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="JogJoint6Minus" Id="{e9b91f70-bb2a-4df8-a511-000000000019}" FolderPath="04_JointJog\"><Declaration><![CDATA[METHOD PUBLIC JogJoint6Minus : BOOL
+]]></Declaration><Implementation><ST><![CDATA[IF bEnable AND bPermission AND NOT bRecoveryInhibit THEN _methodRequests[24] := TRUE;
+    JogJoint6Minus := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="SetLinearStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001a}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetLinearStep : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
+END_IF
+fLinearStep   := fValue;
+SetLinearStep := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetAngularStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001b}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularStep : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
+END_IF
+fAngularStep   := fValue;
+SetAngularStep := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetLinearVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001c}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetLinearVelocity : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
+END_IF
+fLinearVelocity   := fValue;
+SetLinearVelocity := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetAngularVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001d}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetAngularVelocity : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
+END_IF
+fAngularVelocity   := fValue;
+SetAngularVelocity := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetJointStep" Id="{e9b91f70-bb2a-4df8-a511-00000000001e}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointStep : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
+END_IF
+fJointStep   := fValue;
+SetJointStep := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetJointVelocity" Id="{e9b91f70-bb2a-4df8-a511-00000000001f}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetJointVelocity : BOOL
+VAR_INPUT
+    fValue : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
+END_IF
+fJointVelocity   := fValue;
+SetJointVelocity := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="SetFrame" Id="{e9b91f70-bb2a-4df8-a511-000000000020}" FolderPath="01_Configuration\"><Declaration><![CDATA[METHOD PUBLIC SetFrame : BOOL
+VAR_INPUT
+    Value : E_RefFrame;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF _state <> 0 THEN RETURN;
+END_IF
+IF bAxisMode AND (Value <> E_RefFrame.BRF) THEN RETURN;
+END_IF
+eFrame   := Value;
+SetFrame := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="StopJog" Id="{e9b91f70-bb2a-4df8-a511-000000000021}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC StopJog : BOOL
+]]></Declaration><Implementation><ST><![CDATA[_stopMethod := TRUE;
+StopJog     := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="ConvertStepUnits" Id="{e9b91f70-bb2a-4df8-a511-000000000022}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC ConvertStepUnits : BOOL
+VAR_INPUT
+    fLinearStep_mm, fAngularStep_deg, fJointStep_deg : LREAL;
+END_VAR
+
+VAR
+    angle, jointAngle : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF _state <> 0 THEN RETURN;
+END_IF
+IF NOT F_ConvertUnit(fAngularStep_deg,
+                     E_Unit.deg,
+                     E_Unit.rad,
+                     angle) OR NOT F_ConvertUnit(fJointStep_deg,
+                                                 E_Unit.deg,
+                                                 E_Unit.rad,
+                                                 jointAngle) THEN RETURN;
+END_IF
+IF NOT (fLinearStep_mm > 0.0 AND fLinearStep_mm <= 1000.0 AND angle > 0.0 AND angle <= 3.141592653589793
+    AND jointAngle > 0.0 AND jointAngle <= 3.141592653589793) THEN RETURN;
+END_IF
+fLinearStep      := fLinearStep_mm;
+fAngularStep     := angle;
+fJointStep       := jointAngle;
+ConvertStepUnits := TRUE;
+]]></ST></Implementation></Method>
+      <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000001}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC SetCustomFrame : BOOL
+VAR_INPUT
+    Frame : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR bHeld OR _customPending OR NOT F_IsFinitePose(Frame) THEN RETURN;
+END_IF
+_customRequested := Frame;
+_customPending   := TRUE;
+SetCustomFrame   := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="GetCustomFrameRequest" Id="{782afb29-624e-48b1-9c13-000000000002}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC GetCustomFrameRequest : BOOL
+VAR_OUTPUT
+    stPose : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF _customPending THEN stPose := _customRequested;
+    GetCustomFrameRequest := TRUE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="ConfirmCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000003}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC ConfirmCustomFrame
+VAR_INPUT
+    bAccepted : BOOL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT _customPending THEN RETURN;
+END_IF
+IF bAccepted THEN CustomFrame := _customRequested;
+    bCustomFrameValid := TRUE;
+ELSE sLastReject := 'Custom frame configuration rejected';
+END_IF
+_customPending := FALSE;
+]]></ST></Implementation></Method>
+    <Method Name="UpdateFrameDisplay" Id="{782afb29-624e-48b1-9c13-000000000004}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC UpdateFrameDisplay
+VAR_INPUT
+    stPose, stCustom     : ST_Pose;
+    bValid, bCustomValid : BOOL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[ActiveFramePose   := stPose;
+bActiveFrameValid := bValid;
+CustomFrame       := stCustom;
+bCustomFrameValid := bCustomValid;
+]]></ST></Implementation></Method>
+    <Method Name="PrepareAlignment" Id="{782afb29-624e-48b1-9c13-000000000005}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareAlignment : BOOL
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+
+VAR
+    cmd     : ST_CommandRequest;
+    status  : ST_MotionStatus;
+    t       : ST_TransformMatrix;
+    x, y, l : LREAL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF (_device = 0) OR (_state <> 0) OR bAxisMode OR NOT bSupportsAlignment OR (nCommandId <= _commandId)
+    OR (nCommandId = 0) THEN RETURN;
+END_IF
+status := _device.GetMotionStatus();
+IF NOT status.bFeedbackValid OR NOT status.bMotionStopped
+    OR NOT F_IsFinitePose(status.stTCPPosition) THEN RETURN;
+END_IF
+IF NOT (fAngularVelocity > 0.0 AND fAngularVelocity <= 6.283185307179586 AND fAngularAcceleration > 0.0
+    AND fAngularAcceleration <= 1.0E6) THEN RETURN;
+END_IF
+t                    := F_PoseToTransform(status.stTCPPosition);
+x                    := t.r11;
+y                    := t.r21;
+l                    := SQRT(x * x + y * y);
+IF l > 1.0E-9 THEN x := x / l;
+    y := y / l;
+ELSE l := SQRT(t.r12 * t.r12 + t.r22 * t.r22);
+    IF l <= 1.0E-9 THEN RETURN;
+    END_IF x := -t.r22 / l;
+    y        := t.r12 / l;
+END_IF
+// V1 convention: TCP +Z aligned with BRF -Z, position unchanged.
+t.r11                           := x;
+t.r21                           := y;
+t.r31                           := 0;
+t.r12                           := y;
+t.r22                           := -x;
+t.r32                           := 0;
+t.r13                           := 0;
+t.r23                           := 0;
+t.r33                           := -1;
+cmd.eCommand                    := E_Commands.MoveJ;
+cmd.stSettings.ID               := nCommandId;
+cmd.stSettings.Target.ref_frame := E_RefFrame.BRF;
+cmd.stSettings.Target.pose      := F_TransformToPose(t);
+cmd.stSettings.Velocity         := fAngularVelocity;
+cmd.stSettings.Acceleration     := fAngularAcceleration;
+_stepCommand                    := cmd;
+PrepareAlignment                := TRUE;
+]]></ST></Implementation></Method>
+    <Method Name="HMI_UpdateStatus" Id="{f2df9a39-e1e4-401e-ad51-01a93c70148f}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_JOG_S.bOperational := bOperational;
+HMI_JOG_S.bMoving := bMoving;
+HMI_JOG_S.bMotionOwned := bMotionOwned;
+HMI_JOG_S.bActualValid := bActualValid;
+HMI_JOG_S.bSupportsCartesian := bSupportsCartesian;
+HMI_JOG_S.bSupportsJoint := bSupportsJoint;
+HMI_JOG_S.bSupportsAlignTcpZ := bSupportsAlignTcpZ;
+HMI_JOG_S.stActualPose := ActualPose;
+HMI_JOG_S.stActualJoints := ActualJoints;
+HMI_JOG_S.stActiveFramePose := ActiveFramePose;
+HMI_JOG_S.bActiveFrameValid := bActiveFrameValid;
+HMI_JOG_S.nActiveDirection := nActiveDirection;
+HMI_JOG_S.sLastReject := sLastReject;
+HMI_JOG_S.bHmiWatchdogValid := _hmiJogFresh;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{fe72dfbe-c867-4f5f-9203-b3938d2dc8d3}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_JOG_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_JOG_C;
+HMI_JOG_C.bStop := FALSE;
+HMI_JOG_C.bApplyParameters := FALSE;
+HMI_JOG_C.bSetCustomFrame := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bStop THEN HMI_JOG_S.bLastAccepted := StopJog(); HMI_ReadControl := TRUE; RETURN; END_IF
+IF c.bApplyParameters THEN
+    HMI_JOG_S.bLastAccepted := TRUE;
+    IF NOT SetLinearStep(c.fLinearStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetAngularStep(c.fAngularStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetJointStep(c.fJointStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetLinearVelocity(c.fLinearVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetAngularVelocity(c.fAngularVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetJointVelocity(c.fJointVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetFrame(c.eFrame) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    HMI_ReadControl := TRUE;
+ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame); HMI_ReadControl := TRUE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

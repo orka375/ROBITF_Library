@@ -24,37 +24,37 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="POUs\Execution\FB_CameraRuntime.TcPOU">
+    <Compile Include="POUs\Execution\FB_E0_CameraRuntime.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Execution\FB_ManipulationRuntime.TcPOU">
+    <Compile Include="POUs\Execution\FB_E0_ManipulationRuntime.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Device\FB_Device.TcPOU">
+    <Compile Include="POUs\Device\FB_D1_Device.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_MotionDevice.TcPOU">
+    <Compile Include="POUs\Motion\FB_D2_MotionDevice.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_FrameManager.TcPOU">
+    <Compile Include="POUs\Motion\FB_U_FrameManager.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_Robot.TcPOU">
+    <Compile Include="POUs\Motion\FB_D3_Robot.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_Axis.TcPOU">
+    <Compile Include="POUs\Motion\FB_D3_Axis.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_Manipulator.TcPOU">
+    <Compile Include="POUs\Motion\FB_D4_Manipulator.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tool\FB_Tool.TcPOU">
+    <Compile Include="POUs\Tool\FB_D2_Tool.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Tool\FB_Gripper.TcPOU">
+    <Compile Include="POUs\Tool\FB_D3_Gripper.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Camera\FB_Camera.TcPOU">
+    <Compile Include="POUs\Camera\FB_D2_Camera.TcPOU">
       <SubType>Code</SubType>
     </Compile>
   </ItemGroup>

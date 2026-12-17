@@ -1,0 +1,802 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_A0_UR_Dashboard" Id="{c87b349a-5123-44a0-aac0-0000000003e9}" SpecialFunc="None">
+    <Declaration><![CDATA[(*!
+<summary>
+Processes requests and responses through the UR Dashboard interface.
+</summary>
+*)
+(*
+Purpose:
+Processes requests and responses through the UR Dashboard interface.
+
+Implementation notes:
+See the existing declarations and code for operating conditions and results.
+*)
+{attribute 'hide_all_locals'}
+FUNCTION_BLOCK FB_A0_UR_Dashboard
+
+VAR_INPUT
+    sRobotIP         : STRING(15) := ''; // - Robot IP input
+    tResponseTimeout : TIME       := T#10S; // - Response Timeout duration
+
+    (* Connection *)
+    bConnect : BOOL; // - Connect status
+
+    (* Dashboard commands - rising edge triggers one command *)
+    bLoadProgram : BOOL; // - Load Program status
+    sProgramPath : STRING(255) := '/FNA/skill_3p.urp'; // - Program Path input
+
+    bPlay             : BOOL; // - Play status
+    bStop             : BOOL; // - Requests stop
+    bPause            : BOOL; // - Pause status
+    bQuit             : BOOL; // - Quit status
+    bShutdown         : BOOL; // - Shutdown status
+    bRunning          : BOOL; // - Running status
+    bRobotMode        : BOOL; // - Robot Mode status
+    bGetLoadedProgram : BOOL; // - Get Loaded Program status
+
+    bIsProgramSaved : BOOL; // - Is Program Saved status
+    bProgramState   : BOOL; // - Program State status
+
+    bSetOperationalMode   : BOOL; // - Set Operational Mode status
+    sOperationalMode      : STRING(20) := 'automatic'; // - Operational Mode input
+    bGetOperationalMode   : BOOL; // - Get Operational Mode status
+    bClearOperationalMode : BOOL; // - Clear Operational Mode status
+
+    bPowerOn      : BOOL; // - Power On status
+    bPowerOff     : BOOL; // - Power Off status
+    bBrakeRelease : BOOL; // - Brake Release status
+END_VAR
+
+VAR_OUTPUT
+    bConnected : BOOL; // - Connected status
+    bBusy      : BOOL; // - Busy status
+    bError     : BOOL; // - Error status
+    nErrorID   : UDINT; // - Error ID status
+
+    (* One-cycle pulse when a Dashboard reply has been received *)
+    bResponseValid : BOOL; // - Response Valid status
+
+    (* Last transmitted command without LF *)
+    sLastCommand : STRING(511); // - Last Command output
+
+    (* Last Dashboard response received *)
+    sLastResponse : STRING(1023); // - Last Response output
+
+    (* Greeting received immediately after connection *)
+    sGreeting : STRING(1023); // - Greeting output
+END_VAR
+
+VAR
+    fbConnect : FB_SocketConnect;
+    fbSend    : FB_SocketSend;
+    fbReceive : FB_SocketReceive;
+    fbClose   : FB_SocketClose;
+
+    hSocket : T_HSOCKET;
+
+    nState : INT := 0;
+
+    rConnect          : R_TRIG;
+    rLoadProgram      : R_TRIG;
+    rPlay             : R_TRIG;
+    rStopProgram      : R_TRIG;
+    rPause            : R_TRIG;
+    rQuit             : R_TRIG;
+    rShutdown         : R_TRIG;
+    rRunning          : R_TRIG;
+    rRobotMode        : R_TRIG;
+    rGetLoadedProgram : R_TRIG;
+
+    rIsProgramSaved : R_TRIG;
+    rProgramState   : R_TRIG;
+
+    rSetOperationalMode   : R_TRIG;
+    rGetOperationalMode   : R_TRIG;
+    rClearOperationalMode : R_TRIG;
+    rPowerOn              : R_TRIG;
+    rPowerOff             : R_TRIG;
+    rBrakeRelease         : R_TRIG;
+
+    bConnectRequest : BOOL;
+    bCommandPending : BOOL;
+
+    sQueuedCommand : STRING(511);
+    sTx            : STRING(512);
+    sRx            : STRING(1023);
+
+    tQueuedResponseTimeout : TIME := T#10S;
+    tActiveResponseTimeout : TIME := T#10S;
+
+    bConnectExecute : BOOL;
+    bConnectStarted : BOOL;
+    bSendExecute    : BOOL;
+    bSendStarted    : BOOL;
+    bReceiveExecute : BOOL;
+    bCloseExecute   : BOOL;
+    bCloseStarted   : BOOL;
+
+    tonResponse : TON;
+
+    pRxByte  : POINTER TO BYTE;
+    nRxLen   : UDINT;
+    nRxState : UINT;
+
+    bWaitingForGreeting : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[(* FB_A0_UR_Dashboard
+   Universal Robots Dashboard Server client for TCP port 29999.
+   Requires Tc2_TcpIp.
+   All Dashboard commands are sent with LF ($N).
+*)
+
+bResponseValid := FALSE;
+IF nState <> 10 THEN fbConnect(bExecute := FALSE);
+END_IF
+IF nState <> 30 THEN fbSend(bExecute := FALSE);
+END_IF
+IF (nState <> 13) AND (nState <> 36) THEN fbReceive(bExecute := FALSE);
+END_IF
+IF nState <> 40 THEN fbClose(bExecute := FALSE);
+END_IF
+
+(* Edge detection *)
+rConnect(CLK := bConnect);
+rLoadProgram(CLK := bLoadProgram);
+rPlay(CLK := bPlay);
+rStopProgram(CLK := bStop);
+rPause(CLK := bPause);
+rQuit(CLK := bQuit);
+rShutdown(CLK := bShutdown);
+rRunning(CLK := bRunning);
+rRobotMode(CLK := bRobotMode);
+rGetLoadedProgram(CLK := bGetLoadedProgram);
+rIsProgramSaved(CLK := bIsProgramSaved);
+rProgramState(CLK := bProgramState);
+rSetOperationalMode(CLK := bSetOperationalMode);
+rGetOperationalMode(CLK := bGetOperationalMode);
+rClearOperationalMode(CLK := bClearOperationalMode);
+rPowerOn(CLK := bPowerOn);
+rPowerOff(CLK := bPowerOff);
+rBrakeRelease(CLK := bBrakeRelease);
+
+(* Response watchdog. Long-running report/support commands set a longer timeout. *)
+tonResponse(
+    IN := (nState = 36) OR (nState = 13),
+    PT := tActiveResponseTimeout
+);
+CASE nState OF
+
+    // --------------------------------------------------
+    // 0 = Idle / disconnected
+    // --------------------------------------------------
+    0:
+        bConnected := FALSE;
+        bBusy      := FALSE;
+        IF bConnect OR bConnectRequest THEN
+            bConnectRequest := FALSE;
+            bCommandPending := FALSE;
+            bError          := FALSE;
+            nErrorID        := 0;
+            bConnectExecute := TRUE;
+            bConnectStarted := FALSE;
+            bBusy           := TRUE;
+            nState          := 10;
+        END_IF
+
+        // --------------------------------------------------
+        // 10 = Connect to UR Dashboard port 29999
+        // --------------------------------------------------
+    10:
+        fbConnect(
+            sSrvNetId   := '',
+            sRemoteHost := sRobotIP,
+            nRemotePort := 29999,
+            bExecute    := bConnectExecute,
+            tTimeout    := T#10S
+        );
+        IF bConnectExecute THEN
+            bConnectExecute := FALSE;
+            bConnectStarted := TRUE;
+        END_IF
+        IF bConnectStarted AND NOT fbConnect.bBusy THEN
+            IF fbConnect.bError THEN
+                bError   := TRUE;
+                nErrorID := fbConnect.nErrId;
+                bBusy    := FALSE;
+                nState   := 0;
+            ELSE
+                hSocket    := fbConnect.hSocket;
+                bConnected := TRUE;
+
+                (* Dashboard sends a greeting immediately after connection.
+                   Read it first so it cannot be mistaken for a command reply. *)
+                sRx                    := '';
+                nRxLen                 := 0;
+                nRxState               := 0;
+                bWaitingForGreeting    := TRUE;
+                tActiveResponseTimeout := T#3S;
+                nState                 := 13;
+            END_IF
+        END_IF
+
+        // --------------------------------------------------
+        // 13 = Receive connection greeting
+        // --------------------------------------------------
+    13:
+        IF ReadLine() THEN
+            sGreeting           := sRx;
+            bWaitingForGreeting := FALSE;
+            bBusy               := FALSE;
+            nState              := 20;
+        ELSIF (nState = 13) AND tonResponse.Q THEN
+            Fail(nID := 16#FFFF0001);
+        END_IF
+
+        // --------------------------------------------------
+        // 20 = Connected / accept input-variable commands
+        // --------------------------------------------------
+    20:
+        bConnected := TRUE;
+        bBusy      := FALSE;
+        IF NOT bConnect THEN
+            bCommandPending := FALSE;
+            bCloseExecute   := TRUE;
+            bCloseStarted   := FALSE;
+            bBusy           := TRUE;
+            nState          := 40;
+            RETURN;
+        END_IF
+        IF rLoadProgram.Q THEN
+            QueueCommand(sCmd := CONCAT('load ', sProgramPath), tWait := tResponseTimeout);
+        ELSIF rPlay.Q THEN
+            QueueCommand(sCmd := 'play', tWait := tResponseTimeout);
+        ELSIF rStopProgram.Q THEN
+            QueueCommand(sCmd := 'stop', tWait := tResponseTimeout);
+        ELSIF rPause.Q THEN
+            QueueCommand(sCmd := 'pause', tWait := tResponseTimeout);
+        ELSIF rQuit.Q THEN
+            QueueCommand(sCmd := 'quit', tWait := tResponseTimeout);
+        ELSIF rShutdown.Q THEN
+            QueueCommand(sCmd := 'shutdown', tWait := tResponseTimeout);
+        ELSIF rRunning.Q THEN
+            QueueCommand(sCmd := 'running', tWait := tResponseTimeout);
+        ELSIF rRobotMode.Q THEN
+            QueueCommand(sCmd := 'robotmode', tWait := tResponseTimeout);
+        ELSIF rGetLoadedProgram.Q THEN
+            QueueCommand(sCmd := 'get loaded program', tWait := tResponseTimeout);
+        ELSIF rIsProgramSaved.Q THEN
+            QueueCommand(sCmd := 'isProgramSaved', tWait := tResponseTimeout);
+        ELSIF rProgramState.Q THEN
+            QueueCommand(sCmd := 'programState', tWait := tResponseTimeout);
+        ELSIF rSetOperationalMode.Q THEN
+            QueueCommand(sCmd := CONCAT('set operational mode ',
+                                        sOperationalMode),
+                         tWait := tResponseTimeout);
+        ELSIF rGetOperationalMode.Q THEN
+            QueueCommand(sCmd := 'get operational mode', tWait := tResponseTimeout);
+        ELSIF rClearOperationalMode.Q THEN
+            QueueCommand(sCmd := 'clear operational mode', tWait := tResponseTimeout);
+        ELSIF rPowerOn.Q THEN
+            QueueCommand(sCmd := 'power on', tWait := tResponseTimeout);
+        ELSIF rPowerOff.Q THEN
+            QueueCommand(sCmd := 'power off', tWait := tResponseTimeout);
+        ELSIF rBrakeRelease.Q THEN
+            QueueCommand(sCmd := 'brake release', tWait := tResponseTimeout);
+        END_IF
+        IF bCommandPending THEN
+            sLastCommand := sQueuedCommand;
+            sTx          := CONCAT(sQueuedCommand, '$N');
+
+            tActiveResponseTimeout := tQueuedResponseTimeout;
+            bCommandPending        := FALSE;
+            bSendExecute           := TRUE;
+            bSendStarted           := FALSE;
+            bError                 := FALSE;
+            nErrorID               := 0;
+            bBusy                  := TRUE;
+            nState                 := 30;
+        END_IF
+
+        // --------------------------------------------------
+        // 30 = Send Dashboard command
+        // --------------------------------------------------
+    30:
+        IF bSendExecute AND NOT bConnect THEN
+            bCloseExecute := TRUE;
+            bCloseStarted := FALSE;
+            nState        := 40;
+            RETURN;
+        END_IF
+        fbSend(
+            sSrvNetId := '',
+            hSocket   := hSocket,
+            cbLen     := LEN(sTx),
+            pSrc      := ADR(sTx),
+            bExecute  := bSendExecute,
+            tTimeout  := T#5S
+        );
+        IF bSendExecute THEN
+            bSendExecute := FALSE;
+            bSendStarted := TRUE;
+        END_IF
+        IF bSendStarted AND NOT fbSend.bBusy THEN
+            IF fbSend.bError THEN
+                Fail(nID := fbSend.nErrId);
+            ELSE
+                (* Every Dashboard command has a reply. *)
+                sRx      := '';
+                nRxLen   := 0;
+                nRxState := 0;
+                bBusy    := TRUE;
+                nState   := 36;
+            END_IF
+        END_IF
+
+        // --------------------------------------------------
+        // 36 = Poll for Dashboard response
+        // --------------------------------------------------
+    36:
+        IF ReadLine() THEN
+            sLastResponse  := sRx;
+            bResponseValid := TRUE;
+            bBusy          := FALSE;
+            IF (sLastCommand = 'quit') OR (sLastCommand = 'shutdown') THEN
+                bCloseExecute := TRUE;
+                bCloseStarted := FALSE;
+                bBusy         := TRUE;
+                bConnected    := FALSE;
+                nState        := 40;
+            ELSE
+                nState := 20;
+            END_IF
+        ELSIF (nState = 36) AND tonResponse.Q THEN
+            sLastResponse := 'Dashboard response timeout';
+            Fail(nID := 16#FFFF0001);
+        END_IF
+
+        // --------------------------------------------------
+        // 40 = Close local socket
+        // --------------------------------------------------
+    40:
+        IF NOT fbReceive.bBusy AND NOT fbSend.bBusy THEN
+            fbClose(
+                sSrvNetId := '',
+                hSocket   := hSocket,
+                bExecute  := bCloseExecute,
+                tTimeout  := T#5S
+            );
+            IF bCloseExecute THEN
+                bCloseExecute := FALSE;
+                bCloseStarted := TRUE;
+            END_IF
+            IF bCloseStarted AND NOT fbClose.bBusy THEN
+                IF fbClose.bError THEN
+                    bError   := TRUE;
+                    nErrorID := fbClose.nErrId;
+                    bBusy    := TRUE;
+                    nState   := 41;
+                ELSE
+                    bConnected      := FALSE;
+                    bBusy           := FALSE;
+                    bCommandPending := FALSE;
+                    nRxState        := 0;
+                    nState          := 0;
+                END_IF
+            END_IF
+        END_IF
+    41:
+        // Retry cleanup on the same handle only after a low execute cycle.
+        bCloseExecute := TRUE;
+        bCloseStarted := FALSE;
+        nState        := 40;
+END_CASE
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Commands" Id="{c87b349a-5123-44a0-aac0-0000000003ea}" />
+    <Folder Name="02_Status" Id="{c87b349a-5123-44a0-aac0-0000000003eb}" />
+    <Folder Name="03_Connection" Id="{c87b349a-5123-44a0-aac0-0000000003ec}" />
+    <Folder Name="04_Recovery" Id="{7eec2abd-72f5-4f17-8925-000000000018}" />
+    <Folder Name="06_Internal" Id="{c87b349a-5123-44a0-aac0-0000000003ed}" />
+    <Method Name="BrakeRelease" Id="{c87b349a-5123-44a0-aac0-0000000003ee}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC BrakeRelease : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[BrakeRelease := QueueCommand(
+    sCmd  := 'brake release',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ClearOperationalMode" Id="{c87b349a-5123-44a0-aac0-0000000003ef}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC ClearOperationalMode : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ClearOperationalMode := QueueCommand(
+    sCmd  := 'clear operational mode',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Connect" Id="{c87b349a-5123-44a0-aac0-0000000003f0}" FolderPath="03_Connection\">
+      <Declaration><![CDATA[METHOD PUBLIC Connect : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT bConnected AND (nState = 0) THEN
+    bConnect        := TRUE;
+    bConnectRequest := TRUE;
+    Connect         := TRUE;
+ELSE
+    Connect := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Disconnect" Id="{c87b349a-5123-44a0-aac0-0000000003f1}" FolderPath="03_Connection\">
+      <Declaration><![CDATA[METHOD PUBLIC Disconnect : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bConnected AND (nState = 20) THEN
+    bConnect        := FALSE;
+    bConnectRequest := FALSE;
+    bCommandPending := FALSE;
+    bCloseExecute   := TRUE;
+    bCloseStarted   := FALSE;
+    bBusy           := TRUE;
+    nState          := 40;
+    Disconnect      := TRUE;
+ELSE
+    Disconnect := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Fail" Id="{c87b349a-5123-44a0-aac0-0000000003f2}" FolderPath="06_Internal\">
+      <Declaration><![CDATA[METHOD PRIVATE Fail
+VAR_INPUT
+    nID : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[bError          := TRUE;
+nErrorID        := nID;
+bResponseValid  := FALSE;
+bConnected      := FALSE;
+bBusy           := TRUE;
+bCommandPending := FALSE;
+bCloseExecute   := TRUE;
+bCloseStarted   := FALSE;
+nState          := 40;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetLoadedProgram" Id="{c87b349a-5123-44a0-aac0-0000000003f3}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetLoadedProgram : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetLoadedProgram := QueueCommand(
+    sCmd  := 'get loaded program',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetOperationalMode" Id="{c87b349a-5123-44a0-aac0-0000000003f4}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetOperationalMode : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetOperationalMode := QueueCommand(
+    sCmd  := 'get operational mode',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="IsInRemoteControl" Id="{c87b349a-5123-44a0-aac0-0000000003f5}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC IsInRemoteControl : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IsInRemoteControl := QueueCommand(
+    sCmd  := 'is in remote control',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="IsProgramSaved" Id="{c87b349a-5123-44a0-aac0-0000000003f6}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC IsProgramSaved : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IsProgramSaved := QueueCommand(
+    sCmd  := 'isProgramSaved',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Property Name="LastResponse" Id="{c87b349a-5123-44a0-aac0-0000000003f7}" FolderPath="02_Status\">
+      <Declaration><![CDATA[PROPERTY LastResponse : STRING(1023)
+]]></Declaration>
+      <Get Name="Get" Id="{c87b349a-5123-44a0-aac0-0000000003f8}">
+        <Declaration><![CDATA[VAR
+END_VAR
+]]></Declaration>
+        <Implementation>
+          <ST><![CDATA[LastResponse := sLastResponse;
+]]></ST>
+        </Implementation>
+      </Get>
+    </Property>
+    <Method Name="LastResponseIncludes" Id="{c87b349a-5123-44a0-aac0-0000000003f9}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD LastResponseIncludes : BOOL
+VAR_INPUT
+    str : STRING; // - Str input
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF FIND(sLastResponse, str) > 0 THEN
+    LastResponseIncludes := TRUE;
+ELSE
+    LastResponseIncludes := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="LoadInstallation" Id="{c87b349a-5123-44a0-aac0-0000000003fa}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC LoadInstallation : BOOL
+VAR_INPUT
+    sPath : STRING(255); // - Path input
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[LoadInstallation := QueueCommand(
+    sCmd  := CONCAT('load installation ', sPath),
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="LoadProgram" Id="{c87b349a-5123-44a0-aac0-0000000003fb}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC LoadProgram : BOOL
+VAR_INPUT
+    sPath : STRING(255); // - Path input
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[LoadProgram := QueueCommand(
+    sCmd  := CONCAT('load ', sPath),
+    tWait := tResponseTimeout
+);
+
+// sProgramPath:= sPath;
+// bLoadProgram:=TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Pause" Id="{c87b349a-5123-44a0-aac0-0000000003fc}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Pause : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Pause := QueueCommand(
+    sCmd  := 'pause',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Play" Id="{c87b349a-5123-44a0-aac0-0000000003fd}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Play : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Play := QueueCommand(
+    sCmd  := 'play',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PowerOff" Id="{c87b349a-5123-44a0-aac0-0000000003fe}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC PowerOff : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[PowerOff := QueueCommand(
+    sCmd  := 'power off',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PowerOn" Id="{c87b349a-5123-44a0-aac0-0000000003ff}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC PowerOn : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[PowerOn := QueueCommand(
+    sCmd  := 'power on',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ProgramState" Id="{c87b349a-5123-44a0-aac0-000000000400}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC ProgramState : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ProgramState := QueueCommand(
+    sCmd  := 'programState',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="QueueCommand" Id="{c87b349a-5123-44a0-aac0-000000000401}" FolderPath="06_Internal\">
+      <Declaration><![CDATA[METHOD PRIVATE QueueCommand : BOOL
+VAR_INPUT
+    sCmd  : STRING(511); // - Cmd input
+    tWait : TIME; // - Wait duration
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF bConnected AND (nState = 20) AND NOT bCommandPending THEN
+    sQueuedCommand         := sCmd;
+    tQueuedResponseTimeout := tWait;
+    bCommandPending        := TRUE;
+    QueueCommand           := TRUE;
+ELSE
+    QueueCommand := FALSE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Quit" Id="{c87b349a-5123-44a0-aac0-000000000402}" FolderPath="03_Connection\">
+      <Declaration><![CDATA[METHOD PUBLIC Quit : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Quit := QueueCommand(
+    sCmd  := 'quit',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ReadLine" Id="{c87b349a-5123-44a0-aac0-000000000403}" FolderPath="06_Internal\">
+      <Declaration><![CDATA[METHOD PRIVATE ReadLine : BOOL
+VAR
+    i : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ReadLine := FALSE;
+IF nRxState = 0 THEN
+    fbReceive(bExecute := FALSE);
+    bReceiveExecute := TRUE;
+    nRxState        := 1;
+    RETURN;
+END_IF
+fbReceive(
+    sSrvNetId := '',
+    hSocket   := hSocket,
+    cbLen     := SIZEOF(sRx) - 1 - nRxLen,
+    pDest     := ADR(sRx) + nRxLen,
+    bExecute  := bReceiveExecute,
+    tTimeout  := T#1S
+);
+bReceiveExecute := FALSE;
+IF fbReceive.bBusy THEN RETURN;
+END_IF
+IF fbReceive.bError THEN
+    Fail(nID := fbReceive.nErrId);
+    RETURN;
+END_IF
+nRxLen          := nRxLen + fbReceive.nRecBytes;
+pRxByte         := ADR(sRx);
+pRxByte[nRxLen] := 0;
+IF nRxLen > 0 THEN
+    FOR i := 0 TO nRxLen - 1 DO
+        IF pRxByte[i] = 16#0A THEN
+            pRxByte[i] := 0;
+            IF i > 0 THEN
+                IF pRxByte[i - 1] = 16#0D THEN pRxByte[i - 1] := 0;
+                END_IF
+            END_IF
+            nRxState := 0;
+            ReadLine := TRUE;
+            RETURN;
+        END_IF
+    END_FOR
+END_IF
+IF nRxLen >= SIZEOF(sRx) - 1 THEN
+    Fail(nID := 16#FFFF0002);
+    RETURN;
+END_IF
+nRxState := 0;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RobotMode" Id="{c87b349a-5123-44a0-aac0-000000000404}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC RobotMode : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RobotMode := QueueCommand(
+    sCmd  := 'robotmode',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Running" Id="{c87b349a-5123-44a0-aac0-000000000405}" FolderPath="02_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC Running : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Running := QueueCommand(
+    sCmd  := 'running',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetOperationalMode" Id="{c87b349a-5123-44a0-aac0-000000000406}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC SetOperationalMode : BOOL
+VAR_INPUT
+    sMode : STRING(20); // - Mode input
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[SetOperationalMode := QueueCommand(
+    sCmd  := CONCAT('set operational mode ', sMode),
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Shutdown" Id="{c87b349a-5123-44a0-aac0-000000000407}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Shutdown : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Shutdown := QueueCommand(
+    sCmd  := 'shutdown',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Stop" Id="{c87b349a-5123-44a0-aac0-000000000408}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC Stop : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Stop := QueueCommand(sCmd := 'stop', tWait := tResponseTimeout);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="StopProgram" Id="{c87b349a-5123-44a0-aac0-000000000409}" FolderPath="01_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC StopProgram : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[StopProgram := QueueCommand(
+    sCmd  := 'stop',
+    tWait := tResponseTimeout
+);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RestartSafety" Id="{c87b349a-5123-44a0-aac0-00000000040a}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[// Called only from specifically authorized UR controller-fault recovery.
+METHOD PUBLIC RestartSafety : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[RestartSafety := QueueCommand(sCmd := 'restart safety', tWait := tResponseTimeout);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="UnlockProtectiveStop" Id="{c87b349a-5123-44a0-aac0-000000000fff}" FolderPath="04_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC UnlockProtectiveStop : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[UnlockProtectiveStop := QueueCommand('unlock protective stop', tResponseTimeout);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

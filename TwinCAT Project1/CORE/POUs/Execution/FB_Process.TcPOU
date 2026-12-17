@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
-  <POU Name="FB_Process" Id="{a80930d2-798c-4d37-8d21-000000000052}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_Process EXTENDS FB_Executable IMPLEMENTS I_Process
-]]></Declaration>
-    <Implementation><ST><![CDATA[// Specialization of the same resumable lifecycle. Concrete FB supplies evidence.
-]]></ST></Implementation>
-  </POU>
-</TcPlcObject>

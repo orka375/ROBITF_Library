@@ -1,0 +1,1203 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
+  <POU Name="FB_D2_MotionDevice" Id="{f39b82d1-70a4-4a9e-8d63-000000000005}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion
+
+VAR_INPUT
+    COMM         : I_UnitCommunication;
+    MOTION       : FB_F2_MotionManager;
+    SAFETY       : FB_F2_RobotSafety;
+    PM           : FB_F2_PointManager;
+    JOG          : FB_F2_Jog;
+    bEnableJog   : BOOL;
+    MotionLimits : ST_Settings_MotionLimits; // Application commissioning envelope
+    sHomePoint   : STRING(80);
+    sSafePoint   : STRING(80);
+END_VAR
+
+VAR_OUTPUT
+    stUnitStatus   : ST_UnitStatus;
+    stMotionStatus : ST_MotionStatus;
+END_VAR
+
+VAR
+    _boundComm          : I_UnitCommunication;
+    _bound              : BOOL;
+    _featuresRegistered : BOOL;
+    _featureSetup       : BOOL;
+    _evidence           : ST_MotionEvidence;
+    _lastCommandId      : UINT;
+    _commandPending     : BOOL;
+    _stopRequested      : BOOL;
+    _stopConfirmed      : BOOL;
+    _stopRequestId      : UDINT;
+    _stopSequenceBefore : UDINT;
+    _stopSequence       : UDINT;
+    _internalRequest    : UDINT := 16#80000000;
+    _stopRejected       : BOOL;
+    _currentCycle       : UDINT;
+    _stopElapsed        : TIME;
+    _stopCallerId       : UDINT;
+    _commFaultLatched   : BOOL;
+    _frames             : FB_U_FrameManager;
+END_VAR
+
+VAR
+    _hmiMotionToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_MOTIONDEVICE_S : ST_HMI_MOTIONDEVICE_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_MOTIONDEVICE_C : ST_HMI_MOTIONDEVICE_C;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Configuration" Id="{c6f02612-1412-4000-8000-0000000f1b31}" />
+    <Folder Name="02_Lifecycle" Id="{c6f02612-1412-4000-8000-0000000f1b32}" />
+    <Folder Name="03_MotionOwnership" Id="{c6f02612-1412-4000-8000-0000000f1b33}" />
+    <Folder Name="04_Commands" Id="{c6f02612-1412-4000-8000-0000000f1b34}" />
+    <Folder Name="05_Recovery" Id="{c6f02612-1412-4000-8000-0000000f1b35}" />
+    <Folder Name="06_SkillInterface" Id="{c6f02612-1412-4000-8000-0000000f1b36}" />
+    <Folder Name="07_CoordinateFrames" Id="{c6f02612-1412-4000-8000-0000000f1b37}" />
+    <Folder Name="08_PointManagement" Id="{c6f02612-1412-4000-8000-0000000f1b38}" />
+    <Folder Name="09_Status" Id="{c6f02612-1412-4000-8000-0000000f1b39}" />
+    <Folder Name="HMI" Id="{88e40d7f-8e55-4937-b45d-681b60bedcd9}" />
+    <Method Name="AcquireMotion" Id="{f39b82d1-70a4-4a9e-8d63-000000000011}" FolderPath="03_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC AcquireMotion : UDINT
+VAR_INPUT
+    eOwnerType : E_MotionOwnerType;
+    nOwnerId   : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested
+    OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+END_IF
+AcquireMotion := MOTION.AcquireMotion(eOwnerType, nOwnerId);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckSkillContinuation" Id="{d945c19c-c4df-4b31-93d2-000000000032}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC CheckSkillContinuation : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+
+VAR
+    lease : ST_MotionLease;
+    cs    : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR (GetState() <> E_ComponentState.EXECUTING)
+    OR NOT Operational() THEN RETURN;
+END_IF
+cs := _boundComm.GetCommunicationStatus();
+IF NOT cs.bDispatchPermitted OR cs.bCommandOutcomeUnknown OR _commandPending THEN RETURN;
+END_IF
+lease := GetMotionLease();
+IF nToken = 0 THEN
+    // Used only for an explicitly released skill lease after device recovery.
+    CheckSkillContinuation := NOT lease.bLocked AND NOT lease.bInhibited AND NOT _stopRequested
+                              AND stMotionStatus.bMotionStopped;
+    RETURN;
+END_IF
+IF lease.bReleasePending OR NOT SkillHoldConfirmed(nToken) THEN RETURN;
+END_IF
+CheckSkillContinuation := NOT _stopRequested OR (_stopConfirmed AND NOT _stopRejected);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="CheckSkillReplan" Id="{f9a4019a-6bf0-4bac-9fda-000000000009}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC CheckSkillReplan : BOOL
+VAR_INPUT
+    nToken     : UDINT;
+    nCommandId : UINT;
+END_VAR
+
+VAR
+    cs : ST_CommunicationStatus;
+    cr : ST_CommandResult;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nCommandId = 0) OR NOT CheckSkillContinuation(nToken) THEN RETURN;
+END_IF
+cs := _boundComm.GetCommunicationStatus();
+cr := _boundComm.GetCommandResult(nCommandId);
+IF NOT cr.bValid OR (cr.nCommandId <> nCommandId) OR ((cr.eProgress <> E_Progress.FINALIZED) AND (cr.eProgress
+    <> E_Progress.ABORTED)) THEN RETURN;
+END_IF
+IF NOT cs.stInterrupted.bValid OR (cs.stInterrupted.nCommandId <> nCommandId) OR (cs.stInterrupted.eOutcome
+    = E_CommandOutcome.Unknown) THEN RETURN;
+END_IF
+// For normal functional stops, no vendor error plan is active. For recovered
+// errors, refuse terminal abort policy; authorization remains required where specified.
+IF cs.eErrorProcessing <> E_ErrorProcessingState.Idle THEN
+    IF (cs.eEffectiveContinuation = E_ContinuationPolicy.AbortExecution) OR ((cs.eEffectiveContinuation
+        = E_ContinuationPolicy.WaitForAuthorization) AND NOT cs.bContinuationAuthorized) THEN RETURN;
+    END_IF
+END_IF
+CheckSkillReplan := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ClearFunctionalStop" Id="{f39b82d1-70a4-4a9e-8d63-00000000001b}" FolderPath="05_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC ClearFunctionalStop : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Explicit acknowledgement; never clear unknown motion or a held lease.
+IF NOT ConfirmStopped() OR NOT Operational() OR (GetState() = E_ComponentState.STOPPING) THEN RETURN;
+END_IF
+IF NOT MOTION.ClearInhibit() THEN RETURN;
+END_IF
+_stopRequested      := FALSE;
+_stopConfirmed      := FALSE;
+_stopRejected       := FALSE;
+ClearFunctionalStop := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfigFeatures" Id="{f39b82d1-70a4-4a9e-8d63-000000000008}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC ConfigFeatures : BOOL
+VAR_INPUT
+    stRequest : ST_Request;
+    stConfig  : ST_Settings_Base;
+END_VAR
+
+VAR
+    a, b, c, d : ST_RequestReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _featureSetup THEN RETURN;
+END_IF
+a              := MOTION.Config(stRequest, stConfig);
+b              := SAFETY.Config(stRequest, stConfig);
+c              := PM.Config(stRequest, stConfig);
+d              := JOG.Config(stRequest, stConfig);
+ConfigFeatures := a.bAccepted AND b.bAccepted AND c.bAccepted AND d.bAccepted;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-00000000001c}" FolderPath="05_Recovery\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmRecovered                          := ConfirmStopped() AND Operational();
+IF ConfirmRecovered THEN ConfirmRecovered := ClearFunctionalStop();
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-00000000001a}" FolderPath="05_Recovery\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+VAR
+    lease    : ST_MotionLease;
+    snapshot : ST_StopStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+END_IF
+lease          := MOTION.GetMotionLease();
+snapshot       := _boundComm.GetStopStatus();
+ConfirmStopped := NOT _commandPending AND NOT lease.bLocked AND _evidence.bFeedbackValid
+                  AND stMotionStatus.bMotionStopped
+                  AND snapshot.bFeedbackValid AND snapshot.bStandstillVerified AND (snapshot.eProgress
+                  = E_Progress.FINALIZED)
+                  AND (NOT _stopRequested OR _stopConfirmed);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetCommandResult" Id="{f39b82d1-70a4-4a9e-8d63-000000000016}" FolderPath="04_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC GetCommandResult : ST_CommandResult
+VAR_INPUT
+    nCommandId : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetMotionEvidence" Id="{f39b82d1-70a4-4a9e-8d63-00000000000f}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetMotionEvidence : ST_MotionEvidence
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetMotionEvidence := _evidence;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetMotionLease" Id="{f39b82d1-70a4-4a9e-8d63-000000000010}" FolderPath="03_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC GetMotionLease : ST_MotionLease
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetMotionLease := MOTION.GetMotionLease();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetMotionStatus" Id="{f39b82d1-70a4-4a9e-8d63-00000000000e}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetMotionStatus : ST_MotionStatus
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetMotionStatus := stMotionStatus;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetStopStatus" Id="{f39b82d1-70a4-4a9e-8d63-000000000019}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetStopStatus : ST_StopStatus
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN
+    GetStopStatus := _boundComm.GetStopStatus();
+    IF NOT _evidence.bFeedbackValid
+        OR NOT stMotionStatus.bMotionStopped THEN GetStopStatus.bStandstillVerified := FALSE;
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetUnitStatus" Id="{f39b82d1-70a4-4a9e-8d63-00000000000d}" FolderPath="09_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetUnitStatus : ST_UnitStatus
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetUnitStatus := stUnitStatus;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="HasMotionLease" Id="{f39b82d1-70a4-4a9e-8d63-000000000012}" FolderPath="03_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC HasMotionLease : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[HasMotionLease := (GetState() = E_ComponentState.EXECUTING) AND Operational() AND NOT _stopRequested
+                  AND MOTION.CanCommand(nToken);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="LoadSkillPoint" Id="{d945c19c-c4df-4b31-93d2-000000000028}" FolderPath="08_PointManagement\">
+      <Declaration><![CDATA[METHOD PUBLIC LoadSkillPoint : E_Result
+VAR_INPUT
+    sName : STRING(80);
+END_VAR
+
+VAR_OUTPUT
+    stTarget : ST_Target;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[LoadSkillPoint := PM.Load(sName := sName, LoadedTarget => stTarget);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-00000000000c}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnReadyCheck := Operational() AND ConfirmStopped();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Operational" Id="{f39b82d1-70a4-4a9e-8d63-00000000000b}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC Operational : BOOL
+VAR
+    controller : ST_ControllerStatus;
+    commStatus : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT _featureSetup OR NOT bEnabled THEN RETURN;
+END_IF
+controller  := _boundComm.GetControllerStatus();
+commStatus  := _boundComm.GetCommunicationStatus();
+Operational := controller.bConnected AND controller.bOperational AND controller.bControllerReady
+               AND (_boundComm.GetState() = E_ComponentState.EXECUTING) AND NOT _boundComm.SafetyStopReported()
+               AND commStatus.bFeedbackFresh AND (commStatus.eSynchronization = E_SynchronizationState.Synchronized)
+               AND (commStatus.eAuthority = E_ControlAuthority.Remote) AND NOT commStatus.bNativeFaultActive
+               AND (commStatus.nPendingErrorPlans = 0) AND NOT commStatus.bErrorPlanOverflow
+               AND stUnitStatus.bPowered AND NOT stUnitStatus.bError
+               AND _evidence.bFeedbackValid AND stMotionStatus.bFeedbackValid AND SAFETY.bOperationAllowed
+               AND (SAFETY.GetState() = E_ComponentState.EXECUTING)
+               AND (MOTION.GetState() = E_ComponentState.EXECUTING);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="PollStop" Id="{f39b82d1-70a4-4a9e-8d63-000000000018}" FolderPath="05_Recovery\">
+      <Declaration><![CDATA[METHOD PRIVATE PollStop
+VAR
+    rr       : ST_RequestResult;
+    snapshot : ST_StopStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+END_IF
+rr       := _boundComm.GetRequestResult(_stopRequestId);
+snapshot := _boundComm.GetStopStatus();
+IF (snapshot.nStopSequence <> 0) AND (snapshot.nStopSequence <> _stopSequenceBefore) AND (_stopSequence
+    = 0) THEN _stopSequence := snapshot.nStopSequence;
+END_IF
+IF rr.bValid AND (rr.nRequestId = _stopRequestId) THEN
+    IF (rr.eState = E_RequestState.Completed) AND (_stopSequence <> 0) AND (snapshot.nStopSequence
+        = _stopSequence) AND snapshot.bFeedbackValid AND snapshot.bStandstillVerified AND (snapshot.eProgress
+        = E_Progress.FINALIZED) AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid THEN
+        _stopConfirmed  := TRUE;
+        _commandPending := FALSE;
+    ELSIF rr.eState = E_RequestState.Failed AND NOT _stopRejected THEN _stopRejected := TRUE;
+        ReportFault(306, 'Device stop unconfirmed');
+    END_IF
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ReleaseMotion" Id="{f39b82d1-70a4-4a9e-8d63-000000000013}" FolderPath="03_MotionOwnership\">
+      <Declaration><![CDATA[METHOD PUBLIC ReleaseMotion : E_Result
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ReleaseMotion := E_Result.FAILURE;
+IF NOT MOTION.HasMotionLease(nToken) THEN RETURN;
+END_IF
+IF _commandPending OR (_stopRequested AND NOT _stopConfirmed)
+    OR NOT stMotionStatus.bMotionStopped THEN ReleaseMotion := E_Result.NONE;
+    RETURN;
+END_IF
+ReleaseMotion := MOTION.ReleaseMotion(nToken);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="RequestSkillHold" Id="{d945c19c-c4df-4b31-93d2-000000000030}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC RequestSkillHold : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+
+VAR
+    lease   : ST_MotionLease;
+    req     : ST_Request;
+    receipt : ST_RequestReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[lease := GetMotionLease();
+IF NOT lease.bLocked OR (lease.nToken <> nToken) OR (lease.eOwnerType <> E_MotionOwnerType.Skill) THEN RETURN;
+END_IF
+// Reuse the device's already correlated functional stop, including a fault-triggered stop.
+IF _stopRequested THEN RequestSkillHold := NOT _stopRejected;
+    RETURN;
+END_IF
+IF _internalRequest = 16#FFFFFFFF THEN RETURN;
+END_IF
+_internalRequest := _internalRequest + 1;
+req.nRequestId   := _internalRequest;
+req.nCallerId    := lease.nOwnerId;
+receipt          := StopMotion(req);
+RequestSkillHold := receipt.bAccepted;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResumeSkillMotion" Id="{d945c19c-c4df-4b31-93d2-000000000033}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC ResumeSkillMotion : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF (nToken = 0) OR NOT CheckSkillContinuation(nToken) THEN RETURN;
+END_IF
+IF _stopRequested THEN
+    IF NOT MOTION.ClearSkillInhibit(nToken) THEN RETURN;
+    END_IF
+    _stopRequested := FALSE;
+    _stopConfirmed := FALSE;
+    _stopRejected  := FALSE;
+END_IF
+ResumeSkillMotion := HasMotionLease(nToken);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SaveSkillPoint" Id="{6e8ab725-c17f-4c61-a572-000000000005}" FolderPath="08_PointManagement\">
+      <Declaration><![CDATA[METHOD PUBLIC SaveSkillPoint : BOOL
+VAR_INPUT
+    sName    : STRING(80);
+    stTarget : ST_Target;
+    nToken   : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT HasMotionLease(nToken) OR NOT SkillHoldConfirmed(nToken) THEN RETURN;
+END_IF
+SaveSkillPoint := PM.StoreMeasuredPoint(sName, stTarget);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-00000000000a}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+
+VAR
+    unknown                               : ST_MotionEvidence;
+    emptyMotion                           : ST_MotionStatus;
+    emptyUnit                             : ST_UnitStatus;
+    result                                : E_Result;
+    child                                 : ST_CycleContext;
+    ident                                 : ST_ComponentIdentity;
+    cr                                    : ST_CommandResult;
+    req                                   : ST_Request;
+    receipt                               : ST_RequestReceipt;
+    commStatus                            : ST_CommunicationStatus;
+    commDiag                              : ST_DiagnosticEntry;
+    commInfo                              : ST_ComponentStatus;
+    idx                                   : UINT;
+    custom, displayPose, requestedPose    : ST_Pose;
+    frameMatrix                           : ST_TransformMatrix;
+    frameValid, customValid, displayValid : BOOL;
+    lease                                 : ST_MotionLease;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
+END_IF
+_currentCycle := stContext.nCycleId;
+IF NOT _bound OR (COMM <> _boundComm) THEN
+    _evidence      := unknown;
+    stMotionStatus := emptyMotion;
+    stUnitStatus   := emptyUnit;
+    MOTION.Inhibit('Communication binding invalid');
+    ReportFault(301, 'Communication binding invalid');
+    SUPER^.Cyclic(stContext);
+    RETURN;
+END_IF
+commStatus := _boundComm.GetCommunicationStatus();
+commInfo   := _boundComm.GetStatus();
+IF (commStatus.nPendingErrorPlans > 0) OR commStatus.bErrorPlanOverflow OR (commInfo.eState
+    = E_ComponentState.FAULTED) THEN
+    IF NOT _commFaultLatched THEN
+        _commFaultLatched := TRUE;
+        FOR idx           := 1 TO commInfo.nDiagnosticCount DO
+            commDiag := _boundComm.GetDiagnostic(idx);
+            IF commDiag.bActive AND ((commDiag.eSeverity = E_Severity.Error) OR (commDiag.eSeverity
+                = E_Severity.Critical)) THEN
+                ReportDetailedDiagnostic(308,
+                                         commDiag.eSeverity,
+                                         E_MessageCategories.ChildFailed,
+                                         commDiag.stNativeError,
+                                         commDiag.sMessage,
+                                         commDiag.nSourceId,
+                                         commDiag.nDiagnosticId);
+            END_IF
+        END_FOR
+        ReportFault(303, 'Communication recovery required');
+    END_IF
+ELSE
+    _commFaultLatched := FALSE;
+END_IF
+stUnitStatus   := _boundComm.GetUnitStatus();
+stMotionStatus := _boundComm.GetMotionStatus();
+_evidence      := _boundComm.GetMotionEvidence();
+IF _boundComm.GetConnectionState() <> E_CommState.eConnected THEN
+    _evidence                     := unknown;
+    stMotionStatus.bFeedbackValid := FALSE;
+    stMotionStatus.bMotionStopped := FALSE;
+END_IF
+IF NOT stMotionStatus.bFeedbackValid OR NOT _evidence.bFeedbackValid OR (_evidence.eState
+    <> E_MotionEvidence.eStationary) OR NOT _evidence.bWithinStopTolerance
+    OR _evidence.bNativeMotionActive THEN stMotionStatus.bMotionStopped := FALSE;
+END_IF
+// Motion manager receives the same observation before any command authority check.
+MOTION.SetMotionEvidence(_evidence, stContext.nCycleId);
+result := MOTION.Update(stContext);
+IF _featureSetup THEN
+    child         := stContext;
+    ident         := MOTION.GetIdentity();
+    child.nHostId := ident.nComponentId;
+    MOTION.Cyclic(child);
+    ident         := SAFETY.GetIdentity();
+    child.nHostId := ident.nComponentId;
+    SAFETY.Cyclic(child);
+    ident         := PM.GetIdentity();
+    child.nHostId := ident.nComponentId;
+    PM.Cyclic(child);
+    PM.ServiceFiles(child);
+END_IF
+IF _commandPending THEN
+    cr := _boundComm.GetCommandResult(_lastCommandId);
+    IF cr.bValid AND (cr.nCommandId = _lastCommandId) AND ((cr.eProgress = E_Progress.FINALIZED)
+        OR (cr.eProgress = E_Progress.ABORTED)) THEN
+        _commandPending := FALSE;
+        IF cr.eResult <> E_Result.SUCCESS AND NOT _stopRequested THEN ReportFault(302,
+                                                                                  'Device command failed');
+        END_IF
+    END_IF
+END_IF
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT Operational() THEN ReportFault(303,
+                                                                                    'Device operational permission lost');
+END_IF
+IF _stopRequested THEN
+    IF NOT stMotionStatus.bMotionStopped THEN _stopConfirmed := FALSE;
+    END_IF
+    IF _stopElapsed < T#30S THEN _stopElapsed := _stopElapsed + stContext.tCycleTime;
+    END_IF
+    PollStop();
+    IF _stopElapsed >= T#30S AND NOT _stopConfirmed AND NOT _stopRejected THEN
+        _stopRejected := TRUE;
+        ReportFault(307, 'Device stop confirmation timeout');
+    END_IF
+END_IF
+SUPER^.Cyclic(stContext);
+IF ((GetState() = E_ComponentState.STOPPING) OR (GetState() = E_ComponentState.FAULTED))
+    AND NOT _stopRequested THEN
+    MOTION.Inhibit('Device interrupted');
+    IF _internalRequest < 16#FFFFFFFF THEN
+        _internalRequest := _internalRequest + 1;
+        req.nRequestId   := _internalRequest;
+        ident            := GetIdentity();
+        req.nCallerId    := ident.nComponentId;
+        receipt          := StopMotion(req);
+    ELSE ReportFault(304, 'Device stop request IDs exhausted');
+    END_IF
+END_IF
+IF _featureSetup THEN
+    lease := GetMotionLease();
+    IF JOG.GetCustomFrameRequest(stPose => requestedPose) THEN
+        IF NOT lease.bLocked AND NOT _commandPending AND NOT _stopRequested AND stMotionStatus.bFeedbackValid
+            AND stMotionStatus.bMotionStopped AND ((GetState() = E_ComponentState.READY) OR (GetState()
+            = E_ComponentState.EXECUTING)) THEN
+            JOG.ConfirmCustomFrame(_frames.SetCustomFrame(requestedPose));
+        ELSE JOG.ConfirmCustomFrame(FALSE);
+        END_IF
+    END_IF
+    customValid                := _frames.FrameInBase(E_RefFrame.CRF, stFrame => frameMatrix);
+    IF customValid THEN custom := F_TransformToPose(frameMatrix);
+    END_IF
+    frameValid                                     := _frames.FrameInBase(JOG.eFrame, stFrame => frameMatrix);
+    IF JOG.eFrame = E_RefFrame.TRF THEN frameValid := NOT JOG.bAxisMode AND stMotionStatus.bFeedbackValid;
+    END_IF
+    displayValid := FALSE;
+    IF stMotionStatus.bFeedbackValid AND frameValid THEN
+        IF JOG.eFrame = E_RefFrame.TRF THEN displayValid := TRUE; // TCP relative to itself is identity.
+        ELSE displayValid := _frames.ConvertPoseFromBRF(stMotionStatus.stTCPPosition,
+                                                        JOG.eFrame,
+                                                        stResult => displayPose);
+        END_IF
+    END_IF
+    JOG.UpdateFrameDisplay(displayPose, custom, displayValid, customValid);
+    JOG.bSelectedFrameValid    := frameValid;
+    JOG.bSupportsCartesian     := _boundComm.SupportsCommand(E_Commands.MoveL);
+    JOG.bSupportsJointCommands := _boundComm.SupportsCommand(E_Commands.MoveJJoints) AND NOT JOG.bAxisMode;
+    JOG.bSupportsAlignment     := _boundComm.SupportsCommand(E_Commands.MoveJ) AND NOT JOG.bAxisMode;
+    JOG.bEnable                := bEnableJog;
+    JOG.nNextCommandId         := NextDeviceCommandId();
+    JOG.bPermission            := Operational() AND (GetState() = E_ComponentState.EXECUTING);
+    JOG.bRecoveryInhibit       := _stopRequested OR (GetState() <> E_ComponentState.EXECUTING);
+    ident                      := JOG.GetIdentity();
+    child                      := stContext;
+    child.nHostId              := ident.nComponentId;
+    JOG.ServiceCycle(child);
+END_IF
+
+HMI_UpdateStatus();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Setup" Id="{f39b82d1-70a4-4a9e-8d63-000000000006}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC Setup : ST_CheckReport
+VAR_INPUT
+    stContext : ST_SetupContext;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[Setup.nSourceId := stContext.stIdentity.nComponentId;
+IF (COMM = 0) OR (stContext.stIdentity.nComponentId = 0) OR (stContext.nCycleOwnerId
+    = 0) THEN Setup.sReason := 'Communication and valid setup required';
+    RETURN;
+END_IF
+IF _bound THEN
+    IF COMM <> _boundComm THEN Setup.sReason := 'Rebinding not supported';
+        RETURN;
+    END_IF
+    Setup := SUPER^.Setup(stContext);
+    RETURN;
+END_IF
+IF NOT _featuresRegistered THEN
+    // Register only the software condition monitor; motion evidence is updated explicitly.
+    IF NOT RegisterParticipant(SAFETY) THEN Setup.sReason := 'Safety participant registration failed';
+        RETURN;
+    END_IF
+    _featuresRegistered := TRUE;
+END_IF
+Setup                            := SUPER^.Setup(stContext);
+IF Setup.bPassed THEN _boundComm := COMM;
+    _bound := TRUE;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SetupFeatures" Id="{f39b82d1-70a4-4a9e-8d63-000000000007}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC SetupFeatures : BOOL
+VAR_INPUT
+    nMotionId     : UDINT;
+    nSafetyId     : UDINT;
+    nPointId      : UDINT;
+    nJogId        : UDINT;
+    nCycleOwnerId : UDINT;
+END_VAR
+
+VAR
+    identity : ST_ComponentIdentity;
+    ctx      : ST_SetupContext;
+    check    : ST_CheckReport;
+    ipSelf   : I_Motion;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR _featureSetup OR (GetState() <> E_ComponentState.UNAVAILABLE) OR (nCycleOwnerId
+    = 0) THEN RETURN;
+END_IF
+identity := GetIdentity();
+IF (nMotionId = 0) OR (nSafetyId = 0) OR (nPointId = 0) OR (nJogId = 0) OR (nMotionId = nSafetyId)
+    OR (nMotionId = nPointId) OR (nMotionId = nJogId) OR (nSafetyId = nPointId) OR (nSafetyId = nJogId)
+    OR (nPointId = nJogId) OR (nMotionId = identity.nComponentId) OR (nSafetyId = identity.nComponentId)
+    OR (nPointId = identity.nComponentId) OR (nJogId = identity.nComponentId) THEN RETURN;
+END_IF
+ctx.nOwnerId                := identity.nComponentId;
+ctx.nCycleOwnerId           := nCycleOwnerId;
+ctx.stIdentity.nComponentId := nMotionId;
+ctx.stIdentity.sName        := 'Motion';
+IF MOTION.sLogGroup = '' THEN MOTION.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF MOTION.sLogSource = '' THEN
+    MOTION.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Motion#', UDINT_TO_STRING(nMotionId)));
+END_IF
+check := MOTION.Setup(ctx);
+IF NOT check.bPassed THEN RETURN;
+END_IF
+ctx.stIdentity.nComponentId := nSafetyId;
+ctx.stIdentity.sName        := 'Safety';
+IF SAFETY.sLogGroup = '' THEN SAFETY.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF SAFETY.sLogSource = '' THEN
+    SAFETY.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Safety#', UDINT_TO_STRING(nSafetyId)));
+END_IF
+check := SAFETY.Setup(ctx);
+IF NOT check.bPassed THEN RETURN;
+END_IF
+ctx.stIdentity.nComponentId := nPointId;
+ctx.stIdentity.sName        := 'Points';
+IF PM.sLogGroup = '' THEN PM.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF PM.sLogSource = '' THEN
+    PM.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Points#', UDINT_TO_STRING(nPointId)));
+END_IF
+check := PM.Setup(ctx);
+IF NOT check.bPassed THEN RETURN;
+END_IF
+ctx.stIdentity.nComponentId := nJogId;
+ctx.stIdentity.sName        := 'Jog';
+IF JOG.sLogGroup = '' THEN JOG.sLogGroup := MESSENGER.sDefaultGroup; END_IF
+IF JOG.sLogSource = '' THEN
+    JOG.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Jog#', UDINT_TO_STRING(nJogId)));
+END_IF
+check := JOG.Setup(ctx);
+IF NOT check.bPassed THEN RETURN;
+END_IF
+ipSelf := THIS^;
+IF NOT JOG.Bind(ipSelf, nJogId) THEN RETURN;
+END_IF
+_featureSetup := TRUE;
+SetupFeatures := TRUE;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SkillHoldConfirmed" Id="{d945c19c-c4df-4b31-93d2-000000000031}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC SkillHoldConfirmed : BOOL
+VAR_INPUT
+    nToken : UDINT;
+END_VAR
+
+VAR
+    lease : ST_MotionLease;
+    ev    : ST_MotionEvidence;
+    ss    : ST_StopStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[lease := GetMotionLease();
+ev    := GetMotionEvidence();
+IF NOT lease.bLocked OR (lease.nToken <> nToken) OR (lease.eOwnerType <> E_MotionOwnerType.Skill) THEN RETURN;
+END_IF
+IF NOT ev.bFeedbackValid OR (ev.eState <> E_MotionEvidence.eStationary) OR NOT ev.bWithinStopTolerance
+    OR ev.bNativeMotionActive OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+END_IF
+IF _stopRequested THEN
+    ss                 := GetStopStatus();
+    SkillHoldConfirmed := _stopConfirmed AND NOT _stopRejected AND ss.bFeedbackValid
+                          AND ss.bStandstillVerified AND (ss.eProgress = E_Progress.FINALIZED);
+ELSE SkillHoldConfirmed := NOT _commandPending;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="StartFeatures" Id="{f39b82d1-70a4-4a9e-8d63-000000000009}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC StartFeatures : BOOL
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+
+VAR
+    a, b, c, d : ST_RequestReceipt;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _featureSetup THEN RETURN;
+END_IF
+a             := MOTION.Start(stRequest);
+b             := SAFETY.Start(stRequest);
+c             := PM.Start(stRequest);
+d             := JOG.Start(stRequest);
+StartFeatures := a.bAccepted AND b.bAccepted AND c.bAccepted AND d.bAccepted;
+]]></ST>
+      </Implementation>
+    </Method>
+    
+    <Method Name="StopMotion" Id="{f39b82d1-70a4-4a9e-8d63-000000000017}" FolderPath="05_Recovery\">
+      <Declaration><![CDATA[METHOD PUBLIC StopMotion : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+
+VAR
+    snapshot : ST_StopStatus;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[StopMotion.nRequestId := stRequest.nRequestId;
+IF NOT _bound OR (COMM <> _boundComm) OR (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) THEN RETURN;
+END_IF
+IF _stopRequested AND (stRequest.nRequestId = _stopRequestId) THEN
+    IF stRequest.nCallerId = _stopCallerId THEN StopMotion.bAccepted := NOT _stopRejected;
+    END_IF
+    RETURN;
+END_IF
+IF _stopRequested AND NOT _stopConfirmed
+    AND NOT _stopRejected THEN StopMotion.sReason := 'Stop already pending';
+    RETURN;
+END_IF
+snapshot            := _boundComm.GetStopStatus();
+_stopSequenceBefore := snapshot.nStopSequence;
+_stopSequence       := 0;
+_stopRequested      := TRUE;
+_stopConfirmed      := FALSE;
+_stopRejected       := FALSE;
+_stopElapsed        := T#0S;
+_stopRequestId      := stRequest.nRequestId;
+_stopCallerId       := stRequest.nCallerId;
+MOTION.Inhibit('Functional stop pending');
+StopMotion                                     := _boundComm.StopMotion(stRequest);
+IF NOT StopMotion.bAccepted THEN _stopRejected := TRUE;
+    ReportFault(305, 'Device stop rejected');
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SubmitCommand" Id="{f39b82d1-70a4-4a9e-8d63-000000000014}" FolderPath="04_Commands\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+
+VAR
+    resolved : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT HasMotionLease(stCommand.nMotionToken) OR NOT stMotionStatus.bMotionStopped OR _commandPending
+    OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID <= _lastCommandId) THEN RETURN;
+END_IF
+IF NOT ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
+END_IF
+IF NOT ValidateCommand(resolved) THEN RETURN;
+END_IF
+IF NOT F_CheckMotionLimits(MotionLimits, resolved, stMotionStatus) THEN RETURN;
+END_IF
+IF NOT _boundComm.CanAcceptCommand(resolved) THEN RETURN;
+END_IF
+SubmitCommand                        := _boundComm.SubmitCommand(resolved);
+IF SubmitCommand THEN _lastCommandId := resolved.stSettings.ID;
+    _commandPending := TRUE;
+    MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+        sMessage := CONCAT('Motion command accepted: ', UINT_TO_STRING(_lastCommandId)));
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="SubmitSkillMove" Id="{d945c19c-c4df-4b31-93d2-000000000029}" FolderPath="06_SkillInterface\">
+      <Declaration><![CDATA[METHOD PUBLIC SubmitSkillMove : UINT
+VAR_INPUT
+    eCommand   : E_Commands;
+    stSettings : ST_Command_Settings;
+    nToken     : UDINT;
+END_VAR
+
+VAR
+    cmd    : ST_CommandRequest;
+    native : ST_CommandStatus;
+    last   : UINT;
+    lease  : ST_MotionLease;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT HasMotionLease(nToken) THEN RETURN;
+END_IF
+lease := GetMotionLease();
+IF lease.eOwnerType <> E_MotionOwnerType.Skill THEN RETURN;
+END_IF
+CASE eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
+        IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6 AND stSettings.Acceleration > 0.0
+            AND stSettings.Acceleration <= 1.0E6) THEN RETURN;
+        END_IF
+        IF NOT F_IsFinitePose(stSettings.Pose) THEN RETURN;
+        END_IF
+        IF eCommand = E_Commands.MoveJJoints THEN
+            IF NOT (ABS(stSettings.Joints.joint1) <= 1.0E4 AND ABS(stSettings.Joints.joint2) <= 1.0E4
+                AND ABS(stSettings.Joints.joint3) <= 1.0E4 AND ABS(stSettings.Joints.joint4) <= 1.0E4
+                AND ABS(stSettings.Joints.joint5) <= 1.0E4 AND ABS(stSettings.Joints.joint6)
+                <= 1.0E4) THEN RETURN;
+            END_IF
+        END_IF
+    E_Commands.SetDO, E_Commands.ReadDI:
+        // Device-specific pin and capability validation remains mandatory.
+        cmd.stSettings.Pin := stSettings.Pin;
+
+    ELSE RETURN;
+END_CASE
+IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+END_IF
+IF NOT (ABS(stSettings.Target.pose.x) <= 1.0E6 AND ABS(stSettings.Target.pose.y) <= 1.0E6
+    AND ABS(stSettings.Target.pose.z) <= 1.0E6 AND ABS(stSettings.Target.pose.roll) <= 1.0E4
+    AND ABS(stSettings.Target.pose.pitch) <= 1.0E4 AND ABS(stSettings.Target.pose.yaw) <= 1.0E4) THEN RETURN;
+END_IF
+native := _boundComm.GetCommandStatus();
+last   := MAX(_lastCommandId, native.nCommandID);
+IF last = 65535 THEN RETURN;
+END_IF
+cmd.eCommand                               := eCommand;
+cmd.stSettings                             := stSettings;
+cmd.stSettings.ID                          := last + 1;
+cmd.nMotionToken                           := nToken;
+IF SubmitCommand(cmd) THEN SubmitSkillMove := cmd.stSettings.ID;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ValidateCommand" Id="{f39b82d1-70a4-4a9e-8d63-000000000015}" FolderPath="04_Commands\">
+      <Declaration><![CDATA[METHOD PROTECTED ValidateCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Stop is an independent, correlated control request, never an ordinary command.
+CASE stCommand.eCommand OF
+    E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
+        ValidateCommand := (stCommand.stSettings.Velocity > 0.0) AND (stCommand.stSettings.Velocity <= 1.0E6);
+    E_Commands.Homing, E_Commands.SetDO, E_Commands.ReadDI, E_Commands.SetTCP, E_Commands.SetToolDO, E_Commands.ConfigureToolOutput:
+        ValidateCommand := TRUE;
+
+    ELSE ValidateCommand := FALSE;
+END_CASE
+]]></ST>
+      </Implementation>
+    </Method>
+  <Method Name="ConfigureFrames" Id="{d421c9a3-376b-4f3a-9f12-000000000007}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PUBLIC ConfigureFrames : BOOL
+VAR_INPUT
+    stWorldBase, stBaseCustom : ST_TransformMatrix;
+    bWorld, bCustom           : BOOL;
+END_VAR
+
+VAR
+    lease : ST_MotionLease;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[lease := GetMotionLease();
+IF lease.bLocked OR NOT ConfirmStopped() OR (GetState() <> E_ComponentState.READY) THEN RETURN;
+END_IF
+ConfigureFrames := _frames.Configure(stWorldBase, stBaseCustom, bWorld, bCustom);
+]]></ST></Implementation></Method>
+<Method Name="ConvertPoseToBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000008}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseToBRF : BOOL
+VAR_INPUT
+    stPose : ST_Pose;
+    eFrame : E_RefFrame;
+END_VAR
+
+VAR_OUTPUT
+    stResult : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[ConvertPoseToBRF := _frames.ConvertPoseToBRF(stPose, eFrame, stResult => stResult);
+]]></ST></Implementation></Method>
+<Method Name="ConvertPoseFromBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000009}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseFromBRF : BOOL
+VAR_INPUT
+    stPose : ST_Pose;
+    eFrame : E_RefFrame;
+END_VAR
+
+VAR_OUTPUT
+    stResult : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[ConvertPoseFromBRF := _frames.ConvertPoseFromBRF(stPose, eFrame, stResult => stResult);
+]]></ST></Implementation></Method>
+<Method Name="ResolveCommand" Id="{d421c9a3-376b-4f3a-9f12-00000000000a}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PROTECTED ResolveCommand : BOOL
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+
+VAR_OUTPUT
+    resolved : ST_CommandRequest;
+END_VAR
+
+VAR
+    stTarget : ST_Target;
+    sPoint   : STRING(80);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[resolved := stCommand;
+CASE stCommand.eCommand OF
+    E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition:
+        IF stCommand.eCommand = E_Commands.MoveToHomePosition THEN sPoint := sHomePoint;
+        ELSE sPoint                                                       := sSafePoint;
+        END_IF
+        IF sPoint = '' THEN RETURN;
+        END_IF
+        IF PM.Load(sPoint, LoadedTarget => stTarget) <> E_Result.SUCCESS THEN RETURN;
+        END_IF
+        resolved.stSettings.Target := stTarget;
+        resolved.eCommand          := NamedMoveCommand();
+END_CASE
+ResolveCommand := TRUE;
+]]></ST></Implementation></Method>
+<Method Name="NamedMoveCommand" Id="{d421c9a3-376b-4f3a-9f12-00000000000b}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PROTECTED NamedMoveCommand : E_Commands
+]]></Declaration><Implementation><ST><![CDATA[NamedMoveCommand := E_Commands.MoveJ;
+]]></ST></Implementation></Method>
+<Method Name="ResolveAbsoluteTarget" Id="{d421c9a3-376b-4f3a-9f12-00000000000c}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PROTECTED ResolveAbsoluteTarget : BOOL
+VAR_INPUT
+    stTarget : ST_Target;
+END_VAR
+
+VAR_OUTPUT
+    stResult : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[ResolveAbsoluteTarget := _frames.ConvertPoseToBRF(stTarget.pose, stTarget.ref_frame, stResult => stResult);
+]]></ST></Implementation></Method>
+<Method Name="ResolveRelativeTarget" Id="{d421c9a3-376b-4f3a-9f12-00000000000d}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PROTECTED ResolveRelativeTarget : BOOL
+VAR_INPUT
+    stDelta : ST_Pose;
+    eFrame  : E_RefFrame;
+END_VAR
+
+VAR_OUTPUT
+    stResult : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+END_IF
+ResolveRelativeTarget := _frames.ResolveRelativeTarget(stMotionStatus.stTCPPosition,
+                                                       stDelta,
+                                                       eFrame,
+                                                       stResult => stResult);
+]]></ST></Implementation></Method>
+<Method Name="Homing" Id="{d421c9a3-376b-4f3a-9f12-00000000000e}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC Homing : BOOL
+VAR_INPUT
+    nCommandId   : UINT;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand      := E_Commands.Homing;
+cmd.stSettings.ID := nCommandId;
+cmd.nMotionToken  := nMotionToken;
+Homing            := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveToHomePosition" Id="{d421c9a3-376b-4f3a-9f12-00000000000f}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToHomePosition : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand       := E_Commands.MoveToHomePosition;
+cmd.stSettings     := stSettings;
+cmd.nMotionToken   := nMotionToken;
+MoveToHomePosition := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveToSafePosition" Id="{d421c9a3-376b-4f3a-9f12-000000000010}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToSafePosition : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand       := E_Commands.MoveToSafePosition;
+cmd.stSettings     := stSettings;
+cmd.nMotionToken   := nMotionToken;
+MoveToSafePosition := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+<Method Name="MoveToName" Id="{d421c9a3-376b-4f3a-9f12-000000000011}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToName : BOOL
+VAR_INPUT
+    sName        : STRING(80);
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings   := stSettings;
+cmd.eCommand     := NamedMoveCommand();
+cmd.nMotionToken := nMotionToken;
+IF PM.Load(sName, LoadedTarget => cmd.stSettings.Target) <> E_Result.SUCCESS THEN RETURN;
+END_IF
+MoveToName := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+      <Method Name="ConvertEditedPoint" Id="{e42dbeab-9125-4e98-b630-00000000000f}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC ConvertEditedPoint : BOOL
+VAR_INPUT
+    eFrame : E_RefFrame;
+END_VAR
+
+VAR
+    p       : ST_StoredPoint;
+    a, b, c : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+END_IF
+a.x     := p.x;
+a.y     := p.y;
+a.z     := p.z;
+a.roll  := p.rx;
+a.pitch := p.ry;
+a.yaw   := p.rz;
+IF NOT ConvertPoseToBRF(a, p.ref_frame, stResult => b) THEN RETURN;
+END_IF
+IF NOT ConvertPoseFromBRF(b, eFrame, stResult => c) THEN RETURN;
+END_IF
+ConvertEditedPoint := PM.ReplaceEditPose(c, eFrame);
+]]></ST></Implementation></Method>
+    <Method Name="TouchupEditedPoint" Id="{e42dbeab-9125-4e98-b630-000000000010}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC TouchupEditedPoint : BOOL
+VAR
+    p    : ST_StoredPoint;
+    pose : ST_Pose;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+END_IF
+IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+END_IF
+IF NOT ConvertPoseFromBRF(stMotionStatus.stTCPPosition, p.ref_frame, stResult => pose) THEN RETURN;
+END_IF
+TouchupEditedPoint := PM.Touchup(pose);
+]]></ST></Implementation></Method>
+    <Method Name="MoveToEditedPoint" Id="{e42dbeab-9125-4e98-b630-000000000011}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC MoveToEditedPoint : BOOL
+VAR_INPUT
+    stSettings   : ST_Command_Settings;
+    nMotionToken : UDINT;
+END_VAR
+
+VAR
+    p   : ST_StoredPoint;
+    cmd : ST_CommandRequest;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+END_IF
+cmd.stSettings                   := stSettings;
+cmd.nMotionToken                 := nMotionToken;
+cmd.eCommand                     := NamedMoveCommand();
+cmd.stSettings.Target.ref_frame  := p.ref_frame;
+cmd.stSettings.Target.pose.x     := p.x;
+cmd.stSettings.Target.pose.y     := p.y;
+cmd.stSettings.Target.pose.z     := p.z;
+cmd.stSettings.Target.pose.roll  := p.rx;
+cmd.stSettings.Target.pose.pitch := p.ry;
+cmd.stSettings.Target.pose.yaw   := p.rz;
+MoveToEditedPoint                := SubmitCommand(cmd);
+]]></ST></Implementation></Method>
+      <Method Name="NextDeviceCommandId" Id="{e9b91f70-bb2a-4df8-a511-000000000023}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC NextDeviceCommandId : UINT
+VAR
+    native : ST_CommandStatus;
+    last   : UINT;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+END_IF
+native                                   := _boundComm.GetCommandStatus();
+last                                     := MAX(_lastCommandId, native.nCommandID);
+IF last < 65535 THEN NextDeviceCommandId := last + 1;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="HMI_UpdateStatus" Id="{13bf1b60-deb7-4244-ba83-1008b1f21d82}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_MOTIONDEVICE_S.stUnitStatus := GetUnitStatus();
+HMI_MOTIONDEVICE_S.stMotionStatus := GetMotionStatus();
+HMI_MOTIONDEVICE_S.stMotionEvidence := GetMotionEvidence();
+HMI_MOTIONDEVICE_S.stStopStatus := GetStopStatus();
+HMI_MOTIONDEVICE_S.stCommandResult := GetCommandResult(_lastCommandId);
+HMI_MOTIONDEVICE_S.bOperational := Operational();
+HMI_MOTIONDEVICE_S.bHmiMotionPending := _hmiMotionToken <> 0;
+HMI_MOTIONDEVICE_S.stLastResult := GetRequestResult(HMI_MOTIONDEVICE_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{eb173657-3569-4fd3-a740-fb4ec4334040}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_MOTIONDEVICE_C;
+    req : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_MOTIONDEVICE_C;
+HMI_MOTIONDEVICE_C.bStopMotion := FALSE;
+HMI_MOTIONDEVICE_C.bHoming := FALSE;
+HMI_MOTIONDEVICE_C.bMoveHome := FALSE;
+HMI_MOTIONDEVICE_C.bMoveSafe := FALSE;
+HMI_MOTIONDEVICE_C.bMoveToPoint := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF _hmiMotionToken <> 0 THEN
+    IF NOT HasMotionLease(_hmiMotionToken) THEN _hmiMotionToken := 0;
+    ELSIF ReleaseMotion(_hmiMotionToken) = E_Result.SUCCESS THEN _hmiMotionToken := 0; END_IF
+END_IF
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
+IF c.bStopMotion THEN
+    HMI_ReadControl := TRUE;
+    IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN HMI_MOTIONDEVICE_S.stLastReceipt := StopMotion(req); END_IF
+    RETURN;
+END_IF
+IF NOT (c.bHoming OR c.bMoveHome OR c.bMoveSafe OR c.bMoveToPoint) THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+HMI_MOTIONDEVICE_S.bLastAccepted := FALSE;
+IF NOT HMI_BeginManualMotion() THEN RETURN; END_IF
+c.stSettings.ID := NextDeviceCommandId();
+IF c.stSettings.ID = 0 THEN RETURN; END_IF
+IF c.bHoming THEN HMI_MOTIONDEVICE_S.bLastAccepted := Homing(c.stSettings.ID, _hmiMotionToken);
+ELSIF c.bMoveHome THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToHomePosition(c.stSettings, _hmiMotionToken);
+ELSIF c.bMoveSafe THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToSafePosition(c.stSettings, _hmiMotionToken);
+ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPointName, c.stSettings, _hmiMotionToken); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_BeginManualMotion" Id="{3f9b3856-194f-4743-b141-834e28000237}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_BeginManualMotion : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN RETURN; END_IF
+_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, nHmiCallerId);
+HMI_BeginManualMotion := _hmiMotionToken <> 0;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

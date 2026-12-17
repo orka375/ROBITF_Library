@@ -1,0 +1,160 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_A4_Gripper_Robot" Id="{af64b3c9-82d1-4e95-a731-000000000034}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Gripper_Robot EXTENDS FB_D3_Gripper
+
+VAR_INPUT
+    bNativeConfigured : BOOL;
+    ROBOT             : I_Manipulator;
+    nMotionToken      : UDINT; // Application-owned existing lease.
+    nCommandId        : UINT; // Fresh ID from the sole robot command scheduler.
+    nOutputPin        : UINT;
+END_VAR
+
+VAR_OUTPUT
+    bNativeRequestValid  : BOOL;
+    bNativeGripTarget    : BOOL;
+    bRobotCommandPending : BOOL;
+    bRobotStopRequired   : BOOL; // Owner must request correlated StopMotion if permission is lost in flight.
+    nSubmittedCommandId  : UINT;
+END_VAR
+
+VAR
+    _identity               : ST_ComponentIdentity;
+    _lastAdapterCycle       : UDINT;
+    _issued, _commandOK     : BOOL;
+    _boundRobot             : I_Manipulator;
+    _result                 : ST_CommandResult;
+    _command, _emptyCommand : ST_CommandRequest;
+    _robotMotion            : ST_MotionStatus;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+]]></ST></Implementation>
+    <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000020}" />
+    <Folder Name="02_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000021}" />
+    <Folder Name="03_Actuation" Id="{7eec2abd-72f5-4f17-8925-000000000022}" />
+    <Method Name="ServiceCycle" Id="{af64b3c9-82d1-4e95-a731-000000000035}" FolderPath="01_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_identity := GetIdentity();
+IF (_identity.nComponentId = 0) OR (stContext.nHostId <> _identity.nComponentId) OR (stContext.nCycleId = 0)
+    OR (stContext.nCycleId = _lastAdapterCycle) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
+END_IF
+_lastAdapterCycle := stContext.nCycleId;
+IF bRobotCommandPending AND (_boundRobot <> 0) THEN
+    _result      := _boundRobot.GetCommandResult(nSubmittedCommandId);
+    _robotMotion := _boundRobot.GetMotionStatus();
+    IF _result.bValid AND (_result.nCommandId = nSubmittedCommandId) THEN
+        IF (_result.eProgress = E_Progress.FINALIZED) AND (_result.eResult = E_Result.SUCCESS) THEN
+            _commandOK           := TRUE;
+            bRobotCommandPending := FALSE;
+        ELSIF (_result.eProgress = E_Progress.ABORTED) OR (_result.eResult = E_Result.FAILURE)
+            OR (_result.eResult = E_Result.ERROR) THEN
+            _commandOK                                                                               := FALSE;
+            IF _robotMotion.bFeedbackValid AND _robotMotion.bMotionStopped THEN bRobotCommandPending := FALSE;
+            END_IF
+            ReportFault(413, 'Robot gripper output command failed');
+        END_IF
+    END_IF
+END_IF
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT NativeConfigured() THEN ReportFault(410,
+                                                                                         'Native gripper not configured');
+END_IF
+IF bBusy AND NOT _issued THEN
+    IF ((bGripTarget AND bGripFeedback AND NOT bReleaseFeedback) OR (NOT bGripTarget AND bReleaseFeedback
+        AND NOT bGripFeedback)) AND bActuatorStopped AND bToolFeedbackValid THEN
+        _issued    := TRUE;
+        _commandOK := TRUE;
+    ELSIF NativeConfigured() AND bActuationPermitted AND bToolFeedbackValid AND TCPReady() AND (GetState()
+        = E_ComponentState.EXECUTING)
+        AND NOT bRobotCommandPending AND (nCommandId > nSubmittedCommandId) AND (nMotionToken <> 0) THEN
+        IF ROBOT.HasMotionLease(nMotionToken) AND (ROBOT.GetActiveToolId() = _identity.nComponentId) THEN
+            _command                   := _emptyCommand;
+            _command.eCommand          := GripCommand();
+            _command.stSettings.ID     := nCommandId;
+            _command.stSettings.Pin    := nOutputPin;
+            _command.stSettings.bValue := bGripTarget = GetAppliedGripLevel();
+            _command.nMotionToken      := nMotionToken;
+            _issued                    := TRUE;
+            _commandOK                 := FALSE;
+            nSubmittedCommandId        := nCommandId;
+            _boundRobot                := ROBOT;
+            bRobotCommandPending       := _boundRobot.SubmitCommand(_command);
+            IF NOT bRobotCommandPending THEN ReportFault(412, 'Robot gripper command rejected');
+            END_IF
+        END_IF
+    END_IF
+END_IF
+SUPER^.ServiceCycle(stContext);
+bRobotStopRequired := bRobotCommandPending AND (NOT bBusy OR NOT bActuationPermitted OR NOT bToolFeedbackValid
+    OR NOT NativeConfigured() OR (ROBOT <> _boundRobot));
+bNativeRequestValid := NativeConfigured() AND bActuationRequest AND bActuationPermitted
+                       AND bToolFeedbackValid;
+bNativeGripTarget                                      := bGripTarget;
+IF NOT bBusy AND NOT bRobotCommandPending THEN _issued := FALSE;
+    _commandOK := FALSE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+      <Method Name="NativeConfigured" Id="{afbf9130-a858-4e9a-a1d0-000000000004}" FolderPath="02_Configuration\">
+      <Declaration><![CDATA[METHOD PROTECTED NativeConfigured : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[NativeConfigured := bNativeConfigured AND (ROBOT <> 0) AND (nOutputPin <= 7);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripCommand" Id="{afbf9130-a858-4e9a-a1d0-000000000005}" FolderPath="03_Actuation\">
+      <Declaration><![CDATA[METHOD PROTECTED GripCommand : E_Commands
+]]></Declaration>
+      <Implementation><ST><![CDATA[GripCommand := E_Commands.SetDO;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ActuationCompletionConfirmed" Id="{afbf9130-a858-4e9a-a1d0-000000000006}" FolderPath="03_Actuation\">
+      <Declaration><![CDATA[METHOD PROTECTED ActuationCompletionConfirmed : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ActuationCompletionConfirmed := _issued AND _commandOK AND NOT bRobotCommandPending;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{afbf9130-a858-4e9a-a1d0-000000000007}" FolderPath="01_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[OnReadyCheck := SUPER^.OnReadyCheck() AND NativeConfigured();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{afbf9130-a858-4e9a-a1d0-000000000008}" FolderPath="01_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[ConfirmStopped := SUPER^.ConfirmStopped() AND NOT bRobotCommandPending;
+]]></ST></Implementation>
+    </Method>
+      <Method Name="Grip" Id="{d9b6b5ac-9622-4e64-96cf-000000000002}" FolderPath="03_Actuation\">
+      <Declaration><![CDATA[METHOD PUBLIC Grip : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF bRobotCommandPending THEN Grip.nRequestId := stRequest.nRequestId;
+    Grip.sReason := 'Prior native output command unresolved';
+    RETURN;
+END_IF
+Grip := SUPER^.Grip(stRequest);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Release" Id="{d9b6b5ac-9622-4e64-96cf-000000000003}" FolderPath="03_Actuation\">
+      <Declaration><![CDATA[METHOD PUBLIC Release : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF bRobotCommandPending THEN Release.nRequestId := stRequest.nRequestId;
+    Release.sReason := 'Prior native output command unresolved';
+    RETURN;
+END_IF
+Release := SUPER^.Release(stRequest);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

@@ -1,0 +1,396 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_A0_Transport_Xenax" Id="{de8c83c2-ecfd-4f4e-b56d-000000000002}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Xenax
+
+VAR_INPUT
+    stRequest                    : ST_NativeRequest;
+    bHardwareEnabled             : BOOL;
+    bPowerEnable                 : BOOL;
+    bRemoteAuthority             : BOOL;
+    bNativeFeedbackValid         : BOOL;
+    nNativeSampleSequence        : UDINT; // Actual NC/fieldbus sample generation, supplied by application.
+    bResetPermitted              : BOOL;
+    bControllerDisabledConfirmed : BOOL; // Independent native disabled-state evidence.
+    bHomedFeedback               : BOOL;
+    fStopVelocityTolerance       : LREAL := 0.000001;
+    nReferenceMode               : USINT := 0; // Configure according to the installed JS_MC library.
+    nDriveErrorCode              : UDINT; // Native drive error from the commissioned diagnostic channel.
+    nDriveErrorSubCode           : UDINT;
+END_VAR
+
+VAR_IN_OUT
+    Init : JS_MC_Init;
+END_VAR
+
+VAR_OUTPUT
+    stFeedback : ST_NativeFeedback;
+END_VAR
+
+VAR
+    _cyclicIn         : JS_MC_CyclicIn;
+    _cyclicOut        : JS_MC_CyclicOut;
+    _readError        : JS_MC_ReadAxisError;
+    _collector        : JS_MC_AxisErrorCollector;
+    _startupScans     : UINT;
+    _axisFault        : BOOL;
+    _axisFaultCode    : UDINT;
+    _power            : JS_MC_Power;
+    _reset            : JS_MC_Reset;
+    _absolute         : MC_MoveAbsolute;
+    _relative         : MC_MoveRelative;
+    _home             : JS_MC_Reference;
+    _stop             : JS_MC_Stop;
+    _lastRequest      : UDINT;
+    _connected        : BOOL;
+    _valid            : BOOL;
+    _fresh            : BOOL;
+    _powerInhibit     : BOOL := TRUE;
+    _move             : BOOL;
+    _resetExecute     : BOOL;
+    _resetAwaitClear  : BOOL;
+    _stopExecute      : BOOL;
+    _stopAwaitRelease : BOOL;
+    _stopConfirmed    : BOOL;
+    _stopRequested    : BOOL;
+    _stopSequence     : UDINT;
+    _resetSequence    : UDINT;
+    _active           : ST_NativeRequest;
+    _busy             : BOOL;
+    _done             : BOOL;
+    _error            : BOOL;
+    _aborted          : BOOL;
+    _errorId          : UDINT;
+    _nativeBusy       : BOOL;
+    _stationary       : BOOL;
+    _faultCode        : UDINT;
+    _faultLatched     : BOOL;
+    _lastSample       : UDINT;
+    _commandAccepted  : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// One transport instance per axis and one cyclic owner. Do not map this FB to a safety function.
+// JS_MC cyclic input and output bracket every native operation.
+// The linked Init instance is owned by this transport, not a second task.
+Init.OperationMode := gcJS_MC.jsmcMODE_CYCLIC_SYNC;
+Init();
+IF NOT Init.Valid OR (Init.pstAxis = 0) THEN
+    _startupScans                            := 0;
+    _connected                               := FALSE;
+    _move                                    := FALSE;
+    _powerInhibit                            := TRUE;
+    _resetExecute                            := FALSE;
+    _resetAwaitClear                         := FALSE;
+    _stopExecute                             := FALSE;
+    _stopAwaitRelease                        := FALSE;
+    _stopRequested                           := FALSE;
+    _stopConfirmed                           := FALSE;
+    stFeedback.stController.bConnected       := FALSE;
+    stFeedback.stController.bOperational     := FALSE;
+    stFeedback.stController.bControllerReady := FALSE;
+    stFeedback.stFeedback.bValid             := FALSE;
+    stFeedback.stEvidence.bFeedbackValid     := FALSE;
+    stFeedback.stEvidence.bVelocityValid     := FALSE;
+    stFeedback.stMotion.bFeedbackValid       := FALSE;
+    stFeedback.stMotion.bMotionStopped       := FALSE;
+    stFeedback.stStop.bFeedbackValid         := FALSE;
+    stFeedback.stStop.bStandstillVerified    := FALSE;
+    RETURN;
+END_IF
+_cyclicIn(Enable := bHardwareEnabled AND (_startupScans >= 2), pstAxis := Init.pstAxis);
+IF _startupScans < 2 THEN _startupScans := _startupScans + 1;
+END_IF
+IF NOT _cyclicIn.Valid OR _cyclicIn.Error THEN
+    _connected                               := FALSE;
+    _move                                    := FALSE;
+    _powerInhibit                            := TRUE;
+    _power.Enable                            := FALSE;
+    _home.Execute                            := FALSE;
+    _stop.Execute                            := FALSE;
+    _reset.Execute                           := FALSE;
+    _resetExecute                            := FALSE;
+    _resetAwaitClear                         := FALSE;
+    _stopExecute                             := FALSE;
+    _stopAwaitRelease                        := FALSE;
+    _stopRequested                           := FALSE;
+    _stopConfirmed                           := FALSE;
+    stFeedback.stController.bConnected       := FALSE;
+    stFeedback.stController.bOperational     := FALSE;
+    stFeedback.stController.bControllerReady := FALSE;
+    stFeedback.stFeedback.bValid             := FALSE;
+    stFeedback.stEvidence.bFeedbackValid     := FALSE;
+    stFeedback.stEvidence.bVelocityValid     := FALSE;
+    stFeedback.stMotion.bFeedbackValid       := FALSE;
+    stFeedback.stMotion.bMotionStopped       := FALSE;
+    stFeedback.stStop.bFeedbackValid         := FALSE;
+    stFeedback.stStop.bStandstillVerified    := FALSE;
+    _cyclicOut(pstAxis := Init.pstAxis);
+    RETURN;
+END_IF
+Init.pstAxis^.AxisRef.ReadStatus();
+_readError(Enable := TRUE, pstAxis := Init.pstAxis);
+_axisFault                                  := _readError.AxisError OR Init.pstAxis^.AxisRef.Status.Error;
+_axisFaultCode                              := Init.pstAxis^.AxisRef.Status.ErrorID;
+IF nDriveErrorCode <> 0 THEN _axisFaultCode := nDriveErrorCode;
+END_IF
+_valid := bHardwareEnabled AND bNativeFeedbackValid AND (Init.pstAxis^.AxisRef.NcToPlc.AxisId <> 0)
+          AND (nNativeSampleSequence <> 0) AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActPos) <= 1.0E12)
+          AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo) <= 1.0E12);
+_fresh                     := _valid AND (nNativeSampleSequence <> _lastSample);
+IF _fresh THEN _lastSample := nNativeSampleSequence;
+END_IF
+IF NOT bPowerEnable THEN _powerInhibit := FALSE;
+END_IF
+IF NOT _valid OR NOT bRemoteAuthority OR _axisFault OR _faultLatched THEN _powerInhibit := TRUE;
+END_IF
+IF NOT _valid THEN
+    _connected                                    := FALSE;
+    _move                                         := FALSE;
+    _resetExecute                                 := FALSE;
+    _resetAwaitClear                              := FALSE;
+    _stopExecute                                  := FALSE;
+    _stopAwaitRelease                             := FALSE;
+    _stopRequested                                := FALSE;
+    _stopConfirmed                                := FALSE;
+    stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
+END_IF
+_nativeBusy := _absolute.Busy OR _relative.Busy OR _home.Busy;
+_stationary := _valid AND (fStopVelocityTolerance > 0.0)
+               AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo) <= fStopVelocityTolerance) AND NOT _nativeBusy;
+IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
+    // Consume each envelope once. A rejected command has correlated terminal feedback.
+    _lastRequest                 := stRequest.nSequence;
+    stFeedback.nAcceptedSequence := _lastRequest;
+    CASE stRequest.eAction OF
+        E_NativeAction.Connect:
+            _connected := TRUE;
+        E_NativeAction.Disconnect:
+            IF _stationary AND NOT _move AND NOT _stopExecute AND NOT _stopAwaitRelease AND NOT _resetExecute
+                AND NOT _resetAwaitClear THEN
+                _connected    := FALSE;
+                _powerInhibit := TRUE;
+            END_IF
+        E_NativeAction.Command:
+            IF NOT _move AND NOT _nativeBusy AND NOT _stopRequested AND NOT _stopExecute
+                AND NOT _stopAwaitRelease
+                AND NOT _resetExecute AND NOT _resetAwaitClear AND _connected AND bRemoteAuthority
+                AND (_power.Status AND _power.Valid)
+                AND NOT _powerInhibit AND NOT _axisFault AND NOT _faultLatched
+                AND (stRequest.nCommandId <> 0) AND (stRequest.nOpcode >= 1) AND (stRequest.nOpcode <= 3)
+                AND ((stRequest.nOpcode = 3) OR (bHomedFeedback AND (stRequest.fVelocity > 0.0)
+                AND (stRequest.fAcceleration > 0.0)
+                AND (stRequest.fDeceleration > 0.0) AND (stRequest.fJerk > 0.0)
+                AND (ABS(stRequest.aArguments[1]) <= 1.0E9))) THEN
+                _active                                    := stRequest;
+                _move                                      := TRUE;
+                _commandAccepted                           := FALSE;
+                _stopConfirmed                             := FALSE;
+                stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
+                stFeedback.stCommand.eState                := E_NativeCommandState.eNone;
+                stFeedback.stCommand.nErrorId              := 0;
+                stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
+            ELSIF NOT _move AND NOT _nativeBusy THEN
+                stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
+                stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
+                stFeedback.stFeedback.nOutcomeCommandId    := stRequest.nCommandId;
+                stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.NotExecuted;
+                stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+            END_IF
+        E_NativeAction.Stop, E_NativeAction.Abort:
+            IF NOT _stopRequested AND NOT _stopExecute AND NOT _stopAwaitRelease THEN
+                _stopRequested := TRUE;
+                _stopConfirmed := FALSE;
+                _stopSequence := stRequest.nStopSequence;
+                _move := FALSE;
+                stFeedback.stStop.nStopSequence := _stopSequence;
+                stFeedback.stStop.eProgress := E_Progress.RUNNING;
+                stFeedback.stStop.bStandstillVerified := FALSE;
+                IF (_power.Status AND _power.Valid) AND NOT _axisFault THEN _stopExecute := TRUE;
+                END_IF
+            END_IF
+        E_NativeAction.Reset:
+            IF bResetPermitted AND _connected AND bRemoteAuthority AND _stationary AND NOT _move
+                AND NOT _stopRequested
+                AND NOT _stopExecute AND NOT _stopAwaitRelease AND NOT _resetExecute AND NOT _resetAwaitClear
+                AND (stRequest.eRecoveryAction = E_ErrorRecovery.ResetError)
+                AND (stRequest.nRecoveryActionSequence <> 0) THEN
+                _resetExecute                                 := TRUE;
+                _resetSequence                                := stRequest.nRecoveryActionSequence;
+                stFeedback.stFeedback.bRecoveryActionComplete := FALSE;
+                _powerInhibit                                 := TRUE;
+            END_IF
+    END_CASE
+END_IF
+// A revoked functional permission never starts new work. Safety-rated stopping belongs outside this FB.
+IF _move AND (NOT bRemoteAuthority OR NOT bPowerEnable OR _axisFault OR NOT _valid) THEN
+    _move                             := FALSE;
+    _powerInhibit                     := TRUE;
+    _faultLatched                     := TRUE;
+    IF _faultCode = 0 THEN _faultCode := _axisFaultCode;
+    END_IF
+    stFeedback.stCommand.eState := E_NativeCommandState.eError;
+END_IF
+_power(pstAxis         := Init.pstAxis,
+       Enable          := _connected AND _valid AND bPowerEnable AND bRemoteAuthority AND NOT _powerInhibit,
+       Enable_Positive := TRUE,
+       Enable_Negative := TRUE,
+       OVERRIDE        := 100);
+_reset(pstAxis := Init.pstAxis, Execute := _resetExecute);
+_absolute(Axis         := Init.pstAxis^.AxisRef,
+          Execute      := _move AND (_active.nOpcode = 1),
+          Position     := _active.aArguments[1],
+          Velocity     := _active.fVelocity,
+          Acceleration := _active.fAcceleration,
+          Deceleration := _active.fDeceleration,
+          Jerk         := _active.fJerk);
+_relative(Axis         := Init.pstAxis^.AxisRef,
+          Execute      := _move AND (_active.nOpcode = 2),
+          Distance     := _active.aArguments[1],
+          Velocity     := _active.fVelocity,
+          Acceleration := _active.fAcceleration,
+          Deceleration := _active.fDeceleration,
+          Jerk         := _active.fJerk);
+_home(pstAxis := Init.pstAxis, Execute := _move AND (_active.nOpcode = 3), ReferenceMode := nReferenceMode);
+_stop(pstAxis := Init.pstAxis, Execute := _stopExecute);
+_collector(pstAxis := Init.pstAxis);
+_nativeBusy := _absolute.Busy OR _relative.Busy OR _home.Busy;
+_stationary := _valid AND (fStopVelocityTolerance > 0.0) AND (ABS(Init.pstAxis^.AxisRef.NcToPlc.ActVelo)
+    <= fStopVelocityTolerance) AND NOT _nativeBusy;
+IF _move THEN
+    CASE _active.nOpcode OF
+        1 : _busy := _absolute.Busy;
+        _done    := _absolute.Done;
+        _error   := _absolute.Error;
+        _aborted := _absolute.CommandAborted;
+        _errorId := _absolute.ErrorID;
+        2 : _busy := _relative.Busy;
+        _done    := _relative.Done;
+        _error   := _relative.Error;
+        _aborted := _relative.CommandAborted;
+        _errorId := _relative.ErrorID;
+        3 : _busy := _home.Busy;
+        _done    := _home.Done;
+        _error   := _home.Error;
+        _aborted := _home.CommandAborted;
+        _errorId := _axisFaultCode;
+    END_CASE
+    IF _error OR _aborted THEN
+        _move                         := FALSE;
+        _faultLatched                 := TRUE;
+        _faultCode                    := _errorId;
+        stFeedback.stCommand.eState   := E_NativeCommandState.eError;
+        stFeedback.stCommand.nErrorId := _errorId;
+    ELSIF _done THEN
+        _move                                      := FALSE;
+        stFeedback.stCommand.eState                := E_NativeCommandState.eCompleted;
+        stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
+        stFeedback.stFeedback.nOutcomeCommandId    := _active.nCommandId;
+        stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.Completed;
+    ELSIF _busy THEN
+        IF _commandAccepted THEN stFeedback.stCommand.eState := E_NativeCommandState.eRunning;
+        ELSE stFeedback.stCommand.eState                     := E_NativeCommandState.eAcknowledged;
+            _commandAccepted := TRUE;
+        END_IF
+    END_IF
+END_IF
+IF _stopRequested THEN
+    IF _stop.Error THEN
+        _stopExecute                := FALSE;
+        _stopRequested              := FALSE;
+        _stopConfirmed              := FALSE;
+        _faultLatched               := TRUE;
+        _faultCode                  := _axisFaultCode;
+        stFeedback.stStop.eProgress := E_Progress.ABORTED;
+    ELSIF NOT _stopExecute AND NOT _stopAwaitRelease AND _fresh AND bControllerDisabledConfirmed
+        AND NOT (_power.Status AND _power.Valid) AND _stationary THEN
+        _stopRequested              := FALSE;
+        _stopConfirmed              := TRUE;
+        stFeedback.stStop.eProgress := E_Progress.FINALIZED;
+        IF stFeedback.stCommand.eState
+            <> E_NativeCommandState.eCompleted THEN stFeedback.stCommand.eState := E_NativeCommandState.eFailed;
+        END_IF
+    ELSIF _stopExecute AND _stop.Done AND _stationary THEN
+        _stopExecute      := FALSE;
+        _stopAwaitRelease := TRUE;
+    ELSIF _stopAwaitRelease AND NOT _stop.Done AND _stationary THEN
+        _stopAwaitRelease           := FALSE;
+        _stopRequested              := FALSE;
+        _stopConfirmed              := TRUE;
+        stFeedback.stStop.eProgress := E_Progress.FINALIZED;
+        IF stFeedback.stCommand.eState <> E_NativeCommandState.eCompleted THEN
+            stFeedback.stCommand.eState := E_NativeCommandState.eFailed;
+        END_IF
+    END_IF
+END_IF
+IF _resetExecute THEN
+    IF _reset.Error THEN
+        _resetExecute := FALSE;
+        _faultLatched := TRUE;
+        _faultCode    := _axisFaultCode;
+    ELSIF _reset.Done THEN _resetExecute := FALSE;
+        _resetAwaitClear := TRUE;
+    END_IF
+ELSIF _resetAwaitClear AND NOT _axisFault AND NOT _reset.Done AND _fresh THEN
+    _resetAwaitClear                               := FALSE;
+    _faultLatched                                  := FALSE;
+    _faultCode                                     := 0;
+    stFeedback.stFeedback.bRecoveryActionComplete  := TRUE;
+    stFeedback.stFeedback.eCompletedRecoveryAction := E_ErrorRecovery.ResetError;
+    stFeedback.stFeedback.nRecoveryActionSequence  := _resetSequence;
+END_IF
+IF _axisFault THEN _faultLatched := TRUE;
+    _faultCode := _axisFaultCode;
+END_IF
+IF _power.Error THEN _faultLatched := TRUE;
+    _faultCode := _axisFaultCode;
+END_IF
+stFeedback.stController.bConnected       := _connected AND _valid;
+stFeedback.stController.bOperational     := stFeedback.stController.bConnected;
+stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _faultLatched
+                                            AND NOT _axisFault;
+stFeedback.stFeedback.bValid                              := stFeedback.stController.bConnected;
+stFeedback.stFeedback.nSequence                           := _lastSample;
+IF bRemoteAuthority THEN stFeedback.stFeedback.eAuthority := E_ControlAuthority.Remote;
+ELSE stFeedback.stFeedback.eAuthority                     := E_ControlAuthority.Local;
+END_IF
+stFeedback.stFeedback.bNativeQueueEmpty := _stationary AND NOT _move AND NOT _stopRequested
+                                           AND NOT _stopExecute AND NOT _stopAwaitRelease;
+stFeedback.stFeedback.bFaultActive     := _faultLatched OR _axisFault;
+stFeedback.stFeedback.nNativeErrorCode := _faultCode;
+stFeedback.stFeedback.nNativeErrors    := 0;
+IF stFeedback.stFeedback.bFaultActive THEN
+    stFeedback.stFeedback.nNativeErrors                                         := 1;
+    stFeedback.stFeedback.aNativeErrors[1].bActive                              := TRUE;
+    IF nDriveErrorCode <> 0 THEN stFeedback.stFeedback.aNativeErrors[1].eSource := E_ErrorSource.Drive;
+    ELSE stFeedback.stFeedback.aNativeErrors[1].eSource                         := E_ErrorSource.Controller;
+    END_IF
+    stFeedback.stFeedback.aNativeErrors[1].nCode    := _faultCode;
+    stFeedback.stFeedback.aNativeErrors[1].nSubCode := nDriveErrorSubCode;
+END_IF
+stFeedback.stCommand.bValid                := stFeedback.stController.bConnected;
+stFeedback.stUnit.bPowered                 := _valid AND (_power.Status AND _power.Valid);
+stFeedback.stUnit.bHomed                   := _valid AND bHomedFeedback;
+stFeedback.stUnit.bError                   := stFeedback.stFeedback.bFaultActive;
+stFeedback.stEvidence.bFeedbackValid       := stFeedback.stController.bConnected;
+stFeedback.stEvidence.bVelocityValid       := stFeedback.stEvidence.bFeedbackValid;
+stFeedback.stEvidence.bWithinStopTolerance := _stationary;
+stFeedback.stEvidence.bNativeMotionActive  := _nativeBusy OR _move;
+stFeedback.stEvidence.eState               := E_MotionEvidence.eUnknown;
+IF stFeedback.stEvidence.bFeedbackValid THEN
+    IF _stationary THEN stFeedback.stEvidence.eState := E_MotionEvidence.eStationary;
+    ELSE stFeedback.stEvidence.eState                := E_MotionEvidence.eMoving;
+    END_IF
+END_IF
+stFeedback.stMotion.bFeedbackValid := stFeedback.stEvidence.bFeedbackValid;
+stFeedback.stMotion.bMotionStopped := stFeedback.stMotion.bFeedbackValid AND _stationary;
+stFeedback.stMotion.bMoving := stFeedback.stMotion.bFeedbackValid AND NOT _stationary;
+stFeedback.stMotion.stTCPPosition.x := Init.pstAxis^.AxisRef.NcToPlc.ActPos;
+stFeedback.stMotion.stTCPVelocity.x := Init.pstAxis^.AxisRef.NcToPlc.ActVelo;
+stFeedback.stMotion.stJointPosition.joint1 := Init.pstAxis^.AxisRef.NcToPlc.ActPos;
+stFeedback.stMotion.stJointVelocity.joint1 := Init.pstAxis^.AxisRef.NcToPlc.ActVelo;
+stFeedback.stStop.bFeedbackValid := stFeedback.stEvidence.bFeedbackValid AND (_stopSequence <> 0);
+stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _stationary;
+_cyclicOut(pstAxis := Init.pstAxis);
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

@@ -23,25 +23,25 @@
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="POUs\Points\FB_PalletManager.TcPOU">
+    <Compile Include="POUs\Points\FB_F2_PalletManager.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Communication\FB_Communication.TcPOU">
+    <Compile Include="POUs\Communication\FB_F2_Communication.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Communication\FB_UnitCommunication.TcPOU">
+    <Compile Include="POUs\Communication\FB_F3_UnitCommunication.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Motion\FB_MotionManager.TcPOU">
+    <Compile Include="POUs\Motion\FB_F2_MotionManager.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Safety\FB_RobotSafety.TcPOU">
+    <Compile Include="POUs\Safety\FB_F2_RobotSafety.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Points\FB_PointManager.TcPOU">
+    <Compile Include="POUs\Points\FB_F2_PointManager.TcPOU">
       <SubType>Code</SubType>
     </Compile>
-    <Compile Include="POUs\Jog\FB_Jog.TcPOU">
+    <Compile Include="POUs\Jog\FB_F2_Jog.TcPOU">
       <SubType>Code</SubType>
     </Compile>
   </ItemGroup>

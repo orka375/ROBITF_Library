@@ -1,0 +1,202 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_D2_Tool" Id="{f39b82d1-70a4-4a9e-8d63-000000000097}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Tool EXTENDS FB_D1_Device IMPLEMENTS I_Tool
+
+VAR_INPUT
+    SET_T              : ST_Settings_Tool;
+    bTCPConfirmed      : BOOL;
+    bToolFeedbackValid : BOOL;
+END_VAR
+
+VAR
+    _tcp             : ST_Pose;
+    _toolConfigValid : BOOL;
+    _candidateTool   : ST_Settings_Tool;
+    _appliedTool     : ST_Settings_Tool;
+    _toolConfigId    : UDINT;
+END_VAR
+
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_TOOL_S : ST_HMI_TOOL_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_TOOL_C : ST_HMI_TOOL_C;
+END_VAR
+]]></Declaration>
+    <Implementation>
+      <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
+]]></ST>
+    </Implementation>
+    <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000008a}" />
+    <Folder Name="02_TCP" Id="{7eec2abd-72f5-4f17-8925-00000000008b}" />
+    <Folder Name="03_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000008c}" />
+    <Folder Name="04_Status" Id="{7eec2abd-72f5-4f17-8925-00000000008d}" />
+    <Folder Name="HMI" Id="{4a0fae46-35b2-4c29-8001-5dde1a23c721}" />
+    <Method Name="ConfigTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000098}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PUBLIC ConfigTool : ST_RequestReceipt
+VAR_INPUT
+    stRequest : ST_Request;
+END_VAR
+
+VAR
+    cfg : ST_Settings_Base;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfigTool.nRequestId := stRequest.nRequestId;
+IF (_toolConfigId <> 0) OR (SET_T.tTimeoutFailure <= T#0S) OR (SET_T.tTCPCommandTimeout <= T#0S)
+    OR (SET_T.tRobotReadyTimeout <= T#0S) THEN RETURN;
+END_IF
+IF NOT ValidPose(SET_T.TCPOffset) THEN RETURN;
+END_IF
+cfg.bAutoConfigure                          := SET_T.bAutoConfigure;
+cfg.nMaxAutoRecoveryAttempts                := SET_T.nMaxAutoRecoveryAttempts;
+cfg.tAutoRecoveryRetryDelay                 := SET_T.tAutoRecoveryRetryDelay;
+ConfigTool                                  := SUPER^.Config(stRequest, cfg);
+IF ConfigTool.bAccepted THEN _candidateTool := SET_T;
+    _toolConfigId := stRequest.nRequestId;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ValidPose" Id="{f39b82d1-70a4-4a9e-8d63-000000000099}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PROTECTED ValidPose : BOOL
+VAR_INPUT
+    p : ST_Pose;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ValidPose := (ABS(p.x) <= 1.0E9) AND (ABS(p.y) <= 1.0E9) AND (ABS(p.z) <= 1.0E9) AND (ABS(p.roll) <= 1.0E6)
+             AND (ABS(p.pitch) <= 1.0E6) AND (ABS(p.yaw) <= 1.0E6);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetTCPOffset" Id="{f39b82d1-70a4-4a9e-8d63-00000000009a}" FolderPath="02_TCP\">
+      <Declaration><![CDATA[METHOD PUBLIC GetTCPOffset : ST_Pose
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetTCPOffset := _tcp;
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="TCPReady" Id="{f39b82d1-70a4-4a9e-8d63-00000000009b}" FolderPath="02_TCP\">
+      <Declaration><![CDATA[METHOD PUBLIC TCPReady : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[TCPReady := _toolConfigValid AND bEnabled AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
+            AND ((GetState() = E_ComponentState.READY) OR (GetState() = E_ComponentState.EXECUTING) OR (GetState()
+            = E_ComponentState.NOT_READY) OR (GetState() = E_ComponentState.STARTING) OR (GetState()
+            = E_ComponentState.RECOVERING));
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ProcessToolConfig" Id="{f39b82d1-70a4-4a9e-8d63-00000000009c}" FolderPath="01_Configuration\">
+      <Declaration><![CDATA[METHOD PROTECTED ProcessToolConfig
+VAR
+    rr : ST_RequestResult;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF _toolConfigId = 0 THEN RETURN;
+END_IF
+rr                                                                        := GetRequestResult(_toolConfigId);
+IF rr.bValid AND (rr.eState = E_RequestState.Completed) THEN _appliedTool := _candidateTool;
+    _tcp             := _candidateTool.TCPOffset;
+    _toolConfigValid := TRUE;
+    _toolConfigId    := 0;
+ELSIF rr.bValid AND (rr.eState <> E_RequestState.Pending) THEN _toolConfigId := 0;
+END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ServiceCycle" Id="{f39b82d1-70a4-4a9e-8d63-00000000009d}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PUBLIC ServiceCycle
+VAR_INPUT
+    stContext : ST_CycleContext;
+END_VAR
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
+END_IF
+ProcessToolConfig();
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT TCPReady() THEN ReportFault(320,
+                                                                                 'Tool TCP or feedback invalid');
+END_IF
+SUPER^.Cyclic(stContext);
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="OnReadyCheck" Id="{f39b82d1-70a4-4a9e-8d63-00000000009e}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[OnReadyCheck := SUPER^.OnReadyCheck() AND TCPReady();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmStopped" Id="{f39b82d1-70a4-4a9e-8d63-00000000009f}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmStopped := bToolFeedbackValid; // Passive tool only; actuated subclasses override.
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ConfirmRecovered" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a0}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ConfirmRecovered := TCPReady() AND ConfirmStopped();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="GetGripTimeout" Id="{f39b82d1-70a4-4a9e-8d63-000000000200}" FolderPath="04_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED GetGripTimeout : TIME
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[GetGripTimeout := _appliedTool.tTimeoutFailure;
+]]></ST>
+      </Implementation>
+    </Method>
+      <Method Name="GetAppliedGripLevel" Id="{afbf9130-a858-4e9a-a1d0-000000000003}" FolderPath="04_Status\">
+      <Declaration><![CDATA[METHOD PROTECTED GetAppliedGripLevel : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAppliedGripLevel := _appliedTool.bGripLevel;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{d8f8c7c4-eb0c-416c-9aa4-5896692b1b9f}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_TOOL_S.stTCPOffset := GetTCPOffset();
+HMI_TOOL_S.bTCPReady := TCPReady();
+HMI_TOOL_S.bFeedbackValid := bToolFeedbackValid;
+HMI_TOOL_S.stLastResult := GetRequestResult(HMI_TOOL_S.stLastReceipt.nRequestId);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{5213b122-e7c7-4f01-9479-20528d8c2b95}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_TOOL_C;
+    req : ST_Request;
+    oldSettings : ST_Settings_Tool;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[c := HMI_TOOL_C;
+HMI_TOOL_C.bConfigure := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bConfigure THEN RETURN; END_IF
+HMI_ReadControl := TRUE;
+IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
+    oldSettings := SET_T;
+    SET_T := c.stSettings;
+    HMI_TOOL_S.stLastReceipt := ConfigTool(req);
+    IF NOT HMI_TOOL_S.stLastReceipt.bAccepted THEN SET_T := oldSettings; END_IF
+END_IF
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>
