@@ -38,7 +38,7 @@ VAR_INPUT
     sMessage      : STRING(255);
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage);
+      <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, COMMON.E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Clear" Id="{4e6478dd-bde0-4a16-9f8b-000000000016}" FolderPath="02_Resolution\">
@@ -83,7 +83,7 @@ END_IF
 VAR_INPUT
     nSourceId        : UDINT;
     nDiagnosticId    : UDINT;
-    eSeverity        : E_Severity;
+    eSeverity        : COMMON.E_Severity;
     eCategory        : E_MessageCategories;
     nNativeErrorCode : UDINT;
     sMessage         : STRING(255);
@@ -149,8 +149,8 @@ END_VAR
       <Implementation>
         <ST><![CDATA[HasActiveErrors := _overflow;
 FOR i           := 1 TO _count DO
-    IF _entries[i].bActive AND ((_entries[i].eSeverity = E_Severity.Error) OR (_entries[i].eSeverity
-        = E_Severity.Critical)) THEN HasActiveErrors := TRUE;
+    IF _entries[i].bActive AND ((_entries[i].eSeverity = COMMON.E_Severity.Error) OR (_entries[i].eSeverity
+        = COMMON.E_Severity.Critical)) THEN HasActiveErrors := TRUE;
         RETURN;
     END_IF
 END_FOR
@@ -162,7 +162,7 @@ END_FOR
 VAR_INPUT
     nSourceId          : UDINT;
     nDiagnosticId      : UDINT;
-    eSeverity          : E_Severity;
+    eSeverity          : COMMON.E_Severity;
     eCategory          : E_MessageCategories;
     stNativeError      : ST_NativeError;
     sMessage           : STRING(255);
@@ -437,7 +437,7 @@ messageFB.Release();
 VAR_INPUT
     nSourceId     : UDINT;
     nDiagnosticId : UDINT;
-    eSeverity     : E_Severity;
+    eSeverity     : COMMON.E_Severity;
     eCategory     : E_MessageCategories;
     sMessage      : STRING(255);
     nInstanceId   : UDINT;
@@ -451,10 +451,10 @@ END_VAR
       <Implementation><ST><![CDATA[source := sDefaultSource;
 IF source = '' THEN source := CONCAT('Component#', UDINT_TO_STRING(nSourceId)); END_IF
 CASE eSeverity OF
-    E_Severity.Info: level := TcEventSeverity.Info;
-    E_Severity.Warning: level := TcEventSeverity.Warning;
-    E_Severity.Error: level := TcEventSeverity.Error;
-    E_Severity.Critical: level := TcEventSeverity.Critical;
+    COMMON.E_Severity.Info: level := TcEventSeverity.Info;
+    COMMON.E_Severity.Warning: level := TcEventSeverity.Warning;
+    COMMON.E_Severity.Error: level := TcEventSeverity.Error;
+    COMMON.E_Severity.Critical: level := TcEventSeverity.Critical;
 ELSE
     RETURN;
 END_CASE
@@ -587,8 +587,8 @@ FOR i := 1 TO _count DO
         IF NOT _entries[i].bAcknowledged THEN snapshot.nUnacknowledged := snapshot.nUnacknowledged + 1; END_IF
         IF _entries[i].bActive THEN
             CASE _entries[i].eSeverity OF
-                E_Severity.Error, E_Severity.Critical: snapshot.nActiveErrors := snapshot.nActiveErrors + 1;
-                E_Severity.Warning: snapshot.nActiveWarnings := snapshot.nActiveWarnings + 1;
+                COMMON.E_Severity.Error, COMMON.E_Severity.Critical: snapshot.nActiveErrors := snapshot.nActiveErrors + 1;
+                COMMON.E_Severity.Warning: snapshot.nActiveWarnings := snapshot.nActiveWarnings + 1;
             END_CASE
         END_IF
     END_IF

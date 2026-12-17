@@ -255,16 +255,16 @@ VAR_INPUT
     RESOURCE : I_Resource;
 END_VAR
 VAR
-    r : ST_ResourceReservation;
+    reservation : ST_ResourceReservation;
     i : UINT;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _defining THEN RETURN; END_IF
 IF RESOURCE = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
-r := RESOURCE.GetReservation();
-IF r.nResourceId = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
+reservation := RESOURCE.GetReservation();
+IF reservation.nResourceId = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
 FOR i := 1 TO _resourceCount DO
-    IF _resourceIds[i] = r.nResourceId THEN
+    IF _resourceIds[i] = reservation.nResourceId THEN
         RequireResource := _resources[i] = RESOURCE;
         IF NOT RequireResource THEN _definitionFailed := TRUE; END_IF
         RETURN;
@@ -273,7 +273,7 @@ END_FOR
 IF _resourceCount >= 16 THEN _definitionFailed := TRUE; RETURN; END_IF
 _resourceCount := _resourceCount + 1;
 _resources[_resourceCount] := RESOURCE;
-_resourceIds[_resourceCount] := r.nResourceId;
+_resourceIds[_resourceCount] := reservation.nResourceId;
 RequireResource := TRUE;
 ]]></ST></Implementation>
     </Method>

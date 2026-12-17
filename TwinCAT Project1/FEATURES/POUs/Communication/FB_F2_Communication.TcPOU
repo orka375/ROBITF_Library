@@ -989,7 +989,7 @@ ELSE
         _syncFaultLatched := TRUE;
         _sync             := E_SynchronizationState.Inconsistent;
         ReportDiagnostic(233,
-                         E_Severity.Error,
+                         COMMON.E_Severity.Error,
                          E_MessageCategories.TimeoutFailure,
                          0,
                          'Native queue reconciliation timeout');
@@ -1128,7 +1128,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[GenericError.stNativeError.eSource := E_ErrorSource.Communication;
-GenericError.eSeverity := E_Severity.Error;
+GenericError.eSeverity := COMMON.E_Severity.Error;
 GenericError.eCategory := eCategory;
 GenericError.eReaction := E_ErrorReaction.Stop;
 GenericError.eRecoveryMode := E_RecoveryMode.AcknowledgeRequired;
@@ -1154,7 +1154,7 @@ VAR
     emptyPlan : ST_ErrorPlan;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (stPolicy.eSeverity = E_Severity.Info OR stPolicy.eSeverity = E_Severity.Warning) AND (stPolicy.eReaction
+      <Implementation><ST><![CDATA[IF (stPolicy.eSeverity = COMMON.E_Severity.Info OR stPolicy.eSeverity = COMMON.E_Severity.Warning) AND (stPolicy.eReaction
     = E_ErrorReaction.None) THEN
     ReportDetailedDiagnostic(nDiagnosticId,
                              stPolicy.eSeverity,
@@ -1218,7 +1218,7 @@ _manualConfirmed         := FALSE;
 _effectiveContinuation   := E_ContinuationPolicy.AbortExecution;
 _interrupted.bAuthorized := FALSE;
 ReportDetailedDiagnostic(nDiagnosticId,
-                         E_Severity.Error,
+                         COMMON.E_Severity.Error,
                          stPolicy.eCategory,
                          stPolicy.stNativeError,
                          stPolicy.sDescription,

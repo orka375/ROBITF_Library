@@ -593,7 +593,7 @@ MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'LIFECYCLE',
       <Declaration><![CDATA[METHOD PUBLIC ReportDiagnostic
 VAR_INPUT
     nDiagnosticId    : UDINT;
-    eSeverity        : E_Severity;
+    eSeverity        : COMMON.E_Severity;
     eCategory        : E_MessageCategories;
     nNativeErrorCode : UDINT;
     sMessage         : STRING(255);
@@ -606,10 +606,10 @@ END_VAR
                  eCategory,
                  nNativeErrorCode,
                  sMessage);
-IF eSeverity = E_Severity.Critical THEN
+IF eSeverity = COMMON.E_Severity.Critical THEN
     _fault                := TRUE;
     _recoveryAcknowledged := FALSE;
-ELSIF eSeverity = E_Severity.Error THEN
+ELSIF eSeverity = COMMON.E_Severity.Error THEN
     IF NOT OnRecoverableDiagnostic(nDiagnosticId) THEN _fault := TRUE;
         _recoveryAcknowledged := FALSE;
     END_IF
@@ -643,7 +643,7 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC ReportDetailedDiagnostic
 VAR_INPUT
     nDiagnosticId      : UDINT;
-    eSeverity          : E_Severity;
+    eSeverity          : COMMON.E_Severity;
     eCategory          : E_MessageCategories;
     stNativeError      : ST_NativeError;
     sMessage           : STRING(255);
@@ -659,10 +659,10 @@ END_VAR
                          sMessage,
                          nCauseSourceId,
                          nCauseDiagnosticId);
-IF eSeverity = E_Severity.Critical THEN
+IF eSeverity = COMMON.E_Severity.Critical THEN
     _fault                := TRUE;
     _recoveryAcknowledged := FALSE;
-ELSIF eSeverity = E_Severity.Error THEN
+ELSIF eSeverity = COMMON.E_Severity.Error THEN
     IF NOT OnRecoverableDiagnostic(nDiagnosticId) THEN _fault := TRUE;
         _recoveryAcknowledged := FALSE;
     END_IF

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_CELL_S" Id="{218151d3-0b80-4771-9c26-355943921929}"><Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_CELL_S :
+STRUCT
+    eMode : E_CellMode;
+    eState : E_CellState;
+    bReady : BOOL;
+    bRunning : BOOL;
+    bPaused : BOOL;
+    bStopping : BOOL;
+    bResetting : BOOL;
+    bWarning : BOOL;
+    bError : BOOL;
+    bMotionActive : BOOL;
+    bMotionFeedbackValid : BOOL;
+    bStartPermitted : BOOL;
+    bResetPermitted : BOOL;
+    bModeChangePermitted : BOOL;
+    lrSpeedOverride : LREAL;
+    nDevicesRegistered : UINT;
+    nDevicesReady : UINT;
+    nDevicesError : UINT;
+    nProcessesRegistered : UINT;
+    nSelectedProcess : UINT;
+    sSelectedProcess : STRING(255);
+    bProcessReady : BOOL;
+    sInhibitReason : STRING(255);
+    nLastHmiRequestId : UDINT;
+    bLastHmiAccepted : BOOL;
+    stLastReceipt : ST_ExecutionReceipt;
+    stLastLifecycleReceipt : ST_RequestReceipt;
+    aDevices : ARRAY[1..GVL_CELL.cMaxDevices] OF ST_HMI_CELL_ENTRY;
+    aProcesses : ARRAY[1..GVL_CELL.cMaxProcesses] OF ST_HMI_CELL_ENTRY;
+END_STRUCT
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

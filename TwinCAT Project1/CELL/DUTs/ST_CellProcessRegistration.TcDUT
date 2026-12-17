@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_CellProcessRegistration" Id="{11ec808e-0090-4e21-b9e5-e1087765e3e3}"><Declaration><![CDATA[TYPE ST_CellProcessRegistration :
+STRUCT
+    pProcess : POINTER TO FB_E3_Process;
+    nComponentId : UDINT;
+    nStopRequestId : ULINT;
+    nResetRequestId : UDINT;
+END_STRUCT
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

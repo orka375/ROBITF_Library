@@ -560,11 +560,11 @@ RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionI
     <Method Name="ManagedResourceActive" Id="{096a4bae-ecc5-464c-813c-6ce4a419f7e4}" FolderPath="10_Resources\">
       <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
 VAR
-    r : ST_ResourceReservation;
+    reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[r := _resource.GetReservation();
-ManagedResourceActive := r.nReservationId <> 0;
+      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
     <Method Name="SubmitReservedCamera" Id="{61a458f3-8e1f-47de-ac89-76e100620e7c}" FolderPath="10_Resources\">

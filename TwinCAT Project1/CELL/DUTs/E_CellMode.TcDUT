@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_CellMode" Id="{7317d2ba-487c-4cd4-8d33-6c1948b44a6b}"><Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_CellMode :
+(
+    None := 0,
+    Manual := 1,
+    Automatic := 2
+);
+END_TYPE
+]]></Declaration></DUT>
+</TcPlcObject>

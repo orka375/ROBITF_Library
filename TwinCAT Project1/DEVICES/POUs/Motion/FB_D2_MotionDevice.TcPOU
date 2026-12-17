@@ -535,8 +535,8 @@ IF (commStatus.nPendingErrorPlans > 0) OR commStatus.bErrorPlanOverflow OR (comm
         _commFaultLatched := TRUE;
         FOR idx           := 1 TO commInfo.nDiagnosticCount DO
             commDiag := _boundComm.GetDiagnostic(idx);
-            IF commDiag.bActive AND ((commDiag.eSeverity = E_Severity.Error) OR (commDiag.eSeverity
-                = E_Severity.Critical)) THEN
+            IF commDiag.bActive AND ((commDiag.eSeverity = COMMON.E_Severity.Error) OR (commDiag.eSeverity
+                = COMMON.E_Severity.Critical)) THEN
                 ReportDetailedDiagnostic(308,
                                          commDiag.eSeverity,
                                          E_MessageCategories.ChildFailed,
@@ -1976,11 +1976,11 @@ RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionI
     <Method Name="ManagedResourceActive" Id="{4b4b3c4e-0107-472d-bbe7-b74935826696}" FolderPath="10_Resources\">
       <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
 VAR
-    r : ST_ResourceReservation;
+    reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[r := _resource.GetReservation();
-ManagedResourceActive := r.nReservationId <> 0;
+      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
     <Method Name="CheckMotionParameters" Id="{48d69774-bb1e-4126-9ea3-5460ac0ee28f}" FolderPath="09_CommandExecution\">
@@ -1988,11 +1988,11 @@ ManagedResourceActive := r.nReservationId <> 0;
 VAR_INPUT
     cmd : ST_CommandRequest;
 END_VAR
-    noError : ST_ExecutionError;
 VAR_OUTPUT
     resolved : ST_CommandRequest;
 END_VAR
 VAR
+    noError : ST_ExecutionError;
     limits : ST_Settings_MotionLimits;
     dynamics : ST_Settings_Motion;
 END_VAR
@@ -2021,11 +2021,11 @@ VAR_INPUT
     Param : ST_CommandParam;
     nMotionToken : UDINT;
 END_VAR
-    noError : ST_ExecutionError;
 VAR_OUTPUT
     cmd : ST_CommandRequest;
 END_VAR
 VAR
+    noError : ST_ExecutionError;
     empty : ST_CommandRequest;
 END_VAR
 ]]></Declaration>
@@ -2076,13 +2076,13 @@ VAR_INPUT
     stRequest : ST_ExecutionRequest;
     nMotionToken : UDINT;
 END_VAR
-    noError : ST_ExecutionError;
 VAR_OUTPUT
     grant : ST_ResourceRequest;
     effectiveToken : UDINT;
     bImplicit : BOOL;
 END_VAR
 VAR
+    noError : ST_ExecutionError;
     empty : ST_ResourceRequest;
     lease : ST_MotionLease;
     reservation : ST_ResourceReservation;

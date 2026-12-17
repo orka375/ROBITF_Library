@@ -49,6 +49,13 @@
 					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
+			<Project GUID="{94690D46-2645-451F-B96D-3E22D6C7F0E1}" Name="CELL" PrjFilePath="CELL\CELL.plcproj" TmcFilePath="CELL\CELL.tmc" ReloadTmc="true" AmsPort="857" FileArchiveSettings="#x000e" SymbolicMapping="true">
+				<Instance Id="#x08502180" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcPath="CELL\CELL.tmc">
+					<Name>CELL Instance</Name>
+					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
+					<JsonDynPous><![CDATA[null]]></JsonDynPous>
+				</Instance>
+			</Project>
 		</Plc>
 	</Project>
 </TcSmProject>

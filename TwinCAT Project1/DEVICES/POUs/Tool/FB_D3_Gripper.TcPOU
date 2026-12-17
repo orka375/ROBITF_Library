@@ -418,11 +418,11 @@ RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionI
     <Method Name="ManagedResourceActive" Id="{f4112fb0-9a06-4add-9396-7a2b5d775c51}" FolderPath="10_Resources\">
       <Declaration><![CDATA[METHOD PRIVATE ManagedResourceActive : BOOL
 VAR
-    r : ST_ResourceReservation;
+    reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[r := _resource.GetReservation();
-ManagedResourceActive := r.nReservationId <> 0;
+      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
     <Method Name="SubmitReservedGrip" Id="{95fbc366-add8-4fc1-aeb9-a0707ecad89c}" FolderPath="10_Resources\">
