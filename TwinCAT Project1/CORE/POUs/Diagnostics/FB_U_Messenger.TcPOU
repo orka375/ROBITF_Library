@@ -126,7 +126,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) AND _entries[nIndex].bValid THEN
+        <ST><![CDATA[Acknowledge := FALSE;
+IF (nIndex >= 1) AND (nIndex <= _count) THEN
+    IF NOT _entries[nIndex].bValid THEN RETURN; END_IF
     IF NOT _entries[nIndex].bAcknowledged THEN
         _entries[nIndex].bAcknowledged := TRUE;
         _entries[nIndex].nAcknowledgedUtcMs := UtcMs();
@@ -508,7 +510,8 @@ VAR_INPUT
     nIndex : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) AND _entries[nIndex].bActive THEN
+      <Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= _count) THEN
+    IF NOT _entries[nIndex].bActive THEN RETURN; END_IF
     _entries[nIndex].bActive := FALSE;
     _entries[nIndex].nResolvedUtcMs := UtcMs();
     BumpRevision();
@@ -547,7 +550,8 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[EnsureSession();
+      <Implementation><ST><![CDATA[AcknowledgeInstance := FALSE;
+EnsureSession();
 IF (nInstanceId = 0) OR (nRevision <> _revision) OR (nSessionHi <> _sessionHi) OR (nSessionLo <> _sessionLo) OR ((_sessionHi = 0) AND (_sessionLo = 0)) THEN RETURN; END_IF
 FOR i := 1 TO _count DO
     IF _entries[i].bValid AND (_entries[i].nDiagnosticInstanceId = nInstanceId) THEN
