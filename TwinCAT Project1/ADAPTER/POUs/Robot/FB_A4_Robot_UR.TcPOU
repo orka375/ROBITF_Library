@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Robot_UR" Id="{a9f682c0-74b5-4ba6-b31f-000000000101}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Robot_UR EXTENDS FB_D3_Robot
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Robot_UR EXTENDS FB_D4_Manipulator
 VAR_INPUT
     SET_UR : POINTER TO ST_Settings_UR;
     UR_COMM : FB_A5_Comm_UR;

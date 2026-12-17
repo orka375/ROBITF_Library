@@ -32,6 +32,9 @@ STRUCT
     fSensorOffset            : LREAL;
     fRetractVelocity         : LREAL        := 4.0;
     sSavePointName           : STRING(80)   := 'UNSTACK_FOUND';
+    // PickAt joint approach dynamics, rad/s and rad/s²; zero selects device defaults.
+    fApproachJointVelocity     : LREAL;
+    fApproachJointAcceleration : LREAL;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

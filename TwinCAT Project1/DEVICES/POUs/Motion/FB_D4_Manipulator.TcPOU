@@ -120,7 +120,7 @@ ReadDI           := SubmitCommand(cmd);
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Legacy commissioning path: physical TCP confirmation is provided independently by the tool.
-IF (GetState() <> E_ComponentState.READY) OR NOT ConfirmStopped() OR _tcpPending THEN RETURN;
+IF (GetState() <> E_ComponentState.READY) OR NOT ConfirmStopped() OR _tcpPending OR NOT bPhysicalToolConfirmed THEN RETURN;
 END_IF
 IF TOOL = 0 THEN _activeTool := TOOL;
     _tcpSynchronized := FALSE;
@@ -166,7 +166,7 @@ END_IF
 IF _tcpPending OR (TOOL <> _activeTool) THEN RETURN;
 END_IF
 IF _activeTool <> 0 THEN
-    IF NOT _tcpSynchronized OR NOT _activeTool.TCPReady() THEN RETURN;
+    IF NOT bPhysicalToolConfirmed OR NOT _tcpSynchronized OR NOT _activeTool.TCPReady() THEN RETURN;
     END_IF
 END_IF
 ValidateCommand := SUPER^.ValidateCommand(stCommand);
@@ -336,7 +336,7 @@ IF _tcpPending THEN
         END_IF
     END_IF
 END_IF
-IF (TOOL <> _activeTool) OR (GetState() = E_ComponentState.FAULTED) OR (GetState()
+IF (TOOL <> _activeTool) OR NOT bPhysicalToolConfirmed OR (GetState() = E_ComponentState.FAULTED) OR (GetState()
     = E_ComponentState.RECOVERY_REQUIRED) THEN _tcpSynchronized := FALSE;
 END_IF
 IF _tcpSynchronized AND (_activeTool <> 0) THEN
@@ -353,7 +353,10 @@ END_IF
 HMI_UpdateStatus();
 ]]></ST></Implementation></Method>
     <Method Name="TCPIsSynchronized" Id="{e42dbeab-9125-4e98-b630-000000000005}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPIsSynchronized : BOOL
-]]></Declaration><Implementation><ST><![CDATA[TCPIsSynchronized := _tcpSynchronized AND NOT _tcpPending AND (TOOL = _activeTool);
+]]></Declaration><Implementation><ST><![CDATA[TCPIsSynchronized := _tcpSynchronized AND NOT _tcpPending AND bPhysicalToolConfirmed AND (TOOL = _activeTool);
+IF TCPIsSynchronized AND (_activeTool <> 0) THEN
+    TCPIsSynchronized := _activeTool.TCPReady();
+END_IF
 ]]></ST></Implementation></Method>
     <Method Name="TCPCommandPending" Id="{e42dbeab-9125-4e98-b630-000000000006}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC TCPCommandPending : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[TCPCommandPending := _tcpPending;

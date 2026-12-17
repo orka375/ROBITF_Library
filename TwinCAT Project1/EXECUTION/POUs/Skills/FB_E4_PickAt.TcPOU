@@ -80,7 +80,9 @@ END_VAR
     AND p.fSlowVelocity > 0.0 AND p.fSlowVelocity <= p.fFastVelocity
     AND p.fAcceleration > 0.0 AND p.fAcceleration <= 1.0E6
     AND p.fApproachDistance >= 0.0 AND p.fApproachDistance <= 1.0E6
-    AND p.tStepTimeout > T#0S) THEN RETURN; END_IF
+    AND p.tStepTimeout > T#0S
+    AND p.fApproachJointVelocity >= 0.0 AND p.fApproachJointVelocity <= 1.0E6
+    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN RETURN; END_IF
 
 IF p.bUseExplicitTarget THEN
     target := p.stTarget;
@@ -201,7 +203,8 @@ IF request.nRequestId = 0 THEN Fail('PickAt: motion request allocation failed');
 commandParam.stTarget := stTarget;
 commandParam.fAcceleration := _runParam.fAcceleration;
 IF bJoint THEN
-    commandParam.fVelocity := _runParam.fFastVelocity;
+    commandParam.fVelocity := _runParam.fApproachJointVelocity;
+    commandParam.fAcceleration := _runParam.fApproachJointAcceleration;
     receipt := _robot.MoveJ(request, commandParam, 0);
 ELSE
     commandParam.fVelocity := _runParam.fSlowVelocity;
