@@ -23,6 +23,11 @@ VAR
     _recoveryTarget : DINT;
     _recoveryName : STRING(80);
 END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_SEQUENCE_S : ST_HMI_SEQUENCE_S;
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Invoked through explicit methods.
 ]]></ST></Implementation>
@@ -817,6 +822,39 @@ IF _pendingRequest <> 0 THEN
     _untrackedChild := TRUE;
     Fail('Child request was not registered in its submission scan');
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="HMI" Id="{97992424-6e08-49d2-ad56-7e6b75eaa52d}" />
+    <Method Name="HMI_UpdateStatus" Id="{2a971ac3-4cb8-442d-aaa6-e6e747afc375}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+VAR
+    blank : ST_HMI_SEQUENCE_S;
+    status : ST_ExecutionControlStatus;
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_SEQUENCE_S := blank;
+status := GetExecutionContext();
+// Do not publish the previous run's step registry as the new execution's context.
+IF NOT status.bValid OR (status.nExecutionId = 0)
+    OR (status.nExecutionId <> _sequenceExecutionId) THEN RETURN; END_IF
+HMI_SEQUENCE_S.bValid := TRUE;
+HMI_SEQUENCE_S.nExecutionId := status.nExecutionId;
+HMI_SEQUENCE_S.stSequence := GetSequenceContext();
+HMI_SEQUENCE_S.stLastFailure := GetLastExecutionFailure();
+HMI_SEQUENCE_S.bCheckpointValid := _checkpointValid;
+HMI_SEQUENCE_S.bUntrackedChild := _untrackedChild;
+HMI_SEQUENCE_S.nRegisteredChildren := _childCount;
+HMI_SEQUENCE_S.nActiveChildren := GetActiveExecutionCount();
+FOR i := 1 TO _childCount DO
+    HMI_SEQUENCE_S.aChildren[i].bValid := TRUE;
+    HMI_SEQUENCE_S.aChildren[i].nComponentId := _componentId[i];
+    HMI_SEQUENCE_S.aChildren[i].nRequestId := _requestId[i];
+    HMI_SEQUENCE_S.aChildren[i].nExecutionId := _children[i].nExecutionId;
+    HMI_SEQUENCE_S.aChildren[i].nStep := _children[i].nStep;
+    HMI_SEQUENCE_S.aChildren[i].stExecution := _children[i].stStatus;
+END_FOR
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -187,6 +187,18 @@
     <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_S.TcDUT">
       <SubType>Code</SubType>
     </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_V2_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_EXECUTABLE_V2_C.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_SEQUENCE_CHILD_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\HMI\Execution\ST_HMI_SEQUENCE_S.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="DUTs\HMI\Execution\Skill\ST_HMI_STANDARDSKILL_C.TcDUT">
       <SubType>Code</SubType>
     </Compile>

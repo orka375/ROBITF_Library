@@ -26,6 +26,15 @@ VAR
     _receiptCallerExec, _receiptTarget, _receiptContext : ARRAY[1..64] OF ULINT;
     _receiptKind : ARRAY[1..64] OF USINT;
     _receiptCursor : UINT;
+    _hmiExecutionLastRequestId : ULINT;
+END_VAR
+VAR_OUTPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_EXECUTABLE_V2_S : ST_HMI_EXECUTABLE_V2_S;
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '3'}
+    HMI_EXECUTABLE_V2_C : ST_HMI_EXECUTABLE_V2_C;
 END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Invoked through explicit methods.
@@ -784,6 +793,151 @@ SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Subordinate execution fai
       <Declaration><![CDATA[METHOD PROTECTED GetExecutionSettings : ST_Settings_Execution
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetExecutionSettings := _executionSettings;
+]]></ST></Implementation>
+    </Method>
+    <Folder Name="HMI" Id="{4371aa92-2e03-4073-b9b2-318889a54f2f}" />
+    <Method Name="HMI_ExecutionRequestFloor" Id="{70694687-a501-4156-8883-d094d31036f2}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PRIVATE HMI_ExecutionRequestFloor : ULINT
+VAR_INPUT
+    nCallerId : UDINT;
+END_VAR
+VAR
+    i : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[HMI_ExecutionRequestFloor := _hmiExecutionLastRequestId;
+IF nCallerId = 0 THEN RETURN; END_IF
+// The native API uses a shared request high-water mark per caller.
+FOR i := 1 TO 32 DO
+    IF _callerOwner[i] = nCallerId THEN
+        IF _callerHigh[i] > HMI_ExecutionRequestFloor THEN
+            HMI_ExecutionRequestFloor := _callerHigh[i];
+        END_IF
+        RETURN;
+    END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_OwnsExecution" Id="{89e6a10e-2d17-44a3-b52f-06e534b2eefe}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PRIVATE HMI_OwnsExecution : BOOL
+VAR_INPUT
+    nCallerId : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// An HMI root caller must never control work owned by a parent sequence.
+HMI_OwnsExecution := (nCallerId <> 0) AND ExecutionActive()
+    AND (_exec.nCallerId = nCallerId)
+    AND (_callerExecutionId = 0) AND (_callerContextId = 0);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_ReadControl" Id="{1a9446cc-b0ad-498e-b04e-ad4c1ab428cc}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    c : ST_HMI_EXECUTABLE_V2_C;
+    cfg : ST_Settings_Base;
+    component : ST_ComponentStatus;
+    req : ST_ExecutionRequest;
+    ctrl : ST_ExecutionControlRequest;
+    receipt : ST_ExecutionReceipt;
+    nFlags : UINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Consume the mailbox once, never pulse a command directly into the execution FSM.
+c := HMI_EXECUTABLE_V2_C;
+HMI_EXECUTABLE_V2_C.bExecute := FALSE;
+HMI_EXECUTABLE_V2_C.bPause := FALSE;
+HMI_EXECUTABLE_V2_C.bResume := FALSE;
+HMI_EXECUTABLE_V2_C.bAbort := FALSE;
+HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT (c.bExecute OR c.bPause OR c.bResume OR c.bAbort) THEN RETURN; END_IF
+cfg := GetBaseSettings();
+IF (c.nRequestId = 0) OR (c.nRequestId <= HMI_ExecutionRequestFloor(cfg.nHmiCallerId)) THEN
+    // Ignore stale/replayed mailbox requests; do not overwrite their retained receipt.
+    RETURN;
+END_IF
+_hmiExecutionLastRequestId := c.nRequestId;
+receipt.nRequestId := c.nRequestId;
+IF NOT c.bExecute THEN receipt.nExecutionId := c.nExecutionId; END_IF
+component := GetStatus();
+nFlags := 0;
+IF c.bExecute THEN nFlags := nFlags + 1; END_IF
+IF c.bPause THEN nFlags := nFlags + 1; END_IF
+IF c.bResume THEN nFlags := nFlags + 1; END_IF
+IF c.bAbort THEN nFlags := nFlags + 1; END_IF
+IF HMI_ReadControl THEN
+    receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+    receipt.stError.sMessage := 'Component lifecycle request has priority';
+ELSIF (nFlags <> 1) OR (c.nComponentId = 0) OR (c.nComponentId <> component.stIdentity.nComponentId)
+    OR (c.bExecute AND (c.nExecutionId <> 0))
+    OR (NOT c.bExecute AND (c.nExecutionId = 0)) THEN
+    receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+    receipt.stError.sMessage := 'Invalid HMI execution request or component identity';
+ELSIF NOT HMI_ControlPermitted() THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+    receipt.stError.sMessage := 'HMI control is not permitted';
+ELSIF (c.bExecute OR c.bResume) AND ((component.nActiveRequestId <> 0) OR HasPendingFault()) THEN
+    receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+    receipt.stError.sMessage := 'Component lifecycle request or fault pending';
+ELSIF c.bExecute THEN
+    req.nRequestId := c.nRequestId;
+    req.nCallerId := cfg.nHmiCallerId;
+    req.nCallerExecutionId := 0;
+    req.nContextId := 0;
+    receipt := StartExecution(req);
+ELSIF NOT ExecutionActive() OR (c.nExecutionId <> _exec.nExecutionId) THEN
+    receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+    receipt.stError.sMessage := 'No matching active execution';
+ELSIF NOT HMI_OwnsExecution(cfg.nHmiCallerId) THEN
+    receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+    receipt.stError.sMessage := 'Execution is owned by another caller or parent';
+ELSE
+    ctrl.nRequestId := c.nRequestId;
+    ctrl.nCallerId := cfg.nHmiCallerId;
+    ctrl.nCallerExecutionId := 0;
+    ctrl.nContextId := 0;
+    ctrl.nExecutionId := c.nExecutionId;
+    IF c.bPause THEN ctrl.eControl := E_ExecutionControl.PAUSE;
+    ELSIF c.bResume THEN ctrl.eControl := E_ExecutionControl.RESUME;
+    ELSE ctrl.eControl := E_ExecutionControl.ABORT;
+    END_IF
+    receipt := Control(ctrl);
+END_IF
+HMI_EXECUTABLE_V2_S.stLastReceipt := receipt;
+HMI_ReadControl := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_UpdateStatus" Id="{81e04c5a-4a76-4567-9d78-f84b82f7aec4}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
+VAR
+    cfg : ST_Settings_Base;
+    component : ST_ComponentStatus;
+    blankResult : ST_ExecutionResult;
+    permitted : BOOL;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+cfg := GetBaseSettings();
+component := GetStatus();
+permitted := HMI_ControlPermitted();
+HMI_EXECUTABLE_V2_S.stExecution := GetExecutionControlStatus(_exec.nExecutionId);
+HMI_EXECUTABLE_V2_S.stLastResult := blankResult;
+IF (_resultCursor >= 1) AND (_resultCursor <= 16) THEN
+    HMI_EXECUTABLE_V2_S.stLastResult := _results[_resultCursor];
+END_IF
+HMI_EXECUTABLE_V2_S.nRequestIdFloor := HMI_ExecutionRequestFloor(cfg.nHmiCallerId);
+HMI_EXECUTABLE_V2_S.bHmiOwnsExecution := HMI_OwnsExecution(cfg.nHmiCallerId);
+HMI_EXECUTABLE_V2_S.bCanExecute := permitted AND (component.stIdentity.nComponentId <> 0)
+    AND (component.nActiveRequestId = 0)
+    AND NOT ExecutionActive() AND IsExecutionConfigured() AND SettingsAvailable()
+    AND (GetState() = E_ComponentState.EXECUTING) AND NOT HasPendingFault()
+    AND (_counter < 16#FFFFFFFF);
+HMI_EXECUTABLE_V2_S.bCanPause := permitted AND HMI_EXECUTABLE_V2_S.bHmiOwnsExecution
+    AND HMI_EXECUTABLE_V2_S.stExecution.bCanPause AND NOT HasPendingFault();
+HMI_EXECUTABLE_V2_S.bCanResume := permitted AND HMI_EXECUTABLE_V2_S.bHmiOwnsExecution
+    AND HMI_EXECUTABLE_V2_S.stExecution.bCanResume AND NOT HasPendingFault()
+    AND (component.nActiveRequestId = 0);
+HMI_EXECUTABLE_V2_S.bCanAbort := permitted AND HMI_EXECUTABLE_V2_S.bHmiOwnsExecution
+    AND HMI_EXECUTABLE_V2_S.stExecution.bCanAbort;
 ]]></ST></Implementation>
     </Method>
   </POU>

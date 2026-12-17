@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_SEQUENCE_S" Id="{06fe7bfa-7b64-404e-97c7-0cc60c0f6528}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_SEQUENCE_S :
+STRUCT
+    bValid : BOOL;
+    nExecutionId : ULINT; // Parent execution ID for correlation.
+    stSequence : ST_SequenceContext;
+    stLastFailure : ST_ExecutionFailure;
+    bCheckpointValid : BOOL;
+    bUntrackedChild : BOOL; // Unknown work must not be treated as resolved.
+    nRegisteredChildren : UINT;
+    nActiveChildren : UINT;
+    aChildren : ARRAY[1..16] OF ST_HMI_SEQUENCE_CHILD_S;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

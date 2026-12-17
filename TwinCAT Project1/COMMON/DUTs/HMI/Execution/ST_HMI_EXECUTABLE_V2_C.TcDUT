@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_EXECUTABLE_V2_C" Id="{207987b8-1ead-4683-a14f-fa89dee69a69}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_EXECUTABLE_V2_C :
+STRUCT
+    nRequestId : ULINT;
+    nComponentId : UDINT;
+    nExecutionId : ULINT; // Zero for Execute; exact active execution ID for controls.
+    bExecute : BOOL;
+    bPause : BOOL;
+    bResume : BOOL;
+    bAbort : BOOL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>
