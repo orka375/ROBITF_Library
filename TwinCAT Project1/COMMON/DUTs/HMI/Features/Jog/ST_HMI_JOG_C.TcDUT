@@ -4,6 +4,7 @@
     <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
 TYPE ST_HMI_JOG_C :
 STRUCT
+    eDisplayFrame : E_RefFrame := E_RefFrame.BRF; // Display only; does not select the jog motion frame.
     nHeartbeat : UDINT;
     bHeld : BOOL;
     bStop : BOOL;
@@ -43,6 +44,7 @@ STRUCT
     fAngularVelocity : LREAL;
     fJointVelocity : LREAL;
     eFrame : E_RefFrame;
+    nRequestId : UDINT; // Fresh strictly increasing ID; write trigger last.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

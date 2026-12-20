@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F1_Feature" Id="{4e6478dd-bde0-4a16-9f8b-000000000030}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F1_Feature EXTENDS FB_0_Component IMPLEMENTS I_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F1_Feature EXTENDS FB_0_Component IMPLEMENTS I_Feature
 
 VAR_OUTPUT
     {attribute 'OPC.UA.DA' := '1'}
@@ -9,7 +10,7 @@ VAR_OUTPUT
     HMI_FEATURE_S : ST_HMI_FEATURE_S;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000028}" />
     <Folder Name="HMI" Id="{4bb5c216-82a2-483b-a5b3-e54c2f380c2c}" />
@@ -18,8 +19,15 @@ END_VAR
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Host observation hook only. The assigned cycle owner calls Cyclic separately.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Host observation hook only. The assigned cycle owner calls Cyclic separately.
 Update := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
@@ -37,8 +45,15 @@ END_VAR
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[On_StateExit := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+On_StateExit := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
     <Method Name="On_StateEnter" Id="{4e6478dd-bde0-4a16-9f8b-000000000034}" FolderPath="01_Lifecycle\">
@@ -46,8 +61,15 @@ END_VAR
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[On_StateEnter := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+On_StateEnter := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
     <Method Name="On_StateExecute" Id="{4e6478dd-bde0-4a16-9f8b-000000000035}" FolderPath="01_Lifecycle\">
@@ -55,8 +77,15 @@ END_VAR
 VAR_INPUT
     stContext : ST_StateContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[On_StateExecute := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+On_StateExecute := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{97f1dfab-27c3-485f-be8f-9d5acd13d9b4}" FolderPath="HMI\">
@@ -66,6 +95,18 @@ END_VAR
 HMI_FEATURE_S.bAvailable := GetState() <> E_ComponentState.UNAVAILABLE;
 HMI_FEATURE_S.bReady := GetState() = E_ComponentState.READY;
 HMI_FEATURE_S.bActive := GetState() = E_ComponentState.EXECUTING;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiCategory" Id="{996f3c94-2f14-4d71-8cf3-b96944c84146}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'FEATURE';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{378aad48-e94f-4a71-82cf-20dc9dd8f21d}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'FEATURE';
 ]]></ST></Implementation>
     </Method>
   </POU>

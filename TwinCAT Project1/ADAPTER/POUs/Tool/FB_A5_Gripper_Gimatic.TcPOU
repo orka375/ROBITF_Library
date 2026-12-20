@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Gripper_Gimatic" Id="{af64b3c9-82d1-4e95-a731-000000000036}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Gripper_Gimatic EXTENDS FB_A4_Gripper_Robot
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A5_Gripper_Gimatic EXTENDS FB_A4_Gripper_Robot
 
 VAR_INPUT
     bToolOutputConfigurationConfirmed : BOOL;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
 
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000001d}" />

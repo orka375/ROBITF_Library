@@ -16,14 +16,27 @@ END_VAR
 VAR
     stCandidate : ST_TransformMatrix;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[F_ConvertTransformUnits := FALSE;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+F_ConvertTransformUnits := FALSE;
 stCandidate             := stValue;
-IF NOT F_ConvertRealUnits(stValue.x, E_UnitCategory.Position, stFrom, stTo, stCandidate.x) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.x, E_UnitCategory.Position, stFrom, stTo, stCandidate.x, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.y, E_UnitCategory.Position, stFrom, stTo, stCandidate.y) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.y, E_UnitCategory.Position, stFrom, stTo, stCandidate.y, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.z, E_UnitCategory.Position, stFrom, stTo, stCandidate.z) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.z, E_UnitCategory.Position, stFrom, stTo, stCandidate.z, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
 stResult                := stCandidate;
 F_ConvertTransformUnits := TRUE;

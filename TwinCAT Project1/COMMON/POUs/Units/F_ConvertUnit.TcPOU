@@ -16,44 +16,107 @@ END_VAR
 VAR
     fScale, fConverted : LREAL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[F_ConvertUnit := FALSE;
-IF NOT F_IsFinite(fValue) THEN RETURN;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+F_ConvertUnit := FALSE;
+IF NOT F_IsFinite(fValue) THEN
+// Rejection 14001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14001;
+stDiagnostic.sMessage := 'Conversion requires a finite input value';
+END_IF
+RETURN;
 END_IF
 CASE eFrom OF
     E_Unit.mm:
         CASE eTo OF E_Unit.mm : fScale := 1.0;
             E_Unit.m : fScale := 0.001;
 
-        ELSE RETURN;
+        ELSE
+// Rejection 14002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14002;
+stDiagnostic.sMessage := 'Millimetres can only convert to millimetres or metres';
+END_IF
+RETURN;
         END_CASE
     E_Unit.m:
         CASE eTo OF E_Unit.m : fScale := 1.0;
             E_Unit.mm : fScale := 1000.0;
 
-        ELSE RETURN;
+        ELSE
+// Rejection 14003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14003;
+stDiagnostic.sMessage := 'Metres can only convert to metres or millimetres';
+END_IF
+RETURN;
         END_CASE
     E_Unit.deg:
         CASE eTo OF E_Unit.deg : fScale := 1.0;
             E_Unit.rad : fScale := 0.017453292519943295;
 
-        ELSE RETURN;
+        ELSE
+// Rejection 14004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14004;
+stDiagnostic.sMessage := 'Degrees can only convert to degrees or radians';
+END_IF
+RETURN;
         END_CASE
     E_Unit.rad:
         CASE eTo OF E_Unit.rad : fScale := 1.0;
             E_Unit.deg : fScale := 57.29577951308232;
 
-        ELSE RETURN;
+        ELSE
+// Rejection 14005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14005;
+stDiagnostic.sMessage := 'Radians can only convert to radians or degrees';
+END_IF
+RETURN;
         END_CASE
 
-    ELSE RETURN;
+    ELSE
+// Rejection 14006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14006;
+stDiagnostic.sMessage := 'Unsupported source unit';
+END_IF
+RETURN;
 END_CASE
 IF fScale > 1.0 THEN
-    IF ABS(fValue) > 1.7976931348623157E308 / fScale THEN RETURN;
+    IF ABS(fValue) > 1.7976931348623157E308 / fScale THEN
+// Rejection 14007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14007;
+stDiagnostic.sMessage := 'Unit conversion would overflow LREAL';
+END_IF
+RETURN;
     END_IF
 END_IF
 fConverted := fValue * fScale;
-IF NOT F_IsFinite(fConverted) THEN RETURN;
+IF NOT F_IsFinite(fConverted) THEN
+// Rejection 14008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14008;
+stDiagnostic.sMessage := 'Unit conversion produced a non-finite result';
+END_IF
+RETURN;
 END_IF
 fResult       := fConverted;
 F_ConvertUnit := TRUE;

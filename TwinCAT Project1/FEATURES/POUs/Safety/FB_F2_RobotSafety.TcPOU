@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_RobotSafety" Id="{b77b901e-415b-43ea-b5c0-000000000074}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_RobotSafety EXTENDS FB_F1_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_RobotSafety EXTENDS FB_F1_Feature
 
 VAR_INPUT
     bEStopActive        : BOOL := TRUE;
@@ -28,7 +29,7 @@ VAR_OUTPUT
     HMI_ROBOTSAFETY_S : ST_HMI_ROBOTSAFETY_S;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-0000000000b2}" />
     <Folder Name="02_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000b3}" />
@@ -41,8 +42,22 @@ VAR_INPUT
     RequiredState : BOOL;
     Name          : STRING(50);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (pSignal = 0) OR (_count >= 16) OR (GetState() <> E_ComponentState.UNAVAILABLE) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (pSignal = 0) OR (_count >= 16) OR (GetState() <> E_ComponentState.UNAVAILABLE) THEN
+// Rejection 24101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 24101;
+stDiagnostic.sMessage := 'Safety condition registration requires non-null signal binding, capacity below 16 and UNAVAILABLE lifecycle';
+END_IF
+RETURN;
 END_IF
 _count            := _count + 1;
 _signals[_count]  := pSignal;
@@ -61,8 +76,15 @@ VAR
     i   : UINT;
     bad : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[FailedConditionCount                                          := 0;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+FailedConditionCount                                          := 0;
 FirstFailedCondition                                          := 0;
 IF NOT bInputsValid OR bEStopActive THEN FirstFailedCondition := -1;
     FailedConditionCount := FailedConditionCount + 1;
@@ -91,13 +113,19 @@ Update            := E_Result.SUCCESS;
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR
+    participantIdentity : ST_ComponentIdentity;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[EvaluateTransition.eDecision := E_TransitionDecision.Allow;
 IF (stContext.eToState = E_ComponentState.READY) OR (stContext.eToState = E_ComponentState.STARTING)
     OR (stContext.eToState = E_ComponentState.EXECUTING) THEN
     IF NOT bOperationAllowed OR (GetState() <> E_ComponentState.EXECUTING) THEN
         EvaluateTransition.eDecision := E_TransitionDecision.Deny;
-        EvaluateTransition.sReason   := 'Operational permission absent';
+        participantIdentity := GetIdentity();
+        EvaluateTransition.nParticipantId := participantIdentity.nComponentId;
+        EvaluateTransition.nDiagnosticId := 27006;
+        EvaluateTransition.sReason := 'Safety transition denied: operational permission absent or safety feature not EXECUTING';
     END_IF
 END_IF
 ]]></ST></Implementation>
@@ -107,23 +135,39 @@ END_IF
 VAR_INPUT
     stContext : ST_StateContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[On_StateExecute := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+On_StateExecute := E_Result.SUCCESS;
 IF (stContext.eState = E_ComponentState.EXECUTING) AND (NOT bOperationAllowed OR (GetState()
     <> E_ComponentState.EXECUTING)) THEN On_StateExecute := E_Result.ERROR;
+// Rejection 27005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 27005;
+stDiagnostic.sMessage := 'Safety feature operation permission missing or feature lifecycle is not EXECUTING';
+END_IF
+
 END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000079}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := TRUE; // Monitor owns no actuator.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := TRUE; // Monitor owns no actuator.
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000007a}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmRecovered := bOperationAllowed;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := bOperationAllowed;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{d49e09e0-55a3-4476-82b3-9af2861517be}" FolderPath="HMI\">
@@ -136,6 +180,12 @@ HMI_ROBOTSAFETY_S.bInputsValid := bInputsValid;
 HMI_ROBOTSAFETY_S.bOperationAllowed := bOperationAllowed;
 HMI_ROBOTSAFETY_S.nFirstFailedCondition := FirstFailedCondition;
 HMI_ROBOTSAFETY_S.nFailedConditionCount := FailedConditionCount;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{0a13a82f-dbc6-49cd-a0c7-cd83cd60cb0c}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'ROBOTSAFETY';
 ]]></ST></Implementation>
     </Method>
   </POU>

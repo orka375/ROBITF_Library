@@ -71,8 +71,17 @@ VAR PERSISTENT
     _socket          : T_HSOCKET;
     _socketMayBeOpen : BOOL;
 END_VAR
+VAR
+    _transactionDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[IF NOT _settingsEndpointLatched OR (NOT _hasSocket AND NOT _socketMayBeOpen AND NOT _connectPending AND NOT _closePending AND NOT _tcpConnectionRequested) THEN
+    <Implementation><ST><![CDATA[// A fresh unsupported action is a rejection, never a successful no-op.
+IF (stRequest.nSequence > _lastRequest) AND ((stRequest.eAction <> E_NativeAction.Connect) AND (stRequest.eAction <> E_NativeAction.Disconnect) AND (stRequest.eAction <> E_NativeAction.Command) AND (stRequest.eAction <> E_NativeAction.Stop) AND (stRequest.eAction <> E_NativeAction.Abort) AND (stRequest.eAction <> E_NativeAction.Reset)) THEN
+    RejectNativeRequest(23440, CONCAT('Unsupported native action ', TO_STRING(stRequest.eAction)));
+    _lastRequest := stRequest.nSequence;
+    stFeedback.nAcceptedSequence := _lastRequest;
+END_IF
+IF NOT _settingsEndpointLatched OR (NOT _hasSocket AND NOT _socketMayBeOpen AND NOT _connectPending AND NOT _closePending AND NOT _tcpConnectionRequested) THEN
     IF SET_BAUMER <> 0 THEN
         _bound_sServerNetId := SET_BAUMER^.sServerNetId;
         _bound_sCameraIP := SET_BAUMER^.sCameraIP;
@@ -138,7 +147,10 @@ IF _configured AND (stRequest.nSequence > _lastRequest) THEN
             IF NOT _transactionActive AND NOT _resetPending AND bConnected AND (_netState = 20)
                 AND _idleDrained AND NOT _receivePending THEN
                 _lastRequest                               := stRequest.nSequence;
-                _nativeCmdID                               := stRequest.nCommandId;
+                _nativeCmdID := stRequest.nCommandId;
+                _transactionDiagnostic.eCode := E_ExecutionError.NONE;
+                _transactionDiagnostic.nDeviceCode := 0;
+                _transactionDiagnostic.sMessage := '';
                 _nativeCommandState                        := E_NativeCommandState.eFailed;
                 stFeedback.stCamera.bValid                 := FALSE;
                 stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
@@ -260,7 +272,26 @@ END_IF
 stFeedback.stCommand.bValid     := stFeedback.stController.bConnected;
 stFeedback.stCommand.nCommandID := _nativeCmdID;
 stFeedback.stCommand.eState     := _nativeCommandState;
-stFeedback.stCommand.nErrorId   := _faultCode;
+stFeedback.stCommand.nErrorId := _faultCode;
+IF _nativeCommandState = E_NativeCommandState.eFailed OR _nativeCommandState = E_NativeCommandState.eError THEN
+    stFeedback.stCommand.sReason := _transactionDiagnostic.sMessage;
+    IF stFeedback.stCommand.nErrorId = 0 THEN stFeedback.stCommand.nErrorId := _transactionDiagnostic.nDeviceCode; END_IF
+END_IF
+// Diagnostic fallback for a correlated native failure. The hardware interface provides codes only.
+IF (stFeedback.stCommand.eState = E_NativeCommandState.eFailed)
+    OR (stFeedback.stCommand.eState = E_NativeCommandState.eError) THEN
+    IF stFeedback.stCommand.nErrorId = 0 THEN stFeedback.stCommand.nErrorId := 16#E343; END_IF
+    IF LEN(stFeedback.stCommand.sReason) = 0 THEN
+        stFeedback.stCommand.sReason := 'Baumer command failed; native interface supplied no textual detail';
+    END_IF
+END_IF
+// Keep publication-level rejection distinct from an older active native command.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE)
+    AND (stFeedback.stCommand.nCommandID = stRequest.nCommandId)
+    AND (stFeedback.stCommand.eState = E_NativeCommandState.eFailed) THEN
+    stFeedback.stCommand.nErrorId := stFeedback.stRejection.nDeviceCode;
+    stFeedback.stCommand.sReason := stFeedback.stRejection.sMessage;
+END_IF
 ]]></ST></Implementation>
     <Folder Name="02_Lifecycle" Id="{c6f02612-1412-4000-8000-0000000001f5}" />
     <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000009}" />
@@ -287,6 +318,11 @@ _idleDrained       := FALSE;
 _rxCount           := 0;
 IF _nativeCommandState = E_NativeCommandState.eRunning THEN
     _nativeCommandState := E_NativeCommandState.eFailed;
+// Expected cancellation 218: retain lifecycle interruption with the original command identity.
+_transactionDiagnostic.eCode := E_ExecutionError.EXECUTION_ERROR;
+_transactionDiagnostic.nDeviceCode := 218;
+_transactionDiagnostic.sMessage := 'Command interrupted by lifecycle stop before successful completion';
+
 END_IF;
 Cancel := TRUE;
 ]]></ST>
@@ -379,6 +415,10 @@ CASE _netState OF
     100:
         IF _reconnectTimer.Q THEN _netState := 0;
         END_IF;
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+_transactionDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR; _transactionDiagnostic.nDeviceCode := 38605; _transactionDiagnostic.sMessage := 'Unknown Baumer socket transaction state'; FailTransaction(TransportFault := TRUE);
 END_CASE;
 
 _fbConnect(sSrvNetId   := Read_sServerNetId(),
@@ -485,7 +525,7 @@ VAR
     pFrame : POINTER TO BYTE;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[nWire := F_Baumer_FrameLength(nRxCount := _rxCount, sTerminator := Read_sRxTerminator(), aRx := _rx);
+      <Implementation><ST><![CDATA[nWire := F_Baumer_FrameLength(nRxCount := _rxCount, sTerminator := Read_sRxTerminator(), aRx := _rx, stDiagnostic => _transactionDiagnostic);
 IF nWire = 16#FFFFFFFF THEN _frameError := TRUE;
     RETURN;
 END_IF
@@ -504,7 +544,13 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[bError                            := TRUE;
+        <ST><![CDATA[IF _transactionDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 29422: first violated prerequisite; returned through _transactionDiagnostic.
+_transactionDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+_transactionDiagnostic.nDeviceCode := 29422;
+_transactionDiagnostic.sMessage := 'Baumer transaction failed; native transport supplied no further detail';
+END_IF
+bError                            := TRUE;
 IF _faultCode = 0 THEN _faultCode := 16#E401;
 END_IF;
 bDone              := FALSE;
@@ -535,7 +581,12 @@ FOR FrameIndex := 1 TO 8 DO
     END_IF;
     IF FrameLength = 0 THEN RETURN;
     END_IF;
-    IF FrameLength > _rxCount THEN FailTransaction();
+    IF FrameLength > _rxCount THEN
+// Rejection 29426: first violated prerequisite; returned through _transactionDiagnostic.
+_transactionDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+_transactionDiagnostic.nDeviceCode := 29426;
+_transactionDiagnostic.sMessage := 'Baumer extracted frame length exceeds available receive bytes';
+FailTransaction();
         RETURN;
     END_IF;
     IF FrameLength < _rxCount THEN
@@ -543,7 +594,7 @@ FOR FrameIndex := 1 TO 8 DO
     END_IF;
     _rxCount := _rxCount - FrameLength;
     IF _transactionActive AND (_netState = 40) THEN
-        Parsed := ProcessTelegram();
+        Parsed := ProcessTelegram(stDiagnostic => _transactionDiagnostic);
         IF Parsed = E_Result.SUCCESS THEN
             sResult            := _frame;
             _transactionActive := FALSE;
@@ -566,14 +617,28 @@ END_FOR;
     </Method>
     <Method Name="ProcessTelegram" Id="{ab1ac73e-6f83-43c0-b95e-000000000008}" FolderPath="05_Protocol\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessTelegram : E_Result
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ProcessTelegram := E_Result.NONE;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+ProcessTelegram := E_Result.NONE;
 IF _healthProbe THEN
     IF (LEFT(_frame, 2) = 'RS') AND (LEN(_frame) = 10 + LEN(Read_sRxTerminator()))
         AND (F_Baumer_Hex4(MID(_frame, 4, 3)) <> 16#FFFFFFFF)
         AND (F_Baumer_Hex4(MID(_frame, 4, 7)) <> 16#FFFFFFFF) THEN ProcessTelegram := E_Result.SUCCESS;
     ELSE ProcessTelegram := E_Result.FAILURE;
+// Rejection 29423: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29423;
+stDiagnostic.sMessage := 'Baumer health response must be RS with two four-digit hexadecimal fields';
+END_IF
+
     END_IF
     RETURN;
 END_IF;
@@ -583,6 +648,12 @@ IF _isLoadProgram THEN
     // The camera reports job 0000 outside Activated mode.
     IF (LEFT(_frame, 2) <> 'RS') OR (LEN(_frame) <> 10 + LEN(Read_sRxTerminator())) THEN
         ProcessTelegram := E_Result.FAILURE;
+// Rejection 29424: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29424;
+stDiagnostic.sMessage := 'Baumer scene status response must have RS header, expected length and valid hexadecimal fields';
+END_IF
         RETURN;
     END_IF;
     IF (F_Baumer_Hex4(MID(_frame,
@@ -591,6 +662,12 @@ IF _isLoadProgram THEN
                                                                    4,
                                                                    7))
         = 16#FFFFFFFF) THEN ProcessTelegram := E_Result.FAILURE;
+// Rejection 29424: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29424;
+stDiagnostic.sMessage := 'Baumer scene status response must have RS header, expected length and valid hexadecimal fields';
+END_IF
         RETURN;
     END_IF;
     IF MID(_frame, 4, 7) = _requestedJobHex THEN
@@ -598,13 +675,20 @@ IF _isLoadProgram THEN
     ELSE
         // Wait for the requested job to become active within the original deadline.
         IF NOT QueueFollowUp(Telegram := CONCAT('GS',
-                                                Read_sTxTerminator())) THEN ProcessTelegram := E_Result.FAILURE;
+                                                Read_sTxTerminator()), stDiagnostic => stDiagnostic) THEN ProcessTelegram := E_Result.FAILURE;
         END_IF;
     END_IF;
 ELSE
     // Only a fresh result telegram completes Measure(). Never return RS as data.
     IF LEFT(_frame, 2) = 'RD' THEN ProcessTelegram := E_Result.SUCCESS;
-    ELSE ProcessTelegram                           := E_Result.FAILURE;
+    ELSE ProcessTelegram := E_Result.FAILURE;
+// Rejection 29425: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29425;
+stDiagnostic.sMessage := 'Baumer measurement requires a fresh RD result telegram';
+END_IF
+
     END_IF;
 END_IF;
 ]]></ST>
@@ -614,12 +698,24 @@ END_IF;
       <Declaration><![CDATA[METHOD PROTECTED QueueFollowUp : BOOL
 VAR_INPUT Telegram             : STRING(255); // - Telegram input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// A protocol adapter can request a status/result query after an acknowledgement.
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// A protocol adapter can request a status/result query after an acknowledgement.
 // Telegram already includes its wire terminator. The original deadline is retained.
 QueueFollowUp := FALSE;
-IF NOT _transactionActive OR _followUpPending OR _sendPending THEN RETURN;
+IF NOT _transactionActive OR _followUpPending OR _sendPending THEN
+// Rejection 29428: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29428;
+stDiagnostic.sMessage := 'Baumer follow-up requires an active transaction and no pending follow-up or send';
+RETURN;
 END_IF;
 _followUp        := Telegram;
 _followUpPending := TRUE;
@@ -630,50 +726,71 @@ QueueFollowUp    := TRUE;
     <Method Name="Read_sServerNetId" Id="{a9f682c0-74b5-4ba6-b31f-000000000093}">
       <Declaration><![CDATA[METHOD PRIVATE Read_sServerNetId : STRING(23)
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Read_sServerNetId := _bound_sServerNetId;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Read_sServerNetId := _bound_sServerNetId;
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_sCameraIP" Id="{a9f682c0-74b5-4ba6-b31f-000000000094}">
       <Declaration><![CDATA[METHOD PRIVATE Read_sCameraIP : STRING(15)
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Read_sCameraIP := _bound_sCameraIP;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Read_sCameraIP := _bound_sCameraIP;
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_nPort" Id="{a9f682c0-74b5-4ba6-b31f-000000000095}">
       <Declaration><![CDATA[METHOD PRIVATE Read_nPort : UDINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Read_nPort := _bound_nPort;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Read_nPort := _bound_nPort;
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_sTxTerminator" Id="{a9f682c0-74b5-4ba6-b31f-000000000096}">
       <Declaration><![CDATA[METHOD PRIVATE Read_sTxTerminator : STRING(8)
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_sTxTerminator := SET_BAUMER^.sTxTerminator; ELSE Read_sTxTerminator := sTxTerminator; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BAUMER <> 0 THEN Read_sTxTerminator := SET_BAUMER^.sTxTerminator; ELSE Read_sTxTerminator := sTxTerminator; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_sRxTerminator" Id="{a9f682c0-74b5-4ba6-b31f-000000000097}">
       <Declaration><![CDATA[METHOD PRIVATE Read_sRxTerminator : STRING(8)
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_sRxTerminator := SET_BAUMER^.sRxTerminator; ELSE Read_sRxTerminator := sRxTerminator; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BAUMER <> 0 THEN Read_sRxTerminator := SET_BAUMER^.sRxTerminator; ELSE Read_sRxTerminator := sRxTerminator; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tSocketTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000098}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tSocketTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tSocketTimeout := SET_BAUMER^.tSocketTimeout; ELSE Read_tSocketTimeout := tSocketTimeout; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BAUMER <> 0 THEN Read_tSocketTimeout := SET_BAUMER^.tSocketTimeout; ELSE Read_tSocketTimeout := tSocketTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tCommandTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000099}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tCommandTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tCommandTimeout := SET_BAUMER^.tCommandTimeout; ELSE Read_tCommandTimeout := tCommandTimeout; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BAUMER <> 0 THEN Read_tCommandTimeout := SET_BAUMER^.tCommandTimeout; ELSE Read_tCommandTimeout := tCommandTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tReconnectDelay" Id="{a9f682c0-74b5-4ba6-b31f-000000000100}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tReconnectDelay : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BAUMER <> 0 THEN Read_tReconnectDelay := SET_BAUMER^.tReconnectDelay; ELSE Read_tReconnectDelay := tReconnectDelay; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BAUMER <> 0 THEN Read_tReconnectDelay := SET_BAUMER^.tReconnectDelay; ELSE Read_tReconnectDelay := tReconnectDelay; END_IF
 ]]></ST></Implementation>
     </Method>
+    <Method Name="RejectNativeRequest" Id="{b80b5dd3-b7bb-43b0-a4ba-9f452b81db53}"><Declaration><![CDATA[METHOD PRIVATE RejectNativeRequest
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Diagnostic-only result; never changes command, stop, power or recovery state.
+// A duplicate publication retains its first cause and causes no additional log.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE) THEN RETURN; END_IF
+stFeedback.nRejectedSequence := stRequest.nSequence;
+stFeedback.stRejection.eCode := E_ExecutionError.NOT_READY;
+stFeedback.stRejection.nDeviceCode := nCode;
+stFeedback.stRejection.sMessage := sReason;
+]]></ST></Implementation></Method>
   </POU>
 </TcPlcObject>

@@ -13,18 +13,41 @@ VAR_INPUT
     nActualStatus   : DINT;
     bIdle           : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Only a fresh RTDE sample matching both wire token and opcode may advance the command.
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Only a fresh RTDE sample matching both wire token and opcode may advance the command.
 F_UR_CommandFeedback := E_NativeCommandState.eNone;
 IF NOT bFresh OR NOT bActive OR (nExpectedToken <= 0) OR (nActualToken <> nExpectedToken)
     OR (nActualOpcode <> UDINT_TO_DINT(nExpectedOpcode)) THEN RETURN;
 END_IF
 CASE nActualStatus OF
+    0 : F_UR_CommandFeedback := E_NativeCommandState.eNone; // A matching sample may precede acknowledgement.
     1 : F_UR_CommandFeedback               := E_NativeCommandState.eAcknowledged;
     2 : F_UR_CommandFeedback               := E_NativeCommandState.eRunning;
     3 : IF bIdle THEN F_UR_CommandFeedback := E_NativeCommandState.eCompleted;
     END_IF
     4 : F_UR_CommandFeedback := E_NativeCommandState.eError;
+// Rejection 29401: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.DEVICE_ERROR;
+stDiagnostic.nDeviceCode := 29401;
+stDiagnostic.sMessage := 'UR program reported error status 4; RTDE registers contain no further error detail';
+END_IF
+
+ELSE
+    F_UR_CommandFeedback := E_NativeCommandState.eError;
+// Rejection 29402: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29402;
+stDiagnostic.sMessage := CONCAT('Unknown correlated UR program status ', DINT_TO_STRING(nActualStatus));
+END_IF
 END_CASE
 ]]></ST></Implementation>
   </POU>

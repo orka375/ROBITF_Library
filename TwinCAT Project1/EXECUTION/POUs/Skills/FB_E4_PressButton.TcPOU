@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_PressButton" Id="{d945c19c-c4df-4b31-93d2-000000000096}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_PressButton EXTENDS FB_E3_Skill
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E4_PressButton EXTENDS FB_E3_Skill
 VAR_INPUT
     ROBOT : I_MotionCommands;
     ROBOT_RESOURCE : I_Resource;
@@ -20,7 +21,7 @@ VAR
     _motionId : ULINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Application sequence; V2 base owns lifecycle, resources and child execution.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000004e}" />
     <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000004f}" />
@@ -30,7 +31,8 @@ VAR_INPUT
     pose : ST_Pose;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ValidPose := F_IsFinitePose(pose) AND (ABS(pose.x) <= 1.0E6) AND (ABS(pose.y) <= 1.0E6)
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ValidPose := F_IsFinitePose(pose) AND (ABS(pose.x) <= 1.0E6) AND (ABS(pose.y) <= 1.0E6)
     AND (ABS(pose.z) <= 1.0E6) AND (ABS(pose.roll) <= 1.0E4)
     AND (ABS(pose.pitch) <= 1.0E4) AND (ABS(pose.yaw) <= 1.0E4);
 ]]></ST></Implementation>
@@ -41,35 +43,89 @@ VAR_INPUT
     p : ST_ManipulationParameters;
 END_VAR
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     target, approach : ST_Target;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6
     AND p.fSlowVelocity > 0.0 AND p.fSlowVelocity <= p.fFastVelocity
     AND p.fAcceleration > 0.0 AND p.fAcceleration <= 1.0E6
     AND p.fApproachDistance >= 0.0 AND p.fApproachDistance <= 1.0E6
     AND p.tStepTimeout > T#0S
     AND p.fApproachJointVelocity >= 0.0 AND p.fApproachJointVelocity <= 1.0E6
-    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN RETURN; END_IF
+    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN
+// Rejection 18940: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18940;
+stDiagnostic.sMessage := 'Motion parameters require positive bounded fast/slow velocity and acceleration, nonnegative bounded approach settings and positive step timeout';
+END_IF
+RETURN; END_IF
 
 IF p.bUseExplicitTarget THEN
     target := p.stTarget;
 ELSE
-    IF p.sTargetPoint = '' THEN RETURN; END_IF
-    IF _robotFeedback.LoadSkillPoint(p.sTargetPoint, stTarget => target) <> E_Result.SUCCESS THEN RETURN; END_IF
+    IF p.sTargetPoint = '' THEN
+// Rejection 18941: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18941;
+stDiagnostic.sMessage := 'Target point name is empty';
+END_IF
+RETURN; END_IF
+    IF _robotFeedback.LoadSkillPoint(p.sTargetPoint, stTarget => target, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN
+// Rejection 18942: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18942;
+stDiagnostic.sMessage := 'Target point load failed; point service details are forwarded where available';
+END_IF
+RETURN; END_IF
 END_IF
 // Retain the existing PickAt convention: BRF target plus application offset.
-IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose) OR NOT ValidPose(p.stOffset) THEN RETURN; END_IF
+IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose) OR NOT ValidPose(p.stOffset) THEN
+// Rejection 18943: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18943;
+stDiagnostic.sMessage := 'Target/offset must be finite and resolved in BRF';
+END_IF
+RETURN; END_IF
 target.pose.x := target.pose.x + p.stOffset.x;
 target.pose.y := target.pose.y + p.stOffset.y;
 target.pose.z := target.pose.z + p.stOffset.z;
 target.pose.roll := target.pose.roll + p.stOffset.roll;
 target.pose.pitch := target.pose.pitch + p.stOffset.pitch;
 target.pose.yaw := target.pose.yaw + p.stOffset.yaw;
-IF NOT ValidPose(target.pose) THEN RETURN; END_IF
+IF NOT ValidPose(target.pose) THEN
+// Rejection 18944: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18944;
+stDiagnostic.sMessage := 'Applying the target offset exceeded finite pose bounds';
+END_IF
+RETURN; END_IF
 // Approach direction defines movement FROM approach TO target, in tool axes.
-IF NOT F_OffsetTargetTool(target, p.eApproachDirection, -p.fApproachDistance, stTarget => approach) THEN RETURN; END_IF
-IF NOT ValidPose(approach.pose) THEN RETURN; END_IF
+IF NOT F_OffsetTargetTool(target, p.eApproachDirection, -p.fApproachDistance, stTarget => approach, stDiagnostic => stDiagnostic) THEN
+// Rejection 18945: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18945;
+stDiagnostic.sMessage := 'Tool-relative approach target could not be constructed';
+END_IF
+RETURN; END_IF
+IF NOT ValidPose(approach.pose) THEN
+// Rejection 18946: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18946;
+stDiagnostic.sMessage := 'Approach target exceeded finite pose bounds';
+END_IF
+RETURN; END_IF
 BuildTarget := TRUE;
 ]]></ST></Implementation>
     </Method>
@@ -79,14 +135,83 @@ VAR
     robotId, gripId, feedbackId, toolId : ST_ComponentIdentity;
     reservation, gripReservation : ST_ResourceReservation;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN RETURN; END_IF
-IF (ROBOT = 0) OR (ROBOT_RESOURCE = 0) OR (ROBOT_FEEDBACK = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bApplicationPermit THEN
+// Rejection 18900: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18900;
+stDiagnostic.sMessage := 'PressButton: violated prerequisite: NOT bApplicationPermit';
+END_IF
+RETURN;
+END_IF
+
+IF (ROBOT = 0) THEN
+// Rejection 18901: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18901;
+stDiagnostic.sMessage := 'PressButton: required binding ROBOT is missing';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT_RESOURCE = 0) THEN
+// Rejection 18902: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18902;
+stDiagnostic.sMessage := 'PressButton: required binding ROBOT_RESOURCE is missing';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT_FEEDBACK = 0) THEN
+// Rejection 18903: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18903;
+stDiagnostic.sMessage := 'PressButton: required binding ROBOT_FEEDBACK is missing';
+END_IF
+RETURN;
+END_IF
+
 robotId := ROBOT.GetIdentity();
 feedbackId := ROBOT_FEEDBACK.GetIdentity();
 reservation := ROBOT_RESOURCE.GetReservation();
-IF (robotId.nComponentId = 0) OR (robotId.nComponentId <> feedbackId.nComponentId)
-    OR (robotId.nComponentId <> reservation.nResourceId) THEN RETURN; END_IF
+IF (robotId.nComponentId = 0) THEN
+// Rejection 18904: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18904;
+stDiagnostic.sMessage := CONCAT('PressButton: rejected condition (robotId.nComponentId = 0); actual=', TO_STRING(robotId.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF (robotId.nComponentId <> feedbackId.nComponentId) THEN
+// Rejection 18905: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18905;
+stDiagnostic.sMessage := CONCAT('PressButton: rejected condition (robotId.nComponentId <> feedbackId.nComponentId); actual=', TO_STRING(robotId.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF (robotId.nComponentId <> reservation.nResourceId) THEN
+// Rejection 18906: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18906;
+stDiagnostic.sMessage := CONCAT('PressButton: rejected condition (robotId.nComponentId <> reservation.nResourceId); actual=', TO_STRING(robotId.nComponentId));
+END_IF
+RETURN;
+END_IF
+
 OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
@@ -95,17 +220,62 @@ OnValidateExecution := TRUE;
 VAR
     q : ST_ManipulationParameters;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_robot := ROBOT;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_robot := ROBOT;
 _robotResource := ROBOT_RESOURCE;
 _robotFeedback := ROBOT_FEEDBACK;
 _runParam := Param;
-IF NOT BuildTarget(_runParam, target => _target, approach => _approach) THEN RETURN; END_IF
+IF NOT BuildTarget(_runParam, target => _target, approach => _approach, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18960: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18960;
+stDiagnostic.sMessage := 'PressButton: violated prerequisite: NOT BuildTarget(_runParam, target => _target, approach => _approach, stDiagnostic => stDiagnostic)';
+END_IF
+END_IF
+RETURN;
+END_IF
 IF _runParam.bReturnHome THEN
-    IF (_runParam.sHomePoint = '') OR (_robotFeedback.LoadSkillPoint(_runParam.sHomePoint, stTarget => _home) <> E_Result.SUCCESS) THEN RETURN; END_IF
-    IF (_home.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(_home.pose) THEN RETURN; END_IF
+    IF (_runParam.sHomePoint = '') OR (_robotFeedback.LoadSkillPoint(_runParam.sHomePoint, stTarget => _home, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18961: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18961;
+stDiagnostic.sMessage := 'PressButton requires an existing named home point when return-home is enabled';
+END_IF
+END_IF
+RETURN;
+END_IF
+    IF (_home.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(_home.pose) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18962: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18962;
+stDiagnostic.sMessage := CONCAT('PressButton: rejected condition (_home.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(_home.pose); actual=', TO_STRING(_home.ref_frame));
+END_IF
+END_IF
+RETURN;
+END_IF
 END_IF
 OnAcceptParameters := TRUE;
+IF NOT OnAcceptParameters AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18978: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18978;
+stDiagnostic.sMessage := 'FB_E4_PressButton: OnAcceptParameters prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{b41ab0eb-8dd2-4dc4-1163-1b1ec276f59e}" FolderPath="02_Execution\">
@@ -116,16 +286,42 @@ OnAcceptParameters := TRUE;
     </Method>
     <Method Name="OnStart" Id="{acd721d4-2095-a195-4765-09f72dff2e97}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_motionId := 0;
-IF NOT bApplicationPermit THEN RETURN; END_IF
-OnStart := SetStep(0, 'Start');
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_motionId := 0;
+IF NOT bApplicationPermit THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18980: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18980;
+stDiagnostic.sMessage := 'PressButton: violated prerequisite: NOT bApplicationPermit';
+END_IF
+END_IF
+RETURN;
+END_IF
+OnStart := SetStep(0, 'Start', stDiagnostic => stDiagnostic);
+IF NOT OnStart AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18998: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18998;
+stDiagnostic.sMessage := 'FB_E4_PressButton: OnStart prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetParameters" Id="{11d97f22-da4d-e3f0-8c77-fbcbfa7c1918}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetParameters := Param;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetParameters := Param;
 ]]></ST></Implementation>
     </Method>
     <Method Name="MoveStep" Id="{f649e882-4546-43d1-aaa6-3428480abf54}" FolderPath="02_Execution\">
@@ -144,9 +340,11 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF IsFirstScan() THEN
-    IF NOT CanSubmitChild() THEN Fail('Motion submission unavailable'); RETURN; END_IF
+    IF NOT CanSubmitChild() THEN // Failure 31126: first execution cause is retained and logged once.
+Fail('Motion submission unavailable', nDiagnosticId := 31126); RETURN; END_IF
     request := NewRequest();
-    IF request.nRequestId = 0 THEN Fail('Motion request unavailable'); RETURN; END_IF
+    IF request.nRequestId = 0 THEN // Failure 31127: first execution cause is retained and logged once.
+Fail('Motion request unavailable', nDiagnosticId := 31127); RETURN; END_IF
     commandParam.stTarget := target;
     commandParam.fAcceleration := _runParam.fAcceleration;
     IF bJoint THEN
@@ -155,7 +353,8 @@ END_VAR
         receipt := _robot.MoveJ(request, commandParam, 0);
     ELSE
         commandParam.fVelocity := velocity;
-        receipt := _robot.MoveL(request, commandParam, 0);
+        commandParam.stTarget.eJointMode := E_JointTargetMode.Automatic; // Linear leg has no IK posture hint
+    receipt := _robot.MoveL(request, commandParam, 0);
     END_IF
     _motionId := receipt.nExecutionId;
     RegisterExecution(_robot, receipt);
@@ -167,22 +366,29 @@ IF WaitForExecution(_robot, _motionId) THEN SetStep(nNext, sStepLabel); END_IF
     <Method Name="OnExecute" Id="{d2d1fe93-261c-ad7a-5652-ce3ff1157f0d}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecute
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('Application permission lost'); RETURN; END_IF
-IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('Skill step timeout'); RETURN; END_IF
-IF (GetStep() = 30) AND (NOT bHoldPermitted OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN Fail('Button hold feedback or permit lost'); RETURN; END_IF
-IF (GetStep() = 40) AND (NOT bConditionFeedbackValid OR NOT bRetractPermitted) THEN Fail('Retract permission lost'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN // Failure 31128: first execution cause is retained and logged once.
+Fail('Application permission lost', nDiagnosticId := 31128); RETURN; END_IF
+IF GetStepTime() >= _runParam.tStepTimeout THEN // Failure 31129: first execution cause is retained and logged once.
+Fail('Skill step timeout', nDiagnosticId := 31129); RETURN; END_IF
+IF (GetStep() = 30) AND (NOT bHoldPermitted OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN // Failure 31130: first execution cause is retained and logged once.
+Fail('Button hold feedback or permit lost', nDiagnosticId := 31130); RETURN; END_IF
+IF (GetStep() = 40) AND (NOT bConditionFeedbackValid OR NOT bRetractPermitted) THEN // Failure 31131: first execution cause is retained and logged once.
+Fail('Retract permission lost', nDiagnosticId := 31131); RETURN; END_IF
 CASE GetStep() OF
     0: MoveStep(_approach, TRUE, 0.0, 10, 'Press target');
     10: MoveStep(_target, FALSE, _runParam.fSlowVelocity, 20, 'Wait pressed');
     20: IF NOT _runParam.bRequirePressFeedback THEN SetStep(30, 'Wait retract');
-        ELSIF NOT bConditionFeedbackValid THEN Fail('Press feedback invalid');
+        ELSIF NOT bConditionFeedbackValid THEN // Failure 31132: first execution cause is retained and logged once.
+Fail('Press feedback invalid', nDiagnosticId := 31132);
         ELSIF bPressed THEN SetStep(30, 'Wait retract'); END_IF
-    30: IF NOT bConditionFeedbackValid THEN Fail('Retract feedback invalid');
+    30: IF NOT bConditionFeedbackValid THEN // Failure 31133: first execution cause is retained and logged once.
+Fail('Retract feedback invalid', nDiagnosticId := 31133);
         ELSIF bRetractPermitted THEN SetStep(40, 'Retract'); END_IF
     40: MoveStep(_approach, FALSE, _runParam.fSlowVelocity, 50, 'Home');
     50: IF _runParam.bReturnHome THEN MoveStep(_home, TRUE, 0.0, 60, 'Complete'); ELSE SetStep(60, 'Complete'); END_IF
     60: Complete();
-    ELSE Fail('Unknown skill step');
+    ELSE // Failure 31134: first execution cause is retained and logged once.
+Fail('Unknown skill step', nDiagnosticId := 31134);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -208,17 +414,44 @@ VAR
     parent, child : ST_ExecutionControlStatus;
     identity : ST_ComponentIdentity;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Explicit application approval after actual path, part and process validation.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Explicit application approval after actual path, part and process validation.
 // Approval is not a safety reset and does not itself resume the execution.
-IF NOT bApplicationContinuationValidated THEN RETURN; END_IF
+IF NOT bApplicationContinuationValidated THEN
+// Rejection 30290: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30290;
+stDiagnostic.sMessage := 'Application/path/part continuation validation has not been explicitly approved';
+RETURN; END_IF
 parent := GetExecutionContext();
-IF (parent.eState <> E_ExecutionState.PAUSED) OR (_motionId = 0) THEN RETURN; END_IF
-IF OnCheckContinuation() <> E_ContinuationMode.CONTINUE_EXECUTION THEN RETURN; END_IF
+IF (parent.eState <> E_ExecutionState.PAUSED) OR (_motionId = 0) THEN
+// Rejection 30291: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30291;
+stDiagnostic.sMessage := 'Parent is not PAUSED or no motion execution is registered';
+RETURN; END_IF
+IF OnCheckContinuation() <> E_ContinuationMode.CONTINUE_EXECUTION THEN
+// Rejection 30292: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30292;
+stDiagnostic.sMessage := 'Skill continuation mode does not permit continuing this execution';
+RETURN; END_IF
 child := GetRegisteredExecutionStatus(_robot, _motionId);
-IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN RETURN; END_IF
+IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN
+// Rejection 30293: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30293;
+stDiagnostic.sMessage := 'Child motion execution is unavailable or not PAUSED';
+RETURN; END_IF
 identity := GetIdentity();
-ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId);
+ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnLifecycleObserved" Id="{c7bc48b1-8f42-4d54-bd91-f462012a1701}">
@@ -231,9 +464,16 @@ END_VAR
 IF ((status.eState = E_ExecutionState.PAUSED) OR (status.eState = E_ExecutionState.PAUSING))
     AND (GetStep() = 30) AND (NOT bApplicationPermit OR NOT bHoldPermitted
     OR (_runParam.bRequirePressFeedback AND (NOT bConditionFeedbackValid OR NOT bPressed))) THEN
-    Fail('Button hold feedback or permit lost while paused');
+    // Failure 31135: first execution cause is retained and logged once.
+Fail('Button hold feedback or permit lost while paused', nDiagnosticId := 31135);
 END_IF
 SUPER^.OnLifecycleObserved();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{bedeaf5a-69d1-48e2-b2d9-f6aa541e1dfc}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := 'PRESS_BUTTON';
 ]]></ST></Implementation>
     </Method>
   </POU>

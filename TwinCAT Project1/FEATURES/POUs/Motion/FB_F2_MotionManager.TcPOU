@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_MotionManager" Id="{b77b901e-415b-43ea-b5c0-000000000065}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_MotionManager EXTENDS FB_F1_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_MotionManager EXTENDS FB_F1_Feature
 VAR_INPUT
     SET : POINTER TO ST_Settings_Motion;
 END_VAR
@@ -24,7 +25,7 @@ VAR_OUTPUT
     HMI_MOTIONMANAGER_S : ST_HMI_MOTIONMANAGER_S;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_MotionOwnership" Id="{7eec2abd-72f5-4f17-8925-0000000000a4}" />
     <Folder Name="02_Evidence" Id="{7eec2abd-72f5-4f17-8925-0000000000a5}" />
@@ -47,15 +48,23 @@ _feedbackCycle := nCycleId;
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_currentCycle := stContext.nCycleId;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_currentCycle := stContext.nCycleId;
 Update        := E_Result.SUCCESS;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetMotionLease" Id="{b77b901e-415b-43ea-b5c0-000000000068}" FolderPath="01_MotionOwnership\">
       <Declaration><![CDATA[METHOD PUBLIC GetMotionLease : ST_MotionLease
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetMotionLease := _lease;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetMotionLease := _lease;
 ]]></ST></Implementation>
     </Method>
     <Method Name="AcquireMotion" Id="{b77b901e-415b-43ea-b5c0-000000000069}" FolderPath="01_MotionOwnership\">
@@ -64,25 +73,66 @@ VAR_INPUT
     eOwnerType : E_MotionOwnerType;
     nOwnerId   : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[AcquireMotion := 0;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+AcquireMotion := 0;
+IF (eOwnerType <> E_MotionOwnerType.Skill) AND (eOwnerType <> E_MotionOwnerType.Jogging) AND (eOwnerType <> E_MotionOwnerType.ManualCommand) THEN
+// Rejection 26008: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 26008;
+stDiagnostic.sMessage := 'Unknown/None motion ownership category; supported: Skill, Jogging, ManualCommand';
+RETURN; END_IF
 IF (GetState() <> E_ComponentState.EXECUTING) OR _lease.bInhibited OR NOT EvidenceKnown() OR (eOwnerType
     = E_MotionOwnerType.None) OR (nOwnerId = 0) THEN
     sLastRejectReason := 'Inactive, inhibited, unknown feedback or invalid owner';
+// Rejection 26001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26001;
+stDiagnostic.sMessage := 'Motion acquisition requires EXECUTING state, no inhibit, valid current-cycle feedback and valid owner identity';
+END_IF
+
     RETURN;
 END_IF
 IF _lease.bLocked THEN
     IF (_lease.eOwnerType = eOwnerType) AND (_lease.nOwnerId = nOwnerId)
         AND NOT _lease.bReleasePending THEN AcquireMotion := _lease.nToken;
-    ELSE sLastRejectReason := 'Motion already owned';
+    ELSE sLastRejectReason := CONCAT('Motion already owned by caller ', UDINT_TO_STRING(_lease.nOwnerId));
+// Rejection 26004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 26004;
+stDiagnostic.sMessage := CONCAT('Motion is already owned by caller ', UDINT_TO_STRING(_lease.nOwnerId));
+END_IF
+
     END_IF
     RETURN;
 END_IF
 IF NOT Stationary() THEN sLastRejectReason := 'Standstill not confirmed';
+// Rejection 26002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26002;
+stDiagnostic.sMessage := 'Standstill is not confirmed';
+END_IF
+
     RETURN;
 END_IF
 // Fail closed on exhaustion; never silently wrap a token in a live session.
 IF _nextToken = 16#FFFFFFFF THEN sLastRejectReason := 'Motion token space exhausted';
+// Rejection 26003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26003;
+stDiagnostic.sMessage := 'Motion token ID space exhausted';
+END_IF
+
     RETURN;
 END_IF
 _nextToken             := _nextToken + 1;
@@ -103,7 +153,8 @@ VAR_INPUT
     nToken : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HasMotionLease := _lease.bLocked AND (nToken <> 0) AND (nToken = _lease.nToken);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+HasMotionLease := _lease.bLocked AND (nToken <> 0) AND (nToken = _lease.nToken);
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanCommand" Id="{b77b901e-415b-43ea-b5c0-00000000006b}" FolderPath="01_MotionOwnership\">
@@ -112,7 +163,8 @@ VAR_INPUT
     nToken : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanCommand := HasMotionLease(nToken) AND NOT _lease.bReleasePending AND NOT _lease.bInhibited
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanCommand := HasMotionLease(nToken) AND NOT _lease.bReleasePending AND NOT _lease.bInhibited
               AND EvidenceKnown() AND (GetState() = E_ComponentState.EXECUTING);
 ]]></ST></Implementation>
     </Method>
@@ -121,9 +173,23 @@ END_VAR
 VAR_INPUT
     nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ReleaseMotion := E_Result.FAILURE;
-IF NOT HasMotionLease(nToken) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+ReleaseMotion := E_Result.FAILURE;
+IF NOT HasMotionLease(nToken) THEN
+// Rejection 26005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 26005;
+stDiagnostic.sMessage := 'Release token does not identify the current motion lease';
+END_IF
+RETURN;
 END_IF
 _lease.bReleasePending                 := TRUE;
 IF NOT Stationary() THEN ReleaseMotion := E_Result.NONE;
@@ -153,37 +219,56 @@ sLastRejectReason := sReason;
     </Method>
     <Method Name="ClearInhibit" Id="{b77b901e-415b-43ea-b5c0-00000000006e}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ClearInhibit : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF Stationary() AND NOT _lease.bLocked THEN _lease.bInhibited := FALSE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF Stationary() AND NOT _lease.bLocked THEN _lease.bInhibited := FALSE;
     sLastRejectReason := '';
     ClearInhibit      := TRUE;
+END_IF
+IF NOT ClearInhibit THEN
+// Rejection 26007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26007;
+stDiagnostic.sMessage := 'Clear inhibit requires confirmed stationary feedback and no locked lease';
+END_IF
 END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="EvidenceKnown" Id="{b77b901e-415b-43ea-b5c0-00000000006f}" FolderPath="02_Evidence\">
       <Declaration><![CDATA[METHOD PRIVATE EvidenceKnown : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[EvidenceKnown := (_currentCycle <> 0) AND (_feedbackCycle = _currentCycle) AND _evidence.bFeedbackValid
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+EvidenceKnown := (_currentCycle <> 0) AND (_feedbackCycle = _currentCycle) AND _evidence.bFeedbackValid
                  AND (_evidence.eState <> E_MotionEvidence.eUnknown);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Stationary" Id="{b77b901e-415b-43ea-b5c0-000000000070}" FolderPath="02_Evidence\">
       <Declaration><![CDATA[METHOD PRIVATE Stationary : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Stationary := EvidenceKnown() AND (_evidence.eState = E_MotionEvidence.eStationary)
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Stationary := EvidenceKnown() AND (_evidence.eState = E_MotionEvidence.eStationary)
               AND _evidence.bWithinStopTolerance AND NOT _evidence.bNativeMotionActive;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-000000000071}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := Stationary() AND NOT _lease.bLocked;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := Stationary() AND NOT _lease.bLocked;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-000000000072}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND NOT _lease.bInhibited;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := ConfirmStopped() AND NOT _lease.bInhibited;
 ]]></ST></Implementation>
     </Method>
     <Method Name="On_StateEnter" Id="{b77b901e-415b-43ea-b5c0-000000000073}" FolderPath="03_Lifecycle\">
@@ -191,8 +276,15 @@ END_IF
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState
     = E_ComponentState.FAULTED) THEN Inhibit('Host interrupted');
 END_IF
 On_StateEnter := E_Result.SUCCESS;
@@ -203,11 +295,25 @@ On_StateEnter := E_Result.SUCCESS;
 VAR_INPUT
     nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Retain the exact skill lease. This is not a safety reset.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Retain the exact skill lease. This is not a safety reset.
 IF NOT Stationary() OR NOT HasMotionLease(nToken) OR _lease.bReleasePending
     OR (_lease.eOwnerType <> E_MotionOwnerType.Skill) OR (GetState()
-    <> E_ComponentState.EXECUTING) THEN RETURN;
+    <> E_ComponentState.EXECUTING) THEN
+// Rejection 26006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 26006;
+stDiagnostic.sMessage := 'Clear skill inhibit requires stationary matching skill lease, no release pending and EXECUTING lifecycle';
+END_IF
+RETURN;
 END_IF
 _lease.bInhibited := FALSE;
 sLastRejectReason := '';
@@ -233,7 +339,14 @@ SUPER^.BindSettings();
     <Method Name="GetMotionSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000028}">
       <Declaration><![CDATA[METHOD PUBLIC GetMotionSettings : ST_Settings_Motion
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN GetMotionSettings := SET^; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN GetMotionSettings := SET^; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{bb551127-a54b-481f-8e79-fea9b92e6b06}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'MOTIONMANAGER';
 ]]></ST></Implementation>
     </Method>
   </POU>

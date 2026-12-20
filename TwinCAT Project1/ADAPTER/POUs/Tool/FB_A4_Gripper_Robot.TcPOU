@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Gripper_Robot" Id="{af64b3c9-82d1-4e95-a731-000000000034}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Gripper_Robot EXTENDS FB_D3_Gripper
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A4_Gripper_Robot EXTENDS FB_D3_Gripper
 VAR_INPUT
     SET_GR : POINTER TO ST_Settings_GripperRobot;
 END_VAR
@@ -34,7 +35,7 @@ VAR
     _robotMotion            : ST_MotionStatus;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-000000000020}" />
     <Folder Name="02_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000021}" />
@@ -97,8 +98,8 @@ IF (GetState() = E_ComponentState.EXECUTING) AND NOT NativeConfigured() THEN Rep
                                                                                          'Native gripper not configured');
 END_IF
 IF bBusy AND NOT _issued THEN
-    IF ((bGripTarget AND bGripFeedback AND NOT bReleaseFeedback) OR (NOT bGripTarget AND bReleaseFeedback
-        AND NOT bGripFeedback)) AND bActuatorStopped AND bToolFeedbackValid THEN
+    IF ((bGripTarget AND HasGripFeedback()) OR (NOT bGripTarget AND HasReleaseFeedback()))
+        AND GripTargetConfirmed() AND bActuatorStopped AND bToolFeedbackValid THEN
         _issued    := TRUE;
         _commandOK := TRUE;
     ELSIF NativeConfigured() AND bActuationPermitted AND bToolFeedbackValid AND TCPReady()
@@ -183,7 +184,8 @@ END_IF
     <Method Name="ConfirmStopped" Id="{afbf9130-a858-4e9a-a1d0-000000000008}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := SUPER^.ConfirmStopped() AND NOT bRobotCommandPending;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := SUPER^.ConfirmStopped() AND NOT bRobotCommandPending;
 ]]></ST></Implementation>
     </Method>
       <Method Name="Grip" Id="{d9b6b5ac-9622-4e64-96cf-000000000002}" FolderPath="03_Actuation\">
@@ -193,7 +195,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF bRobotCommandPending THEN Grip.nRequestId := stRequest.nRequestId;
-    Grip.sReason := 'Prior native output command unresolved';
+    // 10000: request prerequisite violated; receipt retains ID and reason for the caller.
+Grip.nDiagnosticId := 10000;
+Grip.sReason := 'Prior native output command unresolved';
     RETURN;
 END_IF
 Grip := SUPER^.Grip(stRequest);
@@ -206,7 +210,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF bRobotCommandPending THEN Release.nRequestId := stRequest.nRequestId;
-    Release.sReason := 'Prior native output command unresolved';
+    // 10001: request prerequisite violated; receipt retains ID and reason for the caller.
+Release.nDiagnosticId := 10001;
+Release.sReason := 'Prior native output command unresolved';
     RETURN;
 END_IF
 Release := SUPER^.Release(stRequest);

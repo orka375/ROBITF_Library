@@ -21,6 +21,8 @@ STRUCT
     stTCPVelocity   : ST_Pose;
     stJointPosition : ST_Joint6;
     stJointVelocity : ST_Joint6;
+    bJointFeedbackValid : BOOL; // fresh six-axis sample, independent of connection
+    sJointFeedbackReason : STRING(120);
 END_STRUCT
 END_TYPE
 ]]></Declaration>

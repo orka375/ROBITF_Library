@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <DUT Name="ST_NativeRequest" Id="{af64b3c9-82d1-4e95-a731-000000000002}">
     <Declaration><![CDATA[TYPE ST_NativeRequest:
@@ -16,6 +16,8 @@ STRUCT
     fDeceleration           : LREAL;
     fJerk                   : LREAL;
     sTelegram               : STRING(255);
+    bJointHint : BOOL;
+    aJointHint : ARRAY[1..6] OF LREAL;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

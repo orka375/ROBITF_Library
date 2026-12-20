@@ -14,6 +14,9 @@ TYPE ST_Target:
 STRUCT
     ref_frame : E_RefFrame;
     pose      : ST_Pose;
+    stJoints : ST_Joint6; // radians, no modulo normalization
+    bJointsValid : BOOL; // availability, never inferred from nonzero angles
+    eJointMode : E_JointTargetMode := E_JointTargetMode.Automatic;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

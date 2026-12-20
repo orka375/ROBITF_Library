@@ -10,6 +10,9 @@ VAR_INPUT
     eCommand : E_Commands;
     stSettings : ST_Command_Settings;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
   </Itf>

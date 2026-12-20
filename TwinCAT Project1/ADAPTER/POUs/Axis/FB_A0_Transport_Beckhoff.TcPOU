@@ -63,7 +63,13 @@ VAR
     _commandAccepted  : BOOL;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// One transport instance per axis and one cyclic owner. Do not map this FB to a safety function.
+    <Implementation><ST><![CDATA[// A fresh unsupported action is a rejection, never a successful no-op.
+IF (stRequest.nSequence > _lastRequest) AND ((stRequest.eAction <> E_NativeAction.Connect) AND (stRequest.eAction <> E_NativeAction.Disconnect) AND (stRequest.eAction <> E_NativeAction.Command) AND (stRequest.eAction <> E_NativeAction.Stop) AND (stRequest.eAction <> E_NativeAction.Abort) AND (stRequest.eAction <> E_NativeAction.Reset)) THEN
+    RejectNativeRequest(23040, CONCAT('Unsupported native action ', TO_STRING(stRequest.eAction)));
+    _lastRequest := stRequest.nSequence;
+    stFeedback.nAcceptedSequence := _lastRequest;
+END_IF
+// One transport instance per axis and one cyclic owner. Do not map this FB to a safety function.
 Axis.ReadStatus();
 _valid := bHardwareEnabled AND bNativeFeedbackValid AND (Axis.NcToPlc.AxisId <> 0)
           AND (nNativeSampleSequence <> 0) AND (ABS(Axis.NcToPlc.ActPos) <= 1.0E12)
@@ -103,13 +109,31 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                 _powerInhibit := TRUE;
             END_IF
         E_NativeAction.Command:
+IF (stRequest.nOpcode <> 3) AND NOT (F_IsFinite(stRequest.fVelocity) AND F_IsFinite(stRequest.fAcceleration) AND F_IsFinite(stRequest.fDeceleration) AND F_IsFinite(stRequest.fJerk)) THEN RejectNativeRequest(23030, 'Axis dynamics must be finite; infinity/NaN is not a valid motion value'); END_IF
+IF _move OR _nativeBusy THEN RejectNativeRequest(23000, 'Axis native command is still active'); END_IF
+IF _stopRequested OR _stopExecute OR _stopAwaitRelease THEN RejectNativeRequest(23001, 'Axis stop/cancellation is not reconciled'); END_IF
+IF _resetExecute OR _resetAwaitClear THEN RejectNativeRequest(23002, 'Axis reset is not reconciled'); END_IF
+IF NOT _connected THEN RejectNativeRequest(23003, 'Axis transport is not connected'); END_IF
+IF NOT bRemoteAuthority THEN RejectNativeRequest(23004, 'Axis remote authority is missing'); END_IF
+IF NOT _power.Status THEN RejectNativeRequest(23005, 'Axis power feedback is not enabled'); END_IF
+IF _powerInhibit THEN RejectNativeRequest(23006, 'Axis power is inhibited'); END_IF
+IF _faultLatched THEN RejectNativeRequest(23007, 'Axis transport fault is latched'); END_IF
+IF stRequest.nCommandId = 0 THEN RejectNativeRequest(23008, 'Axis command ID must be nonzero'); END_IF
+IF (stRequest.nOpcode < 1) OR (stRequest.nOpcode > 3) THEN RejectNativeRequest(23009, 'Axis opcode must be absolute(1), relative(2) or home(3)'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT bHomedFeedback THEN RejectNativeRequest(23010, 'Axis homing feedback is required before positioning'); END_IF
+IF Axis.Status.Error THEN RejectNativeRequest(23011, 'Beckhoff native axis error is active'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT (stRequest.fVelocity > 0.0) THEN RejectNativeRequest(23012, 'Axis velocity must be positive mm/s'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT (stRequest.fAcceleration > 0.0) THEN RejectNativeRequest(23013, 'Axis acceleration must be positive mm/s^2'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT (stRequest.fDeceleration > 0.0) THEN RejectNativeRequest(23014, 'Axis deceleration must be positive mm/s^2'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT (stRequest.fJerk > 0.0) THEN RejectNativeRequest(23015, 'Axis jerk must be positive mm/s^3'); END_IF
+IF (stRequest.nOpcode <> 3) AND NOT (ABS(stRequest.aArguments[1]) <= 1.0E9) THEN RejectNativeRequest(23016, 'Axis target must be finite and within +/-1000000000 mm'); END_IF
             IF NOT _move AND NOT _nativeBusy AND NOT _stopRequested AND NOT _stopExecute
                 AND NOT _stopAwaitRelease
                 AND NOT _resetExecute AND NOT _resetAwaitClear AND _connected AND bRemoteAuthority
                 AND _power.Status
                 AND NOT _powerInhibit AND NOT Axis.Status.Error AND NOT _faultLatched
                 AND (stRequest.nCommandId <> 0) AND (stRequest.nOpcode >= 1) AND (stRequest.nOpcode <= 3)
-                AND ((stRequest.nOpcode = 3) OR (bHomedFeedback AND (stRequest.fVelocity > 0.0)
+                AND ((stRequest.nOpcode = 3) OR (F_IsFinite(stRequest.fVelocity) AND F_IsFinite(stRequest.fAcceleration) AND F_IsFinite(stRequest.fDeceleration) AND F_IsFinite(stRequest.fJerk) AND bHomedFeedback AND (stRequest.fVelocity > 0.0)
                 AND (stRequest.fAcceleration > 0.0)
                 AND (stRequest.fDeceleration > 0.0) AND (stRequest.fJerk > 0.0)
                 AND (ABS(stRequest.aArguments[1]) <= 1.0E9))) THEN
@@ -120,6 +144,7 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                 stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
                 stFeedback.stCommand.eState                := E_NativeCommandState.eNone;
                 stFeedback.stCommand.nErrorId              := 0;
+                stFeedback.stCommand.sReason := '';
                 stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
             ELSIF NOT _move AND NOT _nativeBusy THEN
                 stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
@@ -129,6 +154,13 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                 stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
             END_IF
         E_NativeAction.Stop, E_NativeAction.Abort:
+// Diagnostic metadata only: this stop/abort is intentional, never evidence of standstill.
+IF (stFeedback.stCommand.nCommandID <> 0) AND (stFeedback.stCommand.eState <> E_NativeCommandState.eCompleted)
+    AND (stFeedback.stCommand.eState <> E_NativeCommandState.eError)
+    AND (stFeedback.stCommand.nErrorId = 0) AND (LEN(stFeedback.stCommand.sReason) = 0) THEN
+    stFeedback.stCommand.nErrorId := 218;
+    stFeedback.stCommand.sReason := 'Command interrupted by lifecycle stop before successful completion';
+END_IF
             IF NOT _stopRequested AND NOT _stopExecute AND NOT _stopAwaitRelease THEN
                 _stopRequested                                               := TRUE;
                 _stopConfirmed                                               := FALSE;
@@ -141,6 +173,13 @@ IF _fresh AND (stRequest.nSequence > _lastRequest) THEN
                 END_IF
             END_IF
         E_NativeAction.Reset:
+IF NOT bResetPermitted THEN RejectNativeRequest(38300, 'Native reset permission is missing'); END_IF
+IF NOT _connected THEN RejectNativeRequest(38301, 'Native reset requires a connected transport'); END_IF
+IF NOT bRemoteAuthority THEN RejectNativeRequest(38302, 'Native reset requires remote authority'); END_IF
+IF NOT _stationary THEN RejectNativeRequest(38303, 'Native reset requires confirmed stationary feedback'); END_IF
+IF (stRequest.eRecoveryAction <> E_ErrorRecovery.ResetError) THEN RejectNativeRequest(38304, 'Native reset action must be ResetError'); END_IF
+IF (stRequest.nRecoveryActionSequence = 0) THEN RejectNativeRequest(38305, 'Native reset requires a nonzero recovery-action sequence'); END_IF
+IF _move OR _stopRequested OR _stopExecute OR _stopAwaitRelease OR _resetExecute OR _resetAwaitClear THEN RejectNativeRequest(38306, 'Axis reset is blocked by unresolved motion, stop or reset'); END_IF
             IF bResetPermitted AND _connected AND bRemoteAuthority AND _stationary AND NOT _move
                 AND NOT _stopRequested
                 AND NOT _stopExecute AND NOT _stopAwaitRelease AND NOT _resetExecute AND NOT _resetAwaitClear
@@ -317,18 +356,48 @@ stFeedback.stMotion.stJointPosition.joint1 := Axis.NcToPlc.ActPos;
 stFeedback.stMotion.stJointVelocity.joint1 := Axis.NcToPlc.ActVelo;
 stFeedback.stStop.bFeedbackValid := stFeedback.stEvidence.bFeedbackValid AND (_stopSequence <> 0);
 stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _stationary;
+// Diagnostic fallback for a correlated native failure. The hardware interface provides codes only.
+IF (stFeedback.stCommand.eState = E_NativeCommandState.eFailed)
+    OR (stFeedback.stCommand.eState = E_NativeCommandState.eError) THEN
+    IF stFeedback.stCommand.nErrorId = 0 THEN stFeedback.stCommand.nErrorId := 16#E340; END_IF
+    IF LEN(stFeedback.stCommand.sReason) = 0 THEN
+        stFeedback.stCommand.sReason := 'Beckhoff command failed; native interface supplied no textual detail';
+    END_IF
+END_IF
+// Keep publication-level rejection distinct from an older active native command.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE)
+    AND (stFeedback.stCommand.nCommandID = stRequest.nCommandId)
+    AND (stFeedback.stCommand.eState = E_NativeCommandState.eFailed) THEN
+    stFeedback.stCommand.nErrorId := stFeedback.stRejection.nDeviceCode;
+    stFeedback.stCommand.sReason := stFeedback.stRejection.sMessage;
+END_IF
 ]]></ST></Implementation>
     <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000086}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BECKHOFF <> 0 THEN Read_fStopVelocityTolerance := SET_BECKHOFF^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BECKHOFF <> 0 THEN Read_fStopVelocityTolerance := SET_BECKHOFF^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fStopDeceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000087}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fStopDeceleration : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_BECKHOFF <> 0 THEN Read_fStopDeceleration := SET_BECKHOFF^.fStopDeceleration; ELSE Read_fStopDeceleration := fStopDeceleration; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_BECKHOFF <> 0 THEN Read_fStopDeceleration := SET_BECKHOFF^.fStopDeceleration; ELSE Read_fStopDeceleration := fStopDeceleration; END_IF
 ]]></ST></Implementation>
     </Method>
+    <Method Name="RejectNativeRequest" Id="{01f7d0f8-704c-42f9-954e-bfe9399fdcca}"><Declaration><![CDATA[METHOD PRIVATE RejectNativeRequest
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Diagnostic-only result; never changes command, stop, power or recovery state.
+// A duplicate publication retains its first cause and causes no additional log.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE) THEN RETURN; END_IF
+stFeedback.nRejectedSequence := stRequest.nSequence;
+stFeedback.stRejection.eCode := E_ExecutionError.NOT_READY;
+stFeedback.stRejection.nDeviceCode := nCode;
+stFeedback.stRejection.sMessage := sReason;
+]]></ST></Implementation></Method>
   </POU>
 </TcPlcObject>

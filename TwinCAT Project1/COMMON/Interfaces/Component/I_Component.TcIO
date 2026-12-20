@@ -83,5 +83,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     </Method>
+    <Method Name="NextRequestId" Id="{5bb55eff-6da6-4eba-89c8-e52ec8a76817}">
+      <Declaration><![CDATA[METHOD NextRequestId : UDINT
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

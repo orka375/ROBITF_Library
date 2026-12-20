@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E2_Sequence" Id="{eb566288-92b9-4db8-a6ae-a2e6755b9e6a}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E2_Sequence EXTENDS FB_E1_Executable IMPLEMENTS I_Sequence
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E2_Sequence EXTENDS FB_E1_Executable IMPLEMENTS I_Sequence
 VAR
     _sequence : ST_SequenceContext;
     _sequenceExecutionId : ULINT;
@@ -29,43 +30,49 @@ VAR_OUTPUT
     HMI_SEQUENCE_S : ST_HMI_SEQUENCE_S;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Sequence" Id="{0c59f3e4-71c7-4dd7-b36a-8c229e804032}" />
     <Method Name="GetSequenceContext" Id="{73700b27-4c58-4db0-9f86-e93da3c60cd2}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PUBLIC GetSequenceContext : ST_SequenceContext
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetSequenceContext := _sequence;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetSequenceContext := _sequence;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetStep" Id="{1c74f7d6-28f7-4494-84f9-59c2d8cd0923}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED GetStep : DINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetStep := _sequence.nStep;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetStep := _sequence.nStep;
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsFirstScan" Id="{dccf0eb8-c87e-4add-b9aa-2c4fc60467ad}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED IsFirstScan : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsFirstScan := _sequence.bFirstScan;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsFirstScan := _sequence.bFirstScan;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetStepTime" Id="{2ba76af0-a30a-4881-a2b1-c7938554df13}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED GetStepTime : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetStepTime := _sequence.tStepElapsed;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetStepTime := _sequence.tStepElapsed;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetAttempt" Id="{83cb7b49-e4aa-406a-8060-ce45f8eab91d}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED GetAttempt : UINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetAttempt := _sequence.nAttempt;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetAttempt := _sequence.nAttempt;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetLastExecutionFailure" Id="{b3bac326-c94e-452b-9935-efa39e3cfd9f}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED GetLastExecutionFailure : ST_ExecutionFailure
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetLastExecutionFailure := _lastFailure;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetLastExecutionFailure := _lastFailure;
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsTerminal" Id="{7963e465-4069-4603-8424-3ceeb84cf6dc}" FolderPath="01_Sequence\">
@@ -74,7 +81,8 @@ VAR_INPUT
     eState : E_ExecutionState;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsTerminal := (eState = E_ExecutionState.COMPLETED) OR (eState = E_ExecutionState.FAILED)
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsTerminal := (eState = E_ExecutionState.COMPLETED) OR (eState = E_ExecutionState.FAILED)
     OR (eState = E_ExecutionState.ABORTED) OR (eState = E_ExecutionState.REJECTED);
 ]]></ST></Implementation>
     </Method>
@@ -128,10 +136,31 @@ END_VAR
 VAR
     status : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[status := GetExecutionContext();
-IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN RETURN; END_IF
-IF (_pendingRequest <> 0) OR _blockSubmissions OR NOT AllExecutionsResolved() THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN
+// Rejection 21101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 21101;
+stDiagnostic.sMessage := 'Step change requires ACCEPTED or EXECUTING parent state';
+END_IF
+RETURN; END_IF
+IF (_pendingRequest <> 0) OR _blockSubmissions OR NOT AllExecutionsResolved() THEN
+// Rejection 21102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 21102;
+stDiagnostic.sMessage := 'Step change requires no pending child request, no failure block and all child executions resolved';
+END_IF
+RETURN; END_IF
 IF nStep = _sequence.nStep THEN
     IF sStepName <> '' THEN _sequence.sStepName := sStepName; END_IF
     SetStep := TRUE;
@@ -149,9 +178,23 @@ END_VAR
 VAR
     status : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[status := GetExecutionContext();
-IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.EXECUTING) AND (status.eState <> E_ExecutionState.ACCEPTED) THEN
+// Rejection 21103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 21103;
+stDiagnostic.sMessage := 'Checkpoint requires ACCEPTED or EXECUTING parent state';
+END_IF
+RETURN; END_IF
 _sequence.nCheckpoint := nStep;
 _checkpointValid := TRUE;
 _checkpointName := '';
@@ -174,7 +217,8 @@ VAR
     status : ST_ExecutionControlStatus;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[status := GetExecutionContext();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+status := GetExecutionContext();
 CanSubmitChild := (status.eState = E_ExecutionState.EXECUTING) AND NOT _completionPending
     AND NOT _blockSubmissions AND NOT _stepChanged AND (_pendingRequest = 0) AND (_childCount < 16);
 ]]></ST></Implementation>
@@ -221,7 +265,8 @@ status := GetExecutionContext();
 IF (status.eState <> E_ExecutionState.EXECUTING) OR (_childCount >= 16)
     OR (_pendingRequest = 0) OR (stReceipt.nRequestId <> _pendingRequest) THEN
     IF stReceipt.bAccepted THEN _untrackedChild := TRUE; END_IF
-    Fail('Invalid child registration or sequence capacity exceeded'); RETURN;
+    // Failure 31002: first execution cause is retained and logged once.
+Fail('Invalid child registration or sequence capacity exceeded', nDiagnosticId := 31002); RETURN;
 END_IF
 _pendingRequest := 0;
 _childCount := _childCount + 1;
@@ -242,7 +287,8 @@ ELSE
     IF stReceipt.bAccepted THEN
         // An accepted but unaddressable child cannot be assumed stopped.
         _untrackedChild := TRUE;
-        Fail('Accepted child has no usable execution identity');
+        // Failure 31003: first execution cause is retained and logged once.
+Fail('Accepted child has no usable execution identity', nDiagnosticId := 31003);
     END_IF
 END_IF
 ]]></ST></Implementation>
@@ -268,7 +314,8 @@ FOR i := 1 TO _childCount DO
         ELSE
             // Unknown is never a confirmation of stopping.
             _children[i].stStatus.bValid := FALSE;
-            Fail('Registered child status unavailable or ownership mismatch');
+            // Failure 31004: first execution cause is retained and logged once.
+Fail('Registered child status unavailable or ownership mismatch', nDiagnosticId := 31004);
         END_IF
     END_IF
 END_FOR
@@ -308,7 +355,8 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[FOR i := 1 TO _childCount DO
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+FOR i := 1 TO _childCount DO
     IF NOT _children[i].stStatus.bValid OR NOT IsTerminal(_children[i].stStatus.eState) THEN
         GetActiveExecutionCount := GetActiveExecutionCount + 1;
     END_IF
@@ -371,17 +419,46 @@ END_VAR
 VAR
     index, i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[index := FindChild(Execution, nExecutionId);
-IF (index = 0) OR (RESOURCE = 0) OR _blockSubmissions THEN RETURN; END_IF
-IF (_componentId[index] = 0) OR IsTerminal(_children[index].stStatus.eState) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+index := FindChild(Execution, nExecutionId);
+IF (index = 0) OR (RESOURCE = 0) OR _blockSubmissions THEN
+// Rejection 30630: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30630;
+stDiagnostic.sMessage := 'Delegation requires a registered child, resource binding and unblocked sequence submissions';
+RETURN; END_IF
+IF (_componentId[index] = 0) OR IsTerminal(_children[index].stStatus.eState) THEN
+// Rejection 30631: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30631;
+stDiagnostic.sMessage := 'Delegation requires nonzero child identity and a nonterminal child execution';
+RETURN; END_IF
 FOR i := 1 TO _delegateCount DO
     IF _delegatedResource[i] = RESOURCE THEN
-        DelegateExecutionResource := (_delegatedChild[i] = index); RETURN;
+        DelegateExecutionResource := (_delegatedChild[i] = index);
+IF NOT DelegateExecutionResource THEN
+// Rejection 30633: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30633;
+stDiagnostic.sMessage := 'Resource is already delegated to a different registered child';
+END_IF
+RETURN;
     END_IF
 END_FOR
-IF _delegateCount >= 16 THEN RETURN; END_IF
-IF DelegateResourceTo(RESOURCE, _componentId[index], nExecutionId) THEN
+IF _delegateCount >= 16 THEN
+// Rejection 30632: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30632;
+stDiagnostic.sMessage := 'Sequence delegation capacity of 16 resources is exhausted';
+RETURN; END_IF
+IF DelegateResourceTo(RESOURCE, _componentId[index], nExecutionId, stDiagnostic => stDiagnostic) THEN
     _delegateCount := _delegateCount + 1;
     _delegatedResource[_delegateCount] := RESOURCE;
     _delegatedChild[_delegateCount] := index;
@@ -396,6 +473,9 @@ VAR
     grant : ST_ResourceRequest;
     reservation : ST_ResourceReservation;
 END_VAR
+VAR
+    delegationDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[DelegationsReturned := TRUE;
 FOR i := 1 TO _delegateCount DO
@@ -408,9 +488,10 @@ FOR i := 1 TO _delegateCount DO
             AND (reservation.nGrantedExecutionId = grant.nExecutionId) THEN
             _delegatedResource[i] := 0;
         ELSIF _children[index].stStatus.bValid AND IsTerminal(_children[index].stStatus.eState) THEN
-            IF RevokeResourceFrom(_delegatedResource[i], _componentId[index], _children[index].nExecutionId) THEN
+            IF RevokeResourceFrom(_delegatedResource[i], _componentId[index], _children[index].nExecutionId, stDiagnostic => delegationDiagnostic) THEN
                 _delegatedResource[i] := 0;
             ELSE
+                IF delegationDiagnostic.eCode <> E_ExecutionError.NONE THEN FailWithExecutionError(delegationDiagnostic); END_IF
                 DelegationsReturned := FALSE;
             END_IF
         ELSE
@@ -444,13 +525,15 @@ END_VAR
         END_CASE
         IF canSend AND (NOT _sent[i] OR (_sentControl[i] <> eControl) OR (_sentState[i] <> status.eState)) THEN
             request := NewControlRequest(_children[i].nExecutionId, eControl);
-            IF request.nRequestId = 0 THEN Fail('Unable to allocate child control request'); RETURN; END_IF
+            IF request.nRequestId = 0 THEN // Failure 31005: first execution cause is retained and logged once.
+Fail('Unable to allocate child control request', nDiagnosticId := 31005); RETURN; END_IF
             _sent[i] := TRUE;
             _sentControl[i] := eControl;
             _sentState[i] := status.eState;
             receipt := _children[i].EXEC.Control(request);
             IF NOT receipt.bAccepted THEN
-                Fail('Subordinate execution rejected control request');
+                // Receipt carries the original child code/text; retain it before cleanup/stop consequences.
+                FailWithExecutionError(receipt.stError);
             END_IF
         END_IF
     END_IF
@@ -469,7 +552,8 @@ END_VAR
     <Method Name="SupportsExecutionPause" Id="{f275b880-a419-491e-bf42-79d2aa3cc16b}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED SupportsExecutionPause : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SupportsExecutionPause := TRUE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+SupportsExecutionPause := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnPauseExecution" Id="{f64132be-fb08-4c86-a5ea-3ac3eac5042f}" FolderPath="01_Sequence\">
@@ -521,19 +605,22 @@ AllFailuresHandled := TRUE;
     <Method Name="CanRestartStep" Id="{61761433-4b3c-4c0a-a147-b36ff2026551}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED CanRestartStep : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanRestartStep := FALSE; // Concrete sequence must explicitly permit replay.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanRestartStep := FALSE; // Concrete sequence must explicitly permit replay.
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanRestartCheckpoint" Id="{1ca85bf4-9d5f-4819-b6d8-8874920bb5e1}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED CanRestartCheckpoint : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanRestartCheckpoint := FALSE; // Validate application conditions before replay.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanRestartCheckpoint := FALSE; // Validate application conditions before replay.
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanRecoverSequence" Id="{3ce6c0ac-a183-422a-846d-ca277a08e61e}" FolderPath="01_Sequence\">
       <Declaration><![CDATA[METHOD PROTECTED CanRecoverSequence : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanRecoverSequence := FALSE; // Explicit application opt-in.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanRecoverSequence := FALSE; // Explicit application opt-in.
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanContinueMode" Id="{6c0707e3-b7d3-4502-8b54-7f4b8bcff72f}" FolderPath="01_Sequence\">
@@ -545,13 +632,17 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _untrackedChild OR (_pendingRequest <> 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _untrackedChild OR (_pendingRequest <> 0) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 CASE eMode OF
     E_ContinuationMode.CONTINUE_EXECUTION:
         FOR i := 1 TO _childCount DO
-            IF NOT _children[i].stStatus.bValid THEN RETURN; END_IF
+            IF NOT _children[i].stStatus.bValid THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
             IF NOT IsTerminal(_children[i].stStatus.eState) AND
-                ((_children[i].stStatus.eState <> E_ExecutionState.PAUSED) OR NOT _children[i].stStatus.bCanResume) THEN RETURN; END_IF
+                ((_children[i].stStatus.eState <> E_ExecutionState.PAUSED) OR NOT _children[i].stStatus.bCanResume) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
         END_FOR
         CanContinueMode := TRUE;
     E_ContinuationMode.RESTART_STEP:
@@ -577,7 +668,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[mode := OnCheckContinuation();
-IF NOT CanContinueMode(mode) THEN Fail('Sequence continuation is no longer permitted'); RETURN; END_IF
+IF NOT CanContinueMode(mode) THEN // Failure 31006: first execution cause is retained and logged once.
+Fail('Sequence continuation is no longer permitted', nDiagnosticId := 31006); RETURN; END_IF
 IF mode = E_ContinuationMode.CONTINUE_EXECUTION THEN
     // An explicit continuation override may resolve a failed child, never turn it into success.
     FOR i := 1 TO _childCount DO
@@ -624,7 +716,8 @@ ConfirmExecutionStopped := NOT _untrackedChild AND (_pendingRequest = 0)
       <Declaration><![CDATA[METHOD PROTECTED Complete
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT AllExecutionsResolved() THEN
-    Fail('Sequence completion requested with unresolved executions');
+    // Failure 31007: first execution cause is retained and logged once.
+Fail('Sequence completion requested with unresolved executions', nDiagnosticId := 31007);
     RETURN;
 END_IF
 _completionPending := TRUE;
@@ -669,7 +762,9 @@ END_VAR
         _lastFailure.stError := _children[i].stStatus.stError;
         IF _lastFailure.stError.eCode = E_ExecutionError.NONE THEN
             _lastFailure.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
-            _lastFailure.stError.sMessage := 'Child execution did not complete successfully';
+// Admission 38746: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF _lastFailure.stError.nDeviceCode = 0 THEN _lastFailure.stError.nDeviceCode := 38746; END_IF
+            _lastFailure.stError.sMessage := 'Child execution did not complete successfully; child supplied no failure detail';
         END_IF
         _blockSubmissions := TRUE;
         reaction := OnExecutionFailure(_lastFailure);
@@ -723,9 +818,23 @@ END_VAR
 VAR
     status : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[status := GetExecutionContext();
-IF (status.eState <> E_ExecutionState.RECOVERING) OR (_recoveryMode <> E_ContinuationMode.RECOVERY_REQUIRED) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+status := GetExecutionContext();
+IF (status.eState <> E_ExecutionState.RECOVERING) OR (_recoveryMode <> E_ContinuationMode.RECOVERY_REQUIRED) THEN
+// Rejection 21104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 21104;
+stDiagnostic.sMessage := 'Recovery step requires RECOVERING state and RECOVERY_REQUIRED continuation mode';
+END_IF
+RETURN; END_IF
 _recoveryTarget := nStep;
 _recoveryName := sStepName;
 _recoveryTargetValid := TRUE;
@@ -751,7 +860,8 @@ END_VAR
     status := GetExecutionContext();
     settings := GetExecutionSettings();
     IF (settings.tAbortTimeout > T#0S) AND (status.tState >= settings.tAbortTimeout) THEN
-        Fail('Recovery cleanup not confirmed; resources retained');
+        // Failure 31008: first execution cause is retained and logged once.
+Fail('Recovery cleanup not confirmed; resources retained', nDiagnosticId := 31008);
     END_IF
     RETURN;
 END_IF
@@ -759,12 +869,15 @@ status := GetExecutionContext();
 IF status.eState <> E_ExecutionState.RECOVERING THEN RETURN; END_IF
 CASE _recoveryMode OF
     E_ContinuationMode.RESTART_STEP:
-        IF NOT CanRestartStep() THEN Fail('Step replay not permitted after cleanup'); RETURN; END_IF
+        IF NOT CanRestartStep() THEN // Failure 31009: first execution cause is retained and logged once.
+Fail('Step replay not permitted after cleanup', nDiagnosticId := 31009); RETURN; END_IF
         EnterStep(_sequence.nStep, _sequence.sStepName, _sequence.nAttempt + 1);
     E_ContinuationMode.RESTART_CHECKPOINT:
-        IF NOT _checkpointValid OR NOT CanRestartCheckpoint() THEN Fail('Checkpoint conditions not confirmed'); RETURN; END_IF
+        IF NOT _checkpointValid OR NOT CanRestartCheckpoint() THEN // Failure 31010: first execution cause is retained and logged once.
+Fail('Checkpoint conditions not confirmed', nDiagnosticId := 31010); RETURN; END_IF
         IF _sequence.nCheckpoint = _sequence.nStep THEN
-            IF _sequence.nAttempt = 65535 THEN Fail('Attempt counter exhausted'); RETURN; END_IF
+            IF _sequence.nAttempt = 65535 THEN // Failure 31011: first execution cause is retained and logged once.
+Fail('Attempt counter exhausted', nDiagnosticId := 31011); RETURN; END_IF
             EnterStep(_sequence.nCheckpoint, _checkpointName, _sequence.nAttempt + 1);
         ELSE
             EnterStep(_sequence.nCheckpoint, _checkpointName, 1);
@@ -773,10 +886,12 @@ CASE _recoveryMode OF
         IF NOT OnRecoverSequence() THEN RETURN; END_IF
         status := GetExecutionContext();
         IF status.eState <> E_ExecutionState.RECOVERING THEN RETURN; END_IF
-        IF NOT _recoveryTargetValid THEN Fail('Recovery requires explicit continuation step'); RETURN; END_IF
+        IF NOT _recoveryTargetValid THEN // Failure 31012: first execution cause is retained and logged once.
+Fail('Recovery requires explicit continuation step', nDiagnosticId := 31012); RETURN; END_IF
         EnterStep(_recoveryTarget, _recoveryName, 1);
     ELSE
-        Fail('No valid sequence recovery mode'); RETURN;
+        // Failure 31013: first execution cause is retained and logged once.
+Fail('No valid sequence recovery mode', nDiagnosticId := 31013); RETURN;
 END_CASE
 CompleteExecutionRecovery();
 ]]></ST></Implementation>
@@ -806,7 +921,8 @@ _stepChanged := FALSE;
 IF _pendingRequest <> 0 THEN
     // No proof that a submitted command was not started: require confirmed cleanup.
     _untrackedChild := TRUE;
-    Fail('Child request was not registered in its submission scan');
+    // Failure 31014: first execution cause is retained and logged once.
+Fail('Child request was not registered in its submission scan', nDiagnosticId := 31014);
 END_IF
 RefreshChildren();
 EvaluateFailures();
@@ -820,7 +936,8 @@ IF (status.eState = E_ExecutionState.EXECUTING)
     AND NOT _stepChanged AND NOT _completionPending THEN _sequence.bFirstScan := FALSE; END_IF
 IF _pendingRequest <> 0 THEN
     _untrackedChild := TRUE;
-    Fail('Child request was not registered in its submission scan');
+    // Failure 31015: first execution cause is retained and logged once.
+Fail('Child request was not registered in its submission scan', nDiagnosticId := 31015);
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -868,6 +985,12 @@ FOR i := 1 TO _childCount DO
     HMI_SEQUENCE_S.aChildren[i].nStep := _children[i].nStep;
     HMI_SEQUENCE_S.aChildren[i].stExecution := _children[i].stStatus;
 END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiHasSequence" Id="{07f70cf5-96ec-4c97-b33f-a9633005d3b0}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiHasSequence : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiHasSequence := TRUE;
 ]]></ST></Implementation>
     </Method>
   </POU>

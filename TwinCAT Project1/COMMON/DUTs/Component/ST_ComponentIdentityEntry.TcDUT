@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <DUT Name="ST_ComponentIdentityEntry" Id="{24c2b372-123b-4c34-b190-f20338913fd5}">
+    <Declaration><![CDATA[TYPE ST_ComponentIdentityEntry :
+STRUCT
+    nComponentId : UDINT;
+    sInstancePath : STRING(511);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+
+  </DUT>
+</TcPlcObject>

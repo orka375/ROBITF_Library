@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <DUT Name="ST_ComponentTaskCycle" Id="{ced73820-c28c-4085-a092-29f437547341}">
+    <Declaration><![CDATA[TYPE ST_ComponentTaskCycle :
+STRUCT
+    bKnown : BOOL;
+    nSystemCycle : UDINT;
+    nSequence : UDINT;
+    nRemainder100ns : UDINT;
+    tCycleTime : TIME;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+
+  </DUT>
+</TcPlcObject>

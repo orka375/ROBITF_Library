@@ -5,6 +5,7 @@ STRUCT
     bEnabled : BOOL := TRUE;
     eDefaultMode : E_CellMode := E_CellMode.None;
     lrDefaultSpeedOverride : LREAL := 100.0;
+    tOperationTimeout : TIME := T#30S; // Diagnostic confirmation deadline; does not release stop/recovery supervision.
 END_STRUCT
 END_TYPE
 ]]></Declaration></DUT>

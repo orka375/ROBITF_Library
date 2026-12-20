@@ -13,6 +13,8 @@ STRUCT
     stEvidence        : ST_MotionEvidence;
     stStop            : ST_StopStatus;
     stCamera          : ST_CameraResponse;
+    nRejectedSequence : UDINT; // Rejection belongs exclusively to this native request sequence.
+    stRejection : ST_ExecutionError;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

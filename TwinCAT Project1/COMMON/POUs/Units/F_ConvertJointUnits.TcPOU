@@ -16,20 +16,39 @@ END_VAR
 VAR
     stCandidate : ST_Joint6;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[F_ConvertJointUnits := FALSE;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+F_ConvertJointUnits := FALSE;
 stCandidate         := stValue;
-IF NOT F_ConvertRealUnits(stValue.joint1, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint1) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint1, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint1, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.joint2, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint2) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint2, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint2, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.joint3, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint3) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint3, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint3, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.joint4, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint4) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint4, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint4, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.joint5, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint5) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint5, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint5, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
-IF NOT F_ConvertRealUnits(stValue.joint6, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint6) THEN RETURN;
+IF NOT F_ConvertRealUnits(stValue.joint6, E_UnitCategory.Joint, stFrom, stTo, stCandidate.joint6, stDiagnostic => stDiagnostic) THEN
+// Lower converter preserves its stable code and unit/overflow reason.
+RETURN;
 END_IF
 stResult            := stCandidate;
 F_ConvertJointUnits := TRUE;

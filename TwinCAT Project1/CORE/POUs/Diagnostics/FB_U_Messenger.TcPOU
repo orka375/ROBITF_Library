@@ -23,6 +23,10 @@ VAR
     _sessionHi : UDINT;
     _sessionLo : UDINT;
 END_VAR
+VAR_OUTPUT
+    nRegistryFailureCode : UDINT;
+    sRegistryFailureReason : STRING(255);
+END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[
 ]]></ST></Implementation>
@@ -37,8 +41,11 @@ VAR_INPUT
     nDiagnosticId : UDINT;
     sMessage      : STRING(255);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, COMMON.E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage);
+      <Implementation><ST><![CDATA[Raise(nSourceId, nDiagnosticId, COMMON.E_Severity.Error, E_MessageCategories.StateMachine, 0, sMessage, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Clear" Id="{4e6478dd-bde0-4a16-9f8b-000000000016}" FolderPath="02_Resolution\">
@@ -53,6 +60,8 @@ FOR i := 1 TO _count DO
 END_FOR
 IF _overflow THEN
     _overflow := FALSE;
+nRegistryFailureCode := 0;
+sRegistryFailureReason := '';
     BumpRevision();
 END_IF
 ]]></ST></Implementation>
@@ -73,7 +82,8 @@ VAR
     _empty : ST_DiagnosticEntry;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Get                                              := _empty;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Get                                              := _empty;
 IF (nIndex >= 1) AND (nIndex <= _count) THEN Get := _entries[nIndex];
 END_IF
 ]]></ST></Implementation>
@@ -92,10 +102,13 @@ END_VAR
 VAR
     nativeError : ST_NativeError;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[nativeError.nCode := nNativeErrorCode;
-RaiseDetailed(nSourceId, nDiagnosticId, eSeverity, eCategory, nativeError, sMessage, 0, 0);
+RaiseDetailed(nSourceId, nDiagnosticId, eSeverity, eCategory, nativeError, sMessage, 0, 0, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -124,11 +137,25 @@ END_FOR
 VAR_INPUT
     nIndex : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Acknowledge := FALSE;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+Acknowledge := FALSE;
 IF (nIndex >= 1) AND (nIndex <= _count) THEN
-    IF NOT _entries[nIndex].bValid THEN RETURN; END_IF
+    IF NOT _entries[nIndex].bValid THEN
+// Rejection 21405: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 21405;
+stDiagnostic.sMessage := 'Diagnostic slot does not contain a valid retained entry';
+END_IF
+RETURN; END_IF
     IF NOT _entries[nIndex].bAcknowledged THEN
         _entries[nIndex].bAcknowledged := TRUE;
         _entries[nIndex].nAcknowledgedUtcMs := UtcMs();
@@ -136,6 +163,14 @@ IF (nIndex >= 1) AND (nIndex <= _count) THEN
         PublishTransition(nIndex, 'acknowledged');
     END_IF
     Acknowledge := TRUE;
+END_IF
+IF NOT Acknowledge AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 21406: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 21406;
+stDiagnostic.sMessage := 'Diagnostic index is outside the retained diagnostic range';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>
@@ -147,11 +182,13 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[HasActiveErrors := _overflow;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+HasActiveErrors := _overflow;
 FOR i           := 1 TO _count DO
     IF _entries[i].bActive AND ((_entries[i].eSeverity = COMMON.E_Severity.Error) OR (_entries[i].eSeverity
         = COMMON.E_Severity.Critical)) THEN HasActiveErrors := TRUE;
-        RETURN;
+        // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST>
@@ -174,8 +211,27 @@ VAR
     idx, i : UINT;
     empty  : ST_DiagnosticEntry;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[EnsureSession();
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+CASE eSeverity OF
+    COMMON.E_Severity.Info, COMMON.E_Severity.Warning, COMMON.E_Severity.Error, COMMON.E_Severity.Critical:
+        stDiagnostic.eCode := E_ExecutionError.NONE;
+ELSE
+// Rejection 29202: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 29202;
+stDiagnostic.sMessage := 'Unsupported diagnostic severity; diagnostic registry entry was not created';
+END_IF
+RETURN;
+END_CASE
+EnsureSession();
 idx := 0;
 FOR i := 1 TO _count DO
     IF (_entries[i].nSourceId = nSourceId) AND (_entries[i].nDiagnosticId = nDiagnosticId)
@@ -193,7 +249,13 @@ FOR i := 1 TO _count DO
 END_FOR
 // Never reuse an activation identity within this runtime session.
 IF _nextInstanceId = 16#FFFFFFFF THEN
-    SetOverflow();
+// Rejection 29203: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 29203;
+stDiagnostic.sMessage := 'Diagnostic activation instance ID space exhausted';
+END_IF
+    SetOverflow(29203, stDiagnostic.sMessage);
     RETURN;
 END_IF
 IF idx = 0 THEN
@@ -204,7 +266,14 @@ IF idx = 0 THEN
                 EXIT;
             END_IF END_FOR
     END_IF
-    IF idx = 0 THEN SetOverflow();
+    IF idx = 0 THEN
+// Rejection 29204: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 29204;
+stDiagnostic.sMessage := 'All 16 diagnostic registry entries are active; active causes cannot be overwritten';
+END_IF
+SetOverflow(29204, stDiagnostic.sMessage);
         RETURN;
     END_IF
     _entries[idx] := empty;
@@ -263,9 +332,12 @@ VAR_INPUT
     Category : STRING(32) := '';
     sMessage : STRING(255);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[Trace := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
-    Severity := TcEventSeverity.Verbose);
+    Severity := TcEventSeverity.Verbose, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Info" Id="{968ec514-dcc4-4150-b536-86684706d94b}" FolderPath="04_EventLogger\">
@@ -275,9 +347,12 @@ VAR_INPUT
     Category : STRING(32) := '';
     sMessage : STRING(255);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[Info := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
-    Severity := TcEventSeverity.Info);
+    Severity := TcEventSeverity.Info, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Warning" Id="{03952aeb-f52b-463c-bcf6-b47d06dfd92e}" FolderPath="04_EventLogger\">
@@ -287,9 +362,12 @@ VAR_INPUT
     Category : STRING(32) := '';
     sMessage : STRING(255);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[Warning := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
-    Severity := TcEventSeverity.Warning);
+    Severity := TcEventSeverity.Warning, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Error" Id="{913e5bb1-6d73-4f7b-9c4e-b5b3d05fb3b6}" FolderPath="04_EventLogger\">
@@ -299,9 +377,12 @@ VAR_INPUT
     Category : STRING(32) := '';
     sMessage : STRING(255);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[Error := WriteLog(sSource := sSource, Category := Category, sMessage := sMessage,
-    Severity := TcEventSeverity.Error);
+    Severity := TcEventSeverity.Error, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="WriteTagged" Id="{712f9647-c0fc-4f18-a626-c1d4c2cdc66d}" FolderPath="04_EventLogger\">
@@ -314,10 +395,13 @@ VAR_INPUT
     Message   : STRING(255);
     Severity  : TcEventSeverity := TcEventSeverity.Info;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[WriteTagged := WriteLog(sSource := sSource,
     sMessage := FormatTags(sGroup := sGroup, Component := Component, Detail := Detail, Message := Message),
-    Severity := Severity);
+    Severity := Severity, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="FormatTags" Id="{1e7a0610-05cb-44c1-9737-32c957418bba}" FolderPath="04_EventLogger\">
@@ -345,14 +429,28 @@ VAR
     line       : STRING(255);
     hr         : HRESULT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[WriteLog := FALSE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+WriteLog := FALSE;
 IF (Severity = TcEventSeverity.Verbose) AND NOT GVL_Messaging.COMMAND_TRACE THEN
     WriteLog := TRUE;
     RETURN;
 END_IF
 IF sSource = '' THEN
     bEventSourceInvalid := TRUE;
+// Rejection 21401: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 21401;
+stDiagnostic.sMessage := 'EventLogger source path must be nonempty';
+END_IF
+
     RETURN;
 END_IF
 CASE Severity OF
@@ -362,13 +460,26 @@ CASE Severity OF
     TcEventSeverity.Error: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeError;
     TcEventSeverity.Critical: eventEntry := TC_EVENTS.EventClass_RuntimeLog.RuntimeCritical;
 ELSE
-    RETURN;
+// Rejection 21402: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 21402;
+stDiagnostic.sMessage := 'Unsupported EventLogger severity';
+END_IF
+RETURN;
 END_CASE
 line := FormatMessage(sSource := sSource, Category := Category, sMessage := sMessage);
 hr := PublishMessage(Event := eventEntry, SourcePath := sSource, Text := line);
 hrLastEventLogger := hr;
 WriteLog := SUCCEEDED(hr);
 IF NOT WriteLog THEN
+// Rejection 21403: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 21403;
+stDiagnostic.sMessage := CONCAT('EventLogger publication failed; HRESULT=', DINT_TO_STRING(hr));
+END_IF
+
     hrLastLogPublicationFailure := hr;
     bLogPublicationFailed := TRUE;
 END_IF
@@ -494,12 +605,18 @@ IF stamp >= ULINT#11644473600000 THEN UtcMs := stamp - ULINT#11644473600000; END
     </Method>
     <Method Name="SetOverflow" Id="{e4dde156-99c3-4aee-a210-95e5d9872f04}" FolderPath="03_Status">
       <Declaration><![CDATA[METHOD PRIVATE SetOverflow
+VAR_INPUT
+    nCode : UDINT := 29201;
+    sReason : STRING(255) := 'Diagnostic capacity or instance ID range exhausted';
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _overflow THEN
     _overflow := TRUE;
+    nRegistryFailureCode := nCode;
+    sRegistryFailureReason := sReason;
     BumpRevision();
     IF sDefaultSource <> '' THEN
-        WriteLog(sSource := sDefaultSource, Category := 'Diagnostics', sMessage := 'Diagnostic capacity or identity range exhausted', Severity := TcEventSeverity.Error);
+        WriteLog(sSource := sDefaultSource, Category := 'Diagnostics', sMessage := sReason, Severity := TcEventSeverity.Error);
     END_IF
 END_IF
 ]]></ST></Implementation>
@@ -549,16 +666,36 @@ END_VAR
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[AcknowledgeInstance := FALSE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+AcknowledgeInstance := FALSE;
 EnsureSession();
-IF (nInstanceId = 0) OR (nRevision <> _revision) OR (nSessionHi <> _sessionHi) OR (nSessionLo <> _sessionLo) OR ((_sessionHi = 0) AND (_sessionLo = 0)) THEN RETURN; END_IF
+IF (nInstanceId = 0) OR (nRevision <> _revision) OR (nSessionHi <> _sessionHi) OR (nSessionLo <> _sessionLo) OR ((_sessionHi = 0) AND (_sessionLo = 0)) THEN
+// Rejection 21404: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 21404;
+stDiagnostic.sMessage := 'Acknowledgement requires a nonzero instance, current revision and matching nonzero diagnostic session';
+END_IF
+RETURN; END_IF
 FOR i := 1 TO _count DO
     IF _entries[i].bValid AND (_entries[i].nDiagnosticInstanceId = nInstanceId) THEN
-        AcknowledgeInstance := Acknowledge(i);
+        AcknowledgeInstance := Acknowledge(i, stDiagnostic => stDiagnostic);
         RETURN;
     END_IF
 END_FOR
+// Rejection 21407: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 21407;
+stDiagnostic.sMessage := 'Requested diagnostic instance is no longer retained in this session';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetHmiStatus" Id="{e4dde156-99c3-4aee-a210-95e5d9872f08}" FolderPath="03_Status">
@@ -606,6 +743,8 @@ FOR i := 1 TO _count DO
     END_IF
 END_FOR
 snapshot.bWarningActive := snapshot.nActiveWarnings > 0;
+snapshot.nRegistryFailureCode := nRegistryFailureCode;
+snapshot.sRegistryFailureReason := sRegistryFailureReason;
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <POU Name="FB_U_HmiRegistry" Id="{0c12e7fe-30e2-4928-9554-4d73efab07d6}">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_HmiRegistry IMPLEMENTS I_HmiRegistry
+VAR_INPUT
+    {attribute 'OPC.UA.DA' := '1'}
+    {attribute 'OPC.UA.DA.Access' := '1'}
+    HMI_REGISTRY_S : ST_HMI_RegistrySnapshot;
+END_VAR
+VAR _sealed : BOOL; END_VAR
+]]></Declaration>
+<Implementation><ST><![CDATA[// Explicit method calls only.
+]]></ST></Implementation>
+    <Method Name="Reset" Id="{e5a34d6c-7429-42c4-ad87-35c9a3cd78de}">
+      <Declaration><![CDATA[METHOD PUBLIC Reset
+VAR
+    emptyComponent : ST_HMI_ComponentDescriptor;
+    emptyRelation : ST_HMI_ComponentRelation;
+    emptyHeader : ST_HMI_RegistryHeader;
+    i : UINT;
+    revision : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[revision := HMI_REGISTRY_S.stHeader.nRevision + 1;
+// Clear bounded rows without allocating a complete snapshot on the PLC task stack.
+HMI_REGISTRY_S.stHeader := emptyHeader;
+FOR i := 1 TO 256 DO HMI_REGISTRY_S.aComponents[i] := emptyComponent; END_FOR
+FOR i := 1 TO 512 DO HMI_REGISTRY_S.aRelations[i] := emptyRelation; END_FOR
+HMI_REGISTRY_S.stHeader.nSchemaVersion := 1;
+HMI_REGISTRY_S.stHeader.nRevision := revision;
+HMI_REGISTRY_S.stHeader.sSession := ULINT_TO_STRING(Tc2_System.F_GetSystemTime());
+_sealed := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Reject" Id="{f7f9f2e8-d26c-4fe9-913c-83eec4dbe80b}">
+      <Declaration><![CDATA[METHOD PRIVATE Reject : BOOL
+VAR_INPUT sReason : STRING(255); END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[HMI_REGISTRY_S.stHeader.bReady := FALSE;
+HMI_REGISTRY_S.stHeader.bError := TRUE;
+IF HMI_REGISTRY_S.stHeader.sDiagnostic = '' THEN HMI_REGISTRY_S.stHeader.sDiagnostic := sReason; END_IF
+Reject := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Register" Id="{93f12409-9f9b-4607-9dc9-9dbc07e5cf07}">
+      <Declaration><![CDATA[METHOD PUBLIC Register : BOOL
+VAR_INPUT stDescriptor : ST_HMI_ComponentDescriptor; END_VAR
+VAR i, count : UINT; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _sealed THEN Reject('HMI registry is sealed; reset before structural changes'); RETURN; END_IF
+IF (stDescriptor.nComponentId = 0) OR (stDescriptor.sPlcPath = '') OR NOT stDescriptor.bRegistered THEN
+    Reject('HMI registration requires a nonzero identity and concrete PLC path'); RETURN;
+END_IF
+count := HMI_REGISTRY_S.stHeader.nComponentCount;
+FOR i := 1 TO count DO
+    IF (HMI_REGISTRY_S.aComponents[i].nComponentId = stDescriptor.nComponentId)
+        OR (HMI_REGISTRY_S.aComponents[i].sPlcPath = stDescriptor.sPlcPath) THEN
+        Reject(CONCAT('Duplicate HMI identity or PLC path: ', stDescriptor.sPlcPath)); RETURN;
+    END_IF
+END_FOR
+IF count >= 256 THEN Reject('HMI component capacity exceeded (256)'); RETURN; END_IF
+count := count + 1;
+HMI_REGISTRY_S.aComponents[count] := stDescriptor;
+HMI_REGISTRY_S.stHeader.nComponentCount := count;
+Register := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Relate" Id="{7193204b-3086-4cc1-adc4-dc6bdc4a9b51}">
+      <Declaration><![CDATA[METHOD PUBLIC Relate : BOOL
+VAR_INPUT nSourceId : UDINT; nTargetId : UDINT; sKind : STRING(24); END_VAR
+VAR i, count : UINT; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _sealed THEN Reject('HMI registry is sealed'); RETURN; END_IF
+IF (sKind <> 'HAS_FEATURE') AND (sKind <> 'HAS_TOOL') AND (sKind <> 'HAS_SKILL')
+    AND (sKind <> 'EXECUTION_CHILD') AND (sKind <> 'USES_RESOURCE') THEN Reject('Unknown HMI relation kind'); RETURN; END_IF
+IF (nSourceId = 0) OR (nTargetId = 0) OR (nSourceId = nTargetId) OR (sKind = '') THEN
+    Reject('Invalid HMI relation'); RETURN;
+END_IF
+count := HMI_REGISTRY_S.stHeader.nRelationCount;
+FOR i := 1 TO count DO
+    IF (HMI_REGISTRY_S.aRelations[i].nSourceId = nSourceId)
+        AND (HMI_REGISTRY_S.aRelations[i].nTargetId = nTargetId)
+        AND (HMI_REGISTRY_S.aRelations[i].sKind = sKind) THEN Relate := TRUE; RETURN; END_IF
+END_FOR
+IF count >= 512 THEN Reject('HMI relation capacity exceeded (512)'); RETURN; END_IF
+count := count + 1;
+HMI_REGISTRY_S.aRelations[count].nSourceId := nSourceId;
+HMI_REGISTRY_S.aRelations[count].nTargetId := nTargetId;
+HMI_REGISTRY_S.aRelations[count].sKind := sKind;
+HMI_REGISTRY_S.stHeader.nRelationCount := count;
+Relate := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Find" Id="{2a0c11f0-6fc0-4a22-81b7-6f38ae2818f9}">
+      <Declaration><![CDATA[METHOD PRIVATE Find : UINT
+VAR_INPUT nId : UDINT; END_VAR
+VAR i : UINT; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[FOR i := 1 TO HMI_REGISTRY_S.stHeader.nComponentCount DO
+    IF HMI_REGISTRY_S.aComponents[i].nComponentId = nId THEN Find := i; RETURN; END_IF
+END_FOR
+]]></ST></Implementation>
+    </Method>
+    <Method Name="Publish" Id="{9ca6890c-f8fe-45a9-80df-a8c5f9c0d2ae}">
+      <Declaration><![CDATA[METHOD PUBLIC Publish : BOOL
+VAR i, idx, depth : UINT; owner : UDINT; kind : STRING(24); END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _sealed THEN Publish := HMI_REGISTRY_S.stHeader.bReady; RETURN; END_IF
+IF HMI_REGISTRY_S.stHeader.bError THEN RETURN; END_IF
+FOR i := 1 TO HMI_REGISTRY_S.stHeader.nComponentCount DO
+    idx := i;
+    FOR depth := 1 TO HMI_REGISTRY_S.stHeader.nComponentCount DO
+        IF HMI_REGISTRY_S.aComponents[idx].sCategory = 'UNIT' THEN
+            HMI_REGISTRY_S.aComponents[i].nUnitId := HMI_REGISTRY_S.aComponents[idx].nComponentId;
+            EXIT;
+        END_IF
+        owner := HMI_REGISTRY_S.aComponents[idx].nOwnerId;
+        idx := Find(owner);
+        IF idx = 0 THEN EXIT; END_IF
+    END_FOR
+    IF (idx <> 0) AND (HMI_REGISTRY_S.aComponents[i].nUnitId = 0) THEN
+        Reject('Cycle in HMI ownership graph'); RETURN;
+    END_IF
+    owner := HMI_REGISTRY_S.aComponents[i].nOwnerId;
+    kind := '';
+    IF HMI_REGISTRY_S.aComponents[i].sCategory = 'FEATURE' THEN kind := 'HAS_FEATURE';
+    ELSIF HMI_REGISTRY_S.aComponents[i].sCategory = 'SKILL' THEN kind := 'HAS_SKILL'; END_IF
+    IF kind <> '' THEN
+        IF Find(owner) = 0 THEN Reject(CONCAT('HMI owner is missing for ', HMI_REGISTRY_S.aComponents[i].sPlcPath)); RETURN; END_IF
+        IF NOT Relate(owner, HMI_REGISTRY_S.aComponents[i].nComponentId, kind) THEN RETURN; END_IF
+    END_IF
+END_FOR
+FOR i := 1 TO HMI_REGISTRY_S.stHeader.nRelationCount DO
+    IF (Find(HMI_REGISTRY_S.aRelations[i].nSourceId) = 0) OR (Find(HMI_REGISTRY_S.aRelations[i].nTargetId) = 0) THEN
+        Reject('HMI relation references an unregistered component'); RETURN;
+    END_IF
+END_FOR
+HMI_REGISTRY_S.stHeader.nRevision := HMI_REGISTRY_S.stHeader.nRevision + 1;
+HMI_REGISTRY_S.stHeader.bReady := TRUE;
+_sealed := TRUE;
+Publish := TRUE;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

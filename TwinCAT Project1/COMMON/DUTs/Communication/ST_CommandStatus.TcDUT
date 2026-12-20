@@ -24,6 +24,7 @@ STRUCT
     // Optional command-correlated value, e.g. ReadDI.
     bValueValid : BOOL;
     bValue      : BOOL;
+    sReason : STRING(255); // Command-correlated root cause; empty on success/pending.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

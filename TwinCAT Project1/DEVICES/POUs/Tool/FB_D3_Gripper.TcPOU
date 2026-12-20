@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D3_Gripper" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a1}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Gripper EXTENDS FB_D2_Tool IMPLEMENTS I_SkillGripper, I_ReservedGripper, I_GripperCommands
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D3_Gripper EXTENDS FB_D2_Tool IMPLEMENTS I_SkillGripper, I_ReservedGripper, I_GripperCommands
 
 VAR_INPUT
     bActuationPermitted : BOOL;
@@ -46,7 +47,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000086}" />
@@ -88,23 +89,39 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+        <ST><![CDATA[QueueGrip.nRequestId := stRequest.nRequestId;
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22203: no work queued; receipt retains request identity.
+QueueGrip.nDiagnosticId := 22203;
+QueueGrip.sReason := 'Gripper reserved by a managed execution'; RETURN; END_IF
 QueueGrip.nRequestId := stRequest.nRequestId;
 IF (_skillOwner <> 0) AND (stRequest.nCallerId
-    <> _skillOwner) THEN QueueGrip.sReason := 'Gripper reserved by skill';
+    <> _skillOwner) THEN // 10011: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueGrip.nDiagnosticId := 10011;
+QueueGrip.sReason := 'Gripper reserved by skill';
     RETURN;
 END_IF
-IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) OR (stRequest.nExecutionId <> 0) THEN RETURN;
+IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) OR (stRequest.nExecutionId <> 0) THEN
+// Rejection 22204: no work queued; receipt retains request identity.
+QueueGrip.nDiagnosticId := 22204;
+QueueGrip.sReason := 'Grip request requires nonzero request/caller IDs and zero execution ID'; RETURN;
 END_IF
 IF stRequest.nRequestId = _lastGripId THEN
     QueueGrip.bAccepted := (_gripCaller = stRequest.nCallerId) AND (bGripTarget = bTarget);
+    IF NOT QueueGrip.bAccepted THEN QueueGrip.nDiagnosticId := 22207; QueueGrip.sReason := 'Grip request ID collision: caller or target differs'; END_IF
     RETURN;
 END_IF
 IF (stRequest.nRequestId < _lastGripId) OR bBusy OR (GetState() <> E_ComponentState.EXECUTING)
-    OR NOT TCPReady() OR NOT bActuationPermitted OR NOT bActuatorStopped OR NOT bToolFeedbackValid OR NOT NativeActuationSettled() THEN RETURN;
+    OR NOT TCPReady() OR NOT bActuationPermitted OR NOT bActuatorStopped OR NOT bToolFeedbackValid OR NOT NativeActuationSettled() THEN
+// Rejection 22205: no work queued; receipt retains request identity.
+QueueGrip.nDiagnosticId := 22205;
+QueueGrip.sReason := 'Grip requires a fresh ID, idle EXECUTING tool, valid TCP/feedback, actuator standstill and permission'; RETURN;
 END_IF
 rr := SUPER^.GetRequestResult(stRequest.nRequestId);
-IF rr.bValid THEN RETURN;
+IF rr.bValid THEN
+// Rejection 22206: no work queued; receipt retains request identity.
+QueueGrip.nDiagnosticId := 22206;
+QueueGrip.sReason := 'Grip request ID is already used by lifecycle'; RETURN;
 END_IF
 _lastGripId             := stRequest.nRequestId;
 _gripCaller             := stRequest.nCallerId;
@@ -128,7 +145,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _gripRequest.bValid AND (_gripRequest.nRequestId = nRequestId) THEN GetRequestResult := _gripRequest;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _gripRequest.bValid AND (_gripRequest.nRequestId = nRequestId) THEN GetRequestResult := _gripRequest;
 ELSE GetRequestResult := SUPER^.GetRequestResult(nRequestId);
 END_IF
 ]]></ST>
@@ -155,11 +173,13 @@ IF bBusy THEN
         bBusy                := FALSE;
         _gripRequest.eState  := E_RequestState.Failed;
         _gripRequest.eResult := E_Result.FAILURE;
+        _gripRequest.nDiagnosticId := 321;
+        _gripRequest.sReason := 'Gripper actuation interrupted: lifecycle, TCP readiness or actuation permission lost';
     ELSE
         bActuationRequest := TRUE;
         _elapsedGrip      := _elapsedGrip + stContext.tCycleTime;
-        IF ((bGripTarget AND bGripFeedback AND NOT bReleaseFeedback) OR (NOT bGripTarget AND bReleaseFeedback
-            AND NOT bGripFeedback)) AND bActuatorStopped AND ActuationCompletionConfirmed() THEN
+        // Missing target feedback is satisfied only after native actuation acknowledgement.
+        IF GripTargetConfirmed() AND bActuatorStopped AND ActuationCompletionConfirmed() THEN
             bActuationRequest    := FALSE;
             bBusy                := FALSE;
             _gripRequest.eState  := E_RequestState.Completed;
@@ -169,6 +189,8 @@ IF bBusy THEN
             bBusy                := FALSE;
             _gripRequest.eState  := E_RequestState.Failed;
             _gripRequest.eResult := E_Result.ERROR;
+            _gripRequest.nDiagnosticId := 322;
+            _gripRequest.sReason := 'Gripper target feedback and actuator standstill were not confirmed within the configured timeout';
             ReportFault(322, 'Gripper actuation timeout');
         END_IF
     END_IF
@@ -191,7 +213,8 @@ HMI_UpdateStatus();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND TCPReady() AND bActuationPermitted;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := ConfirmStopped() AND TCPReady() AND bActuationPermitted;
 ]]></ST>
       </Implementation>
     </Method>
@@ -204,14 +227,24 @@ HMI_UpdateStatus();
     <Method Name="GetSkillGripperStatus" Id="{d945c19c-c4df-4b31-93d2-000000000034}" FolderPath="04_SkillInterface\">
       <Declaration><![CDATA[METHOD PUBLIC GetSkillGripperStatus : ST_SkillGripperStatus
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetSkillGripperStatus.bValid := bToolFeedbackValid;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetSkillGripperStatus.bValid := bToolFeedbackValid;
 GetSkillGripperStatus.nReservedOwnerId := _skillOwner;
 GetSkillGripperStatus.bReady := bToolFeedbackValid AND TCPReady() AND bActuationPermitted AND (GetState()
     = E_ComponentState.EXECUTING);
 GetSkillGripperStatus.bStopped := bToolFeedbackValid AND bActuatorStopped AND NOT bBusy
                                   AND NOT bActuationRequest;
-GetSkillGripperStatus.bGrip    := bToolFeedbackValid AND bGripFeedback AND NOT bReleaseFeedback;
-GetSkillGripperStatus.bRelease := bToolFeedbackValid AND bReleaseFeedback AND NOT bGripFeedback;
+// A successful sensorless target is assumed fulfilled, including the opposite state.
+IF GripRequestCompleted() AND ((bGripTarget AND NOT HasGripFeedback())
+    OR (NOT bGripTarget AND NOT HasReleaseFeedback())) THEN
+    GetSkillGripperStatus.bGrip := bToolFeedbackValid AND bGripTarget;
+    GetSkillGripperStatus.bRelease := bToolFeedbackValid AND NOT bGripTarget;
+ELSE
+    GetSkillGripperStatus.bGrip := bToolFeedbackValid AND HasGripFeedback() AND bGripFeedback
+        AND (NOT HasReleaseFeedback() OR NOT bReleaseFeedback);
+    GetSkillGripperStatus.bRelease := bToolFeedbackValid AND HasReleaseFeedback() AND bReleaseFeedback
+        AND (NOT HasGripFeedback() OR NOT bGripFeedback);
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="SubmitSkillGrip" Id="{d945c19c-c4df-4b31-93d2-000000000035}" FolderPath="04_SkillInterface\">
@@ -227,23 +260,53 @@ VAR
     rr      : ST_RequestResult;
     i       : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    requestDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nOwnerId = 0 THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF nOwnerId = 0 THEN
+// Rejection 22108: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22108;
+stDiagnostic.sMessage := 'Gripper skill owner must be nonzero';
+END_IF
+RETURN;
 END_IF
 req.nCallerId  := nOwnerId;
 req.nRequestId := _lastGripId;
 FOR i          := 1 TO 17 DO
-    IF req.nRequestId = 16#FFFFFFFF THEN RETURN;
+    IF req.nRequestId = 16#FFFFFFFF THEN
+// Rejection 22109: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22109;
+stDiagnostic.sMessage := 'Gripper request ID space exhausted';
+END_IF
+RETURN;
     END_IF
     req.nRequestId := req.nRequestId + 1;
     rr             := SUPER^.GetRequestResult(req.nRequestId);
     IF NOT rr.bValid THEN
         receipt                                   := QueueGrip(req, bGrip);
         IF receipt.bAccepted THEN SubmitSkillGrip := req.nRequestId;
-        END_IF
+        ELSE stDiagnostic.eCode := E_ExecutionError.NOT_READY; stDiagnostic.nDeviceCode := receipt.nDiagnosticId; stDiagnostic.sMessage := receipt.sReason; END_IF
         RETURN;
     END_IF
 END_FOR
+// Rejection 22110: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 22110;
+stDiagnostic.sMessage := 'No unused gripper request ID was found in the bounded 17-ID search';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReserveSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000006}" FolderPath="04_SkillInterface\">
@@ -251,12 +314,40 @@ END_FOR
 VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF (nOwnerId = 0) OR bBusy OR bActuationRequest OR NOT bToolFeedbackValid OR NOT bActuatorStopped
-    OR NOT TCPReady() OR NOT bActuationPermitted OR (GetState() <> E_ComponentState.EXECUTING) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22101;
+stDiagnostic.sMessage := 'Gripper reservation blocked by managed resource ownership';
 END_IF
-IF (_skillOwner <> 0) AND (_skillOwner <> nOwnerId) THEN RETURN;
+RETURN; END_IF
+IF (nOwnerId = 0) OR bBusy OR bActuationRequest OR NOT bToolFeedbackValid OR NOT bActuatorStopped
+    OR NOT TCPReady() OR NOT bActuationPermitted OR (GetState() <> E_ComponentState.EXECUTING) THEN
+// Rejection 22102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22102;
+stDiagnostic.sMessage := 'Gripper reservation requires nonzero owner, idle confirmed stopped actuator, valid tool feedback and permission';
+END_IF
+RETURN;
+END_IF
+IF (_skillOwner <> 0) AND (_skillOwner <> nOwnerId) THEN
+// Rejection 22103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22103;
+stDiagnostic.sMessage := 'Gripper is already reserved by another skill';
+END_IF
+RETURN;
 END_IF
 _skillOwner         := nOwnerId;
 ReserveSkillGripper := TRUE;
@@ -267,9 +358,30 @@ ReserveSkillGripper := TRUE;
 VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF (nOwnerId = 0) OR (_skillOwner <> nOwnerId) OR bBusy OR bActuationRequest THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22104;
+stDiagnostic.sMessage := 'Gripper release blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
+IF (nOwnerId = 0) OR (_skillOwner <> nOwnerId) OR bBusy OR bActuationRequest THEN
+// Rejection 22105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22105;
+stDiagnostic.sMessage := 'Gripper release requires matching nonzero owner and no active actuation';
+END_IF
+RETURN;
 END_IF
 _skillOwner         := 0;
 ReleaseSkillGripper := TRUE;
@@ -290,14 +402,36 @@ VAR
     c : ST_HMI_GRIPPER_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_GRIPPER_C;
 HMI_GRIPPER_C.bGrip := FALSE;
 HMI_GRIPPER_C.bRelease := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bGrip OR c.bRelease) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D3_Gripper', mailboxDiagnostic);
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D3_Gripper';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bGrip OR c.bRelease) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
-IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
+IF HMI_NewRequest(c.nRequestId, 0, req => req, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN
     IF c.bRelease THEN HMI_GRIPPER_S.stLastReceipt := Release(req); ELSE HMI_GRIPPER_S.stLastReceipt := Grip(req); END_IF
 END_IF
 ]]></ST></Implementation>
@@ -309,7 +443,8 @@ VAR
     id : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetReservation := _resource.GetReservation();
 IF GetReservation.nResourceId = 0 THEN
     id := GetIdentity();
     GetReservation.nResourceId := id.nComponentId;
@@ -322,7 +457,8 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (_skillOwner <> 0);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanUseResource := _resource.CanUseResource(stRequest) AND (_skillOwner <> 0);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReserveResource" Id="{98eaac8a-63b8-4e07-8d06-379010ef3598}" FolderPath="10_Resources\">
@@ -337,16 +473,41 @@ VAR
     ok : BOOL;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22400: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22400;
+ReserveResource.stError.sMessage := 'Device execution or resource rollback is active';
+RETURN; END_IF
 id := GetIdentity();
-IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF NOT _resource.BindResource(id.nComponentId) THEN
+// Rejection 22401: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22401;
+ReserveResource.stError.sMessage := 'Device resource binding is invalid';
+RETURN; END_IF
 IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
 current := _resource.GetReservation();
-IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
-IF NOT (ConfirmStopped()) THEN RETURN; END_IF
-IF _skillOwner <> 0 THEN RETURN; END_IF
+IF current.eState <> E_ResourceState.FREE THEN
+// Rejection 22402: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22402;
+ReserveResource.stError.sMessage := 'Resource is already owned by another execution';
+RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN
+// Rejection 22403: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22403;
+ReserveResource.stError.sMessage := 'Device must be idle with reconciled stop/capture/actuation evidence';
+RETURN; END_IF
+IF _skillOwner <> 0 THEN
+// Rejection 22404: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22404;
+ReserveResource.stError.sMessage := 'Device legacy skill reservation is already owned';
+RETURN; END_IF
 candidate := _resource.ReserveResource(stRequest);
-IF candidate.nReservationId = 0 THEN RETURN; END_IF
+IF candidate.nReservationId = 0 THEN ReserveResource := candidate; RETURN; END_IF
 _resourceBridge := TRUE;
 ok := ReserveSkillGripper(stRequest.nCallerId);
 _resourceBridge := FALSE;
@@ -356,7 +517,14 @@ ELSE
     // Native acquisition was not granted; no actuation was submitted.
     rollback := stRequest;
     rollback.nReservationId := candidate.nReservationId;
-    _resource.ReleaseResource(rollback);
+    IF _resource.ReleaseResource(rollback) <> E_Result.SUCCESS THEN
+        ReportDiagnostic(22406, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0, 'Native reservation rollback failed');
+    END_IF
+// Rejection 22407: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22407;
+ReserveResource.stError.sMessage := 'Legacy native device reservation rejected; no lower diagnostic supplied';
+
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -368,21 +536,36 @@ END_VAR
 VAR
     nativeResult : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
 ReleaseResource := E_Result.FAILURE;
-IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+IF NOT _resource.MatchesGrant(stRequest) THEN
+// Rejection 22408: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 22408;
+stDiagnostic.sMessage := 'Release resource grant does not match caller/execution/context';
+END_IF
+RETURN; END_IF
 IF NOT (ConfirmStopped()) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
 IF NOT _resource.IsRootGrant() THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
     RETURN;
 END_IF
-_resource.MarkReleasing(stRequest);
+_resource.MarkReleasing(stRequest, stDiagnostic => stDiagnostic);
+IF stDiagnostic.eCode <> E_ExecutionError.NONE THEN ReleaseResource := E_Result.FAILURE; RETURN; END_IF
 _resourceBridge := TRUE;
 IF ReleaseSkillGripper(stRequest.nCallerId) THEN nativeResult := E_Result.SUCCESS; ELSE nativeResult := E_Result.NONE; END_IF
 _resourceBridge := FALSE;
 IF nativeResult = E_Result.SUCCESS THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
 ELSE
     // Keep grant and resource unavailable until native release is confirmed.
     ReleaseResource := E_Result.NONE;
@@ -396,10 +579,31 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
-IF NOT (ConfirmStopped()) THEN RETURN; END_IF
-DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22410: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22410;
+stDiagnostic.sMessage := 'Resource ownership change blocked by active device execution or rollback';
+END_IF
+RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN
+// Rejection 22411: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22411;
+stDiagnostic.sMessage := 'Resource ownership change requires confirmed settled device';
+END_IF
+RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="RevokeResource" Id="{91d54dd3-d8b5-4f69-9376-97909b8f88b2}" FolderPath="10_Resources\">
@@ -409,10 +613,31 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
-IF NOT (ConfirmStopped()) THEN RETURN; END_IF
-RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22412: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22412;
+stDiagnostic.sMessage := 'Resource ownership change blocked by active device execution or rollback';
+END_IF
+RETURN; END_IF
+IF NOT (ConfirmStopped()) THEN
+// Rejection 22413: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22413;
+stDiagnostic.sMessage := 'Resource ownership change requires confirmed settled device';
+END_IF
+RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ManagedResourceActive" Id="{f4112fb0-9a06-4add-9396-7a2b5d775c51}" FolderPath="10_Resources\">
@@ -421,7 +646,8 @@ VAR
     reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+reservation := _resource.GetReservation();
 ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
@@ -431,11 +657,32 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
     bGrip : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() THEN RETURN; END_IF
-IF NOT CanUseResource(stRequest) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() THEN
+// Rejection 22106: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22106;
+stDiagnostic.sMessage := 'Gripper command execution is already active';
+END_IF
+RETURN; END_IF
+IF NOT CanUseResource(stRequest) THEN
+// Rejection 22107: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22107;
+stDiagnostic.sMessage := 'Gripper resource grant does not match caller/execution/context';
+END_IF
+RETURN; END_IF
 _resourceBridge := TRUE;
-SubmitReservedGrip := SubmitSkillGrip(bGrip, _skillOwner);
+SubmitReservedGrip := SubmitSkillGrip(bGrip, _skillOwner, stDiagnostic => stDiagnostic);
 _resourceBridge := FALSE;
 ]]></ST></Implementation>
     </Method>
@@ -454,14 +701,18 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[AcquireExecutionGrant := empty;
 IF ((request.nCallerExecutionId = 0) <> (request.nContextId = 0)) THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; AcquireExecutionGrant.nDeviceCode := 22420;
+AcquireExecutionGrant.sMessage := 'Caller execution and context must be supplied together'; RETURN;
 END_IF
 IF _commandExecution.Active() OR _commandRollback THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; AcquireExecutionGrant.nDeviceCode := 22421;
+AcquireExecutionGrant.sMessage := 'Another device execution or cleanup is active'; RETURN;
 END_IF
-IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; RETURN; END_IF
+IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; AcquireExecutionGrant.nDeviceCode := 22422;
+AcquireExecutionGrant.sMessage := 'Device execution ID space exhausted'; RETURN; END_IF
 IF NOT (ConfirmStopped() AND TCPReady() AND bActuationPermitted AND (GetState() = E_ComponentState.EXECUTING)) THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; AcquireExecutionGrant.nDeviceCode := 22423;
+AcquireExecutionGrant.sMessage := 'Device operation readiness/standstill/permission prerequisites are not met'; RETURN;
 END_IF
 reservation := GetReservation();
 identity := GetIdentity();
@@ -472,15 +723,20 @@ grant.nContextId := request.nContextId;
 _commandOwnGrant := FALSE;
 IF reservation.nReservationId <> 0 THEN
     grant.nReservationId := reservation.nReservationId;
-    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22424;
+AcquireExecutionGrant.sMessage := 'Resource grant is not owned by this caller/execution/context'; RETURN; END_IF
 ELSE
-    IF _skillOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF _skillOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22425;
+AcquireExecutionGrant.sMessage := 'Legacy skill already owns the device'; RETURN; END_IF
     IF grant.nContextId = 0 THEN
         grant.nExecutionId := _commandExecution.NextId();
         grant.nContextId := UDINT_TO_ULINT(identity.nComponentId) * ULINT#4294967296 + grant.nExecutionId;
     END_IF
     reservation := ReserveResource(grant);
-    IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+        IF reservation.stError.eCode <> E_ExecutionError.NONE THEN AcquireExecutionGrant := reservation.stError; END_IF
+    IF (reservation.nReservationId = 0) AND (reservation.stError.eCode <> E_ExecutionError.NONE) THEN AcquireExecutionGrant := reservation.stError; RETURN; END_IF
+        IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22426;
+AcquireExecutionGrant.sMessage := 'Device resource reservation rejected'; RETURN; END_IF
     grant.nReservationId := reservation.nReservationId;
     _commandOwnGrant := TRUE;
 END_IF
@@ -525,23 +781,40 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _commandExecution.BeginCommandRequest(request.nCallerId, request.nCallerExecutionId, request.nContextId,
     request.nRequestId, 0, USINT_TO_ULINT(kind), receipt => receipt) THEN SubmitDeviceExecution := receipt; RETURN; END_IF
+IF NOT ((kind = 1) OR (kind = 2)) THEN
+// Rejection 30542: first violated prerequisite; returned through receipt.stError.
+receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+receipt.stError.nDeviceCode := 30542;
+receipt.stError.sMessage := 'Unsupported native device execution kind';
+
+ELSE
 receipt.stError := AcquireExecutionGrant(request);
+END_IF
 IF receipt.stError.eCode = E_ExecutionError.NONE THEN
-    _commandNativeGrip := SubmitReservedGrip(_commandGrant, kind = 1);
+    _commandNativeGrip := SubmitReservedGrip(_commandGrant, kind = 1, stDiagnostic => receipt.stError);
     accepted := _commandNativeGrip <> 0;
     IF accepted THEN
         _commandKind := kind;
         _commandFinal := E_ExecutionState.IDLE;
         receipt.nExecutionId := _commandExecution.Start(request, _commandGrant.nContextId, nativeId);
         receipt.bAccepted := receipt.nExecutionId <> 0;
+        IF NOT receipt.bAccepted THEN
+            receipt.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+// Admission 38724: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38724; END_IF
+            receipt.stError.sMessage := 'Native work was submitted but execution registration failed; outcome remains unresolved';
+        END_IF
         IF receipt.bAccepted THEN _commandRequest := request; END_IF
     ELSE
-        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
-        receipt.stError.sMessage := 'Native command rejected';
+        IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+            receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+// Admission 38725: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38725; END_IF
+            receipt.stError.sMessage := 'Native device command rejected; lower device interface supplied no detail';
+        END_IF
         IF NOT ReleaseExecutionGrant() THEN
             _commandRollback := TRUE;
-            receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-            receipt.stError.sMessage := 'Rejected command resource cleanup pending';
+            ReportDiagnostic(22427, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0, 'Rejected device command resource cleanup pending');
         END_IF
     END_IF
 END_IF
@@ -595,7 +868,8 @@ VAR_INPUT
     nExecutionId : ULINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Control" Id="{0ad16d8e-36a0-46fd-bbc4-6ca969598328}" FolderPath="11_Commands\">
@@ -616,9 +890,15 @@ receipt.nExecutionId := stRequest.nExecutionId;
 status := _commandExecution.GetStatus(stRequest.nExecutionId);
 IF NOT status.bValid OR NOT _commandExecution.Active() THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+// Admission 38726: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38726; END_IF
 ELSIF NOT _commandExecution.OwnsControl(stRequest) OR NOT CanUseResource(_commandGrant) THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38727: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38727; END_IF
 ELSIF _commandFinal <> E_ExecutionState.IDLE THEN receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38728: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38728; END_IF
 ELSE
     IF (stRequest.eControl = E_ExecutionControl.ABORT) AND (status.eState = E_ExecutionState.ACCEPTED)
         AND NOT bActuationRequest AND NativeActuationSettled() THEN
@@ -627,10 +907,23 @@ ELSE
         _gripRequest.eResult := E_Result.FAILURE;
         _commandExecution.ChangeState(E_ExecutionState.ABORTING);
         receipt.bAccepted := TRUE;
-    ELSE receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED; END_IF
+    ELSE receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38729: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38729; END_IF END_IF
 END_IF
 IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NOT_SUPPORTED) THEN
     receipt.stError.sMessage := 'Control cannot be confirmed by this device command';
+END_IF
+// Complete the existing typed receipt contract; a detailed lower cause always wins.
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (LEN(receipt.stError.sMessage) = 0) THEN
+    CASE receipt.stError.eCode OF
+        E_ExecutionError.UNKNOWN_EXECUTION: receipt.stError.sMessage := 'Control target is not the active execution';
+        E_ExecutionError.NOT_AUTHORIZED: receipt.stError.sMessage := 'Control caller, parent execution, context or resource grant does not own this execution';
+        E_ExecutionError.NOT_SUPPORTED: receipt.stError.sMessage := 'Control action is unsupported by this device or command contract';
+        E_ExecutionError.INVALID_STATE: receipt.stError.sMessage := 'Control action is not allowed in the current execution/lifecycle state';
+    ELSE receipt.stError.sMessage := CONCAT('Control rejected with code ', TO_STRING(receipt.stError.eCode));
+    END_CASE
+    receipt.stError.sMessage := CONCAT(receipt.stError.sMessage, CONCAT('; execution ', ULINT_TO_STRING(stRequest.nExecutionId)));
 END_IF
 _commandExecution.RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
     kind, stRequest.nExecutionId, receipt);
@@ -664,14 +957,14 @@ END_IF
 IF status.eState = E_ExecutionState.ACCEPTED THEN _commandExecution.ChangeState(E_ExecutionState.EXECUTING); END_IF
 IF (_gripRequest.nRequestId <> _commandNativeGrip) OR (GetState() <> E_ComponentState.EXECUTING)
     OR (_gripRequest.eState = E_RequestState.Failed) THEN
-    _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Gripper command failed or permission lost');
+    IF LEN(_gripRequest.sReason) > 0 THEN _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, _gripRequest.sReason, _gripRequest.nDiagnosticId);
+        ELSE _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Gripper command identity changed or lifecycle permission lost'); END_IF
 END_IF
 status := _commandExecution.Current();
 IF status.eState = E_ExecutionState.FAILING THEN
     IF ConfirmStopped() THEN FinishDeviceExecution(E_ExecutionState.FAILED); END_IF
 ELSIF (_gripRequest.eState = E_RequestState.Completed) AND (_gripRequest.eResult = E_Result.SUCCESS)
-    AND ConfirmStopped() AND ((bGripTarget AND bGripFeedback AND NOT bReleaseFeedback)
-    OR (NOT bGripTarget AND bReleaseFeedback AND NOT bGripFeedback)) THEN
+    AND ConfirmStopped() AND GripTargetConfirmed() THEN
     FinishDeviceExecution(E_ExecutionState.COMPLETED);
 END_IF
 ]]></ST></Implementation>
@@ -702,6 +995,32 @@ IF NOT status.bValid OR ((status.eState <> E_ExecutionState.ACCEPTED)
 // Forward the accepted request unchanged; the receiving robot validates its own grant.
 stRequest := _commandRequest;
 GetGripExecutionRequest := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripTargetConfirmed" Id="{62aec048-8658-4a6a-984e-cbbc2b6301e2}">
+      <Declaration><![CDATA[METHOD PROTECTED GripTargetConfirmed : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// An absent sensor is not the same as invalid or missing feedback from an installed sensor.
+IF bGripTarget THEN
+    GripTargetConfirmed := NOT HasGripFeedback() OR
+        (bGripFeedback AND (NOT HasReleaseFeedback() OR NOT bReleaseFeedback));
+ELSE
+    GripTargetConfirmed := NOT HasReleaseFeedback() OR
+        (bReleaseFeedback AND (NOT HasGripFeedback() OR NOT bGripFeedback));
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GripRequestCompleted" Id="{eafc2de4-cda4-4c11-84ea-5a2c037c57df}">
+      <Declaration><![CDATA[METHOD PRIVATE GripRequestCompleted : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[GripRequestCompleted := _gripRequest.bValid AND (_gripRequest.eState = E_RequestState.Completed)
+    AND (_gripRequest.eResult = E_Result.SUCCESS);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{3cebe339-9a06-4946-bfba-e3aa03061709}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'GRIPPER';
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -9,62 +9,157 @@ VAR_INPUT
     feedback : ST_MotionStatus;
 END_VAR
 
+VAR_OUTPUT
+    stError : ST_ExecutionError; // First violated condition, deterministic axis/joint order.
+END_VAR
+
 VAR
+    blank : ST_ExecutionError;
     target : LREAL;
 END_VAR
 ]]></Declaration>
     <Implementation><ST><![CDATA[// Validate resolved commands. Native controller safety remains independent.
 F_CheckMotionLimits := FALSE;
+stError := blank;
 CASE cmd.eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
-        IF limits.bEnforceAxis THEN
-            IF NOT limits.bAxis OR NOT feedback.bFeedbackValid OR NOT feedback.bMotionStopped THEN RETURN;
-            END_IF
-            CASE cmd.eCommand OF
-                E_Commands.MoveL, E_Commands.MoveJ               : target := cmd.stSettings.Target.pose.x;
-                E_Commands.MoveLRelativ, E_Commands.MoveJRelativ : target := feedback.stJointPosition.joint1
-                    + cmd.stSettings.Pose.x;
-                E_Commands.MoveJJoints : target := cmd.stSettings.Joints.joint1;
-            END_CASE
-            IF NOT (limits.fAxisMin < limits.fAxisMax AND target >= limits.fAxisMin AND target
-                <= limits.fAxisMax
-                AND cmd.stSettings.Velocity > 0.0 AND cmd.stSettings.Velocity <= limits.fMaxVelocity
-                AND cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration
-                <= limits.fMaxAcceleration
-                AND cmd.stSettings.Deceleration > 0.0 AND cmd.stSettings.Deceleration
-                <= limits.fMaxDeceleration
-                AND cmd.stSettings.Jerk > 0.0 AND cmd.stSettings.Jerk <= limits.fMaxJerk) THEN RETURN;
-            END_IF
-        END_IF
-        IF limits.bEnforceJoints AND (cmd.eCommand = E_Commands.MoveJJoints) THEN
-            IF NOT (limits.stJointMin.joint1 < limits.stJointMax.joint1 AND cmd.stSettings.Joints.joint1
-                >= limits.stJointMin.joint1 AND cmd.stSettings.Joints.joint1 <= limits.stJointMax.joint1
-                AND limits.stJointMin.joint2 < limits.stJointMax.joint2 AND cmd.stSettings.Joints.joint2
-                >= limits.stJointMin.joint2 AND cmd.stSettings.Joints.joint2 <= limits.stJointMax.joint2
-                AND limits.stJointMin.joint3 < limits.stJointMax.joint3 AND cmd.stSettings.Joints.joint3
-                >= limits.stJointMin.joint3 AND cmd.stSettings.Joints.joint3 <= limits.stJointMax.joint3
-                AND limits.stJointMin.joint4 < limits.stJointMax.joint4 AND cmd.stSettings.Joints.joint4
-                >= limits.stJointMin.joint4 AND cmd.stSettings.Joints.joint4 <= limits.stJointMax.joint4
-                AND limits.stJointMin.joint5 < limits.stJointMax.joint5 AND cmd.stSettings.Joints.joint5
-                >= limits.stJointMin.joint5 AND cmd.stSettings.Joints.joint5 <= limits.stJointMax.joint5
-                AND limits.stJointMin.joint6 < limits.stJointMax.joint6 AND cmd.stSettings.Joints.joint6
-                >= limits.stJointMin.joint6 AND cmd.stSettings.Joints.joint6
-                <= limits.stJointMax.joint6) THEN RETURN;
-            END_IF
-        END_IF
-        IF limits.bEnforceCartesian AND ((cmd.eCommand = E_Commands.MoveL) OR (cmd.eCommand
-            = E_Commands.MoveJ)) THEN
-            IF (cmd.stSettings.Target.ref_frame <> E_RefFrame.BRF) OR NOT (limits.stCartesianMin.x
-                < limits.stCartesianMax.x AND cmd.stSettings.Target.pose.x >= limits.stCartesianMin.x
-                AND cmd.stSettings.Target.pose.x <= limits.stCartesianMax.x
-                AND limits.stCartesianMin.y < limits.stCartesianMax.y AND cmd.stSettings.Target.pose.y
-                >= limits.stCartesianMin.y AND cmd.stSettings.Target.pose.y <= limits.stCartesianMax.y
-                AND limits.stCartesianMin.z < limits.stCartesianMax.z AND cmd.stSettings.Target.pose.z
-                >= limits.stCartesianMin.z AND cmd.stSettings.Target.pose.z
-                <= limits.stCartesianMax.z) THEN RETURN;
-            END_IF
-        END_IF
+IF limits.bEnforceAxis THEN
+IF NOT (F_IsFinite(limits.fAxisMin) AND F_IsFinite(limits.fAxisMax) AND F_IsFinite(limits.fMaxVelocity)
+    AND F_IsFinite(limits.fMaxAcceleration) AND F_IsFinite(limits.fMaxDeceleration) AND F_IsFinite(limits.fMaxJerk)) THEN
+// Rejection 3425: first violated prerequisite; returned through stError.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3425;
+stError.sMessage := 'Configured axis bounds/dynamic limits must be finite';
+RETURN; END_IF
+IF NOT limits.bAxis THEN
+// 3401: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3401;
+stError.sMessage := 'Axis limit enforcement requires axis configuration'; RETURN;
+END_IF
+IF NOT feedback.bFeedbackValid THEN
+// 3402: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3402;
+stError.sMessage := 'Axis limits require valid feedback'; RETURN;
+END_IF
+IF NOT feedback.bMotionStopped THEN
+// 3403: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3403;
+stError.sMessage := 'Axis limits require verified stationary feedback'; RETURN;
+END_IF
+CASE cmd.eCommand OF
+E_Commands.MoveL, E_Commands.MoveJ: target := cmd.stSettings.Target.pose.x;
+E_Commands.MoveLRelativ, E_Commands.MoveJRelativ: target := feedback.stJointPosition.joint1 + cmd.stSettings.Pose.x;
+E_Commands.MoveJJoints: target := cmd.stSettings.Joints.joint1;
 END_CASE
+IF NOT (limits.fAxisMin < limits.fAxisMax AND target >= limits.fAxisMin AND target <= limits.fAxisMax) THEN
+// 3404: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3404;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Axis target ', LREAL_TO_STRING(target)), CONCAT(' mm; required [', LREAL_TO_STRING(limits.fAxisMin))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.fAxisMax)), '] mm (finite)')); RETURN;
+END_IF
+IF NOT (cmd.stSettings.Velocity > 0.0 AND cmd.stSettings.Velocity <= limits.fMaxVelocity) THEN
+// 3405: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3405;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Axis velocity ', LREAL_TO_STRING(cmd.stSettings.Velocity)), ' mm/s; required 0 < value <= '), CONCAT(LREAL_TO_STRING(limits.fMaxVelocity), ' mm/s (finite)')); RETURN;
+END_IF
+IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= limits.fMaxAcceleration) THEN
+// 3406: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3406;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Axis acceleration ', LREAL_TO_STRING(cmd.stSettings.Acceleration)), ' mm/s^2; required 0 < value <= '), CONCAT(LREAL_TO_STRING(limits.fMaxAcceleration), ' mm/s^2 (finite)')); RETURN;
+END_IF
+IF NOT (cmd.stSettings.Deceleration > 0.0 AND cmd.stSettings.Deceleration <= limits.fMaxDeceleration) THEN
+// 3407: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3407;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Axis deceleration ', LREAL_TO_STRING(cmd.stSettings.Deceleration)), ' mm/s^2; required 0 < value <= '), CONCAT(LREAL_TO_STRING(limits.fMaxDeceleration), ' mm/s^2 (finite)')); RETURN;
+END_IF
+IF NOT (cmd.stSettings.Jerk > 0.0 AND cmd.stSettings.Jerk <= limits.fMaxJerk) THEN
+// 3408: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3408;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Axis jerk ', LREAL_TO_STRING(cmd.stSettings.Jerk)), ' mm/s^3; required 0 < value <= '), CONCAT(LREAL_TO_STRING(limits.fMaxJerk), ' mm/s^3 (finite)')); RETURN;
+END_IF
+END_IF
+IF limits.bEnforceJoints AND (cmd.eCommand = E_Commands.MoveJJoints) THEN
+IF NOT (F_IsFinite(limits.stJointMin.joint1) AND F_IsFinite(limits.stJointMax.joint1) AND limits.stJointMin.joint1 < limits.stJointMax.joint1 AND cmd.stSettings.Joints.joint1 >= limits.stJointMin.joint1 AND cmd.stSettings.Joints.joint1 <= limits.stJointMax.joint1) THEN
+// 3411: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3411;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 1 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint1)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint1))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint1)), '] rad (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stJointMin.joint2) AND F_IsFinite(limits.stJointMax.joint2) AND limits.stJointMin.joint2 < limits.stJointMax.joint2 AND cmd.stSettings.Joints.joint2 >= limits.stJointMin.joint2 AND cmd.stSettings.Joints.joint2 <= limits.stJointMax.joint2) THEN
+// 3412: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3412;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 2 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint2)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint2))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint2)), '] rad (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stJointMin.joint3) AND F_IsFinite(limits.stJointMax.joint3) AND limits.stJointMin.joint3 < limits.stJointMax.joint3 AND cmd.stSettings.Joints.joint3 >= limits.stJointMin.joint3 AND cmd.stSettings.Joints.joint3 <= limits.stJointMax.joint3) THEN
+// 3413: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3413;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 3 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint3)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint3))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint3)), '] rad (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stJointMin.joint4) AND F_IsFinite(limits.stJointMax.joint4) AND limits.stJointMin.joint4 < limits.stJointMax.joint4 AND cmd.stSettings.Joints.joint4 >= limits.stJointMin.joint4 AND cmd.stSettings.Joints.joint4 <= limits.stJointMax.joint4) THEN
+// 3414: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3414;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 4 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint4)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint4))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint4)), '] rad (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stJointMin.joint5) AND F_IsFinite(limits.stJointMax.joint5) AND limits.stJointMin.joint5 < limits.stJointMax.joint5 AND cmd.stSettings.Joints.joint5 >= limits.stJointMin.joint5 AND cmd.stSettings.Joints.joint5 <= limits.stJointMax.joint5) THEN
+// 3415: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3415;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 5 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint5)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint5))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint5)), '] rad (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stJointMin.joint6) AND F_IsFinite(limits.stJointMax.joint6) AND limits.stJointMin.joint6 < limits.stJointMax.joint6 AND cmd.stSettings.Joints.joint6 >= limits.stJointMin.joint6 AND cmd.stSettings.Joints.joint6 <= limits.stJointMax.joint6) THEN
+// 3416: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3416;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Joint 6 target ', LREAL_TO_STRING(cmd.stSettings.Joints.joint6)), CONCAT(' rad; required [', LREAL_TO_STRING(limits.stJointMin.joint6))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stJointMax.joint6)), '] rad (finite)')); RETURN;
+END_IF
+END_IF
+IF limits.bEnforceCartesian AND ((cmd.eCommand = E_Commands.MoveL) OR (cmd.eCommand = E_Commands.MoveJ)) THEN
+IF cmd.stSettings.Target.ref_frame <> E_RefFrame.BRF THEN
+// 3420: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3420;
+stError.sMessage := 'Cartesian limits require a target resolved in BRF'; RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stCartesianMin.x) AND F_IsFinite(limits.stCartesianMax.x) AND limits.stCartesianMin.x < limits.stCartesianMax.x AND cmd.stSettings.Target.pose.x >= limits.stCartesianMin.x AND cmd.stSettings.Target.pose.x <= limits.stCartesianMax.x) THEN
+// 3421: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3421;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Cartesian x ', LREAL_TO_STRING(cmd.stSettings.Target.pose.x)), CONCAT(' mm; required [', LREAL_TO_STRING(limits.stCartesianMin.x))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stCartesianMax.x)), '] mm (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stCartesianMin.y) AND F_IsFinite(limits.stCartesianMax.y) AND limits.stCartesianMin.y < limits.stCartesianMax.y AND cmd.stSettings.Target.pose.y >= limits.stCartesianMin.y AND cmd.stSettings.Target.pose.y <= limits.stCartesianMax.y) THEN
+// 3422: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3422;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Cartesian y ', LREAL_TO_STRING(cmd.stSettings.Target.pose.y)), CONCAT(' mm; required [', LREAL_TO_STRING(limits.stCartesianMin.y))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stCartesianMax.y)), '] mm (finite)')); RETURN;
+END_IF
+IF NOT (F_IsFinite(limits.stCartesianMin.z) AND F_IsFinite(limits.stCartesianMax.z) AND limits.stCartesianMin.z < limits.stCartesianMax.z AND cmd.stSettings.Target.pose.z >= limits.stCartesianMin.z AND cmd.stSettings.Target.pose.z <= limits.stCartesianMax.z) THEN
+// 3423: preserve the first violated limit in the existing execution error channel.
+stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stError.nDeviceCode := 3423;
+stError.sMessage := CONCAT(CONCAT(CONCAT('Cartesian z ', LREAL_TO_STRING(cmd.stSettings.Target.pose.z)), CONCAT(' mm; required [', LREAL_TO_STRING(limits.stCartesianMin.z))), CONCAT(CONCAT(', ', LREAL_TO_STRING(limits.stCartesianMax.z)), '] mm (finite)')); RETURN;
+END_IF
+END_IF
+E_Commands.SetDO, E_Commands.ReadDI, E_Commands.NavigateToGoal, E_Commands.NavigateToPoint, E_Commands.Dock, E_Commands.Undock, E_Commands.Homing, E_Commands.StopMotion, E_Commands.MoveToHomePosition, E_Commands.MoveToSafePosition, E_Commands.SetTCP, E_Commands.Measure, E_Commands.SwitchScene, E_Commands.SetToolDO, E_Commands.ConfigureToolOutput:
+    // Known commands without this geometric envelope; capability/admission remains with their dispatcher.
+    F_CheckMotionLimits := TRUE;
+ELSE
+// Rejection 3424: first violated prerequisite; returned through stError.
+stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+stError.nDeviceCode := 3424;
+stError.sMessage := 'Unknown command enum cannot pass motion envelope validation';
+RETURN;
+END_CASE
+// Non-motion commands have no geometric envelope; command support is checked by dispatch.
 F_CheckMotionLimits := TRUE;
 ]]></ST></Implementation>
   </POU>

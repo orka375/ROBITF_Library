@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_D2_MotionDevice" Id="{f39b82d1-70a4-4a9e-8d63-000000000005}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion, I_MotionCommands, I_Resource, I_IOCommands
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D2_MotionDevice EXTENDS FB_D1_Device IMPLEMENTS I_OperationMotion, I_MotionCommands, I_Resource, I_IOCommands
 VAR_INPUT
     SET_MD : POINTER TO ST_Settings_MotionDevice;
 END_VAR
@@ -40,6 +41,10 @@ VAR
     _stopSequence       : UDINT;
     _internalRequest    : UDINT := 16#80000000;
     _stopRejected       : BOOL;
+    _jogStopOnly, _startupStopPending : BOOL;
+    _commandRejections : ARRAY[1..16] OF ST_CommandResult;
+    _rejectionCursor : UINT;
+    _rejectionHigh : UINT;
     _currentCycle       : UDINT;
     _stopElapsed        : TIME;
     _stopCallerId       : UDINT;
@@ -94,9 +99,12 @@ VAR_OUTPUT
     {attribute 'OPC.UA.DA.Access' := '3'}
     HMI_MOTIONDEVICE_C : ST_HMI_MOTIONDEVICE_C;
 END_VAR
+VAR
+    _deviceStopReceipt : ST_RequestReceipt; // Cached native admission for duplicate stop requests.
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Configuration" Id="{c6f02612-1412-4000-8000-0000000f1b31}" />
@@ -115,13 +123,34 @@ VAR_INPUT
     eOwnerType : E_MotionOwnerType;
     nOwnerId   : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (ManagedResourceActive()) AND NOT _resourceBridge THEN RETURN; END_IF
-IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested
-    OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (ManagedResourceActive()) AND NOT _resourceBridge THEN
+// Rejection 26101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26101;
+stDiagnostic.sMessage := 'Motion acquisition blocked by managed resource ownership';
 END_IF
-AcquireMotion := MOTION.AcquireMotion(eOwnerType, nOwnerId);
+RETURN; END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested
+    OR NOT stMotionStatus.bMotionStopped THEN
+// Rejection 26102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26102;
+stDiagnostic.sMessage := 'Motion acquisition requires operational EXECUTING device, no stop and confirmed standstill';
+END_IF
+RETURN;
+END_IF
+AcquireMotion := MOTION.AcquireMotion(eOwnerType, nOwnerId, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -192,12 +221,33 @@ CheckSkillReplan := TRUE;
     </Method>
     <Method Name="ClearFunctionalStop" Id="{f39b82d1-70a4-4a9e-8d63-00000000001b}" FolderPath="05_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ClearFunctionalStop : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Explicit acknowledgement; never clear unknown motion or a held lease.
-IF NOT ConfirmStopped() OR NOT Operational() OR (GetState() = E_ComponentState.STOPPING) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Explicit acknowledgement; never clear unknown motion or a held lease.
+IF NOT ConfirmStopped() OR NOT Operational() OR (GetState() = E_ComponentState.STOPPING) THEN
+// Rejection 26110: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26110;
+stDiagnostic.sMessage := 'Functional stop acknowledgement requires operational confirmed standstill and lifecycle outside STOPPING';
 END_IF
-IF NOT MOTION.ClearInhibit() THEN RETURN;
+RETURN;
+END_IF
+IF NOT MOTION.ClearInhibit(stDiagnostic => stDiagnostic) THEN
+// Rejection 26111: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26111;
+stDiagnostic.sMessage := 'Motion inhibit could not be cleared';
+END_IF
+RETURN;
 END_IF
 _stopRequested      := FALSE;
 _stopConfirmed      := FALSE;
@@ -216,15 +266,35 @@ END_VAR
 VAR
     a, b, c, d : ST_RequestReceipt;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _featureSetup THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _featureSetup THEN
+// Rejection 30002: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30002;
+stDiagnostic.sMessage := 'Device features have not been set up';
+RETURN;
 END_IF
 a              := MOTION.Config(stRequest, stConfig);
 b              := SAFETY.Config(stRequest, stConfig);
 c              := PM.Config(stRequest, stConfig);
 d              := JOG.Config(stRequest, stConfig);
 ConfigFeatures := a.bAccepted AND b.bAccepted AND c.bAccepted AND d.bAccepted;
+IF NOT ConfigFeatures THEN
+    stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+    IF NOT a.bAccepted THEN stDiagnostic.nDeviceCode := a.nDiagnosticId; stDiagnostic.sMessage := a.sReason;
+    ELSIF NOT b.bAccepted THEN stDiagnostic.nDeviceCode := b.nDiagnosticId; stDiagnostic.sMessage := b.sReason;
+    ELSIF NOT c.bAccepted THEN stDiagnostic.nDeviceCode := c.nDiagnosticId; stDiagnostic.sMessage := c.sReason;
+    ELSIF NOT d.bAccepted THEN stDiagnostic.nDeviceCode := d.nDiagnosticId; stDiagnostic.sMessage := d.sReason;
+    END_IF
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -246,10 +316,12 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF NOT _bound OR (COMM <> _boundComm) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 lease          := MOTION.GetMotionLease();
-snapshot       := _boundComm.GetStopStatus();
+snapshot       := GetStopStatus();
 ConfirmStopped := NOT _commandPending AND NOT lease.bLocked AND _evidence.bFeedbackValid
                   AND stMotionStatus.bMotionStopped
                   AND snapshot.bFeedbackValid AND snapshot.bStandstillVerified AND (snapshot.eProgress
@@ -263,10 +335,23 @@ ConfirmStopped := NOT _commandPending AND NOT lease.bLocked AND _evidence.bFeedb
 VAR_INPUT
     nCommandId : UINT;
 END_VAR
+VAR
+    i : UINT;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
 END_IF
+// Active/accepted command evidence takes precedence over stale-ID rejection attempts.
+IF GetCommandResult.bValid THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
+FOR i := 1 TO 16 DO
+    IF _commandRejections[i].bValid AND (_commandRejections[i].nCommandId = nCommandId) THEN
+        GetCommandResult := _commandRejections[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
+    END_IF
+END_FOR
 ]]></ST>
       </Implementation>
     </Method>
@@ -274,7 +359,8 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC GetMotionEvidence : ST_MotionEvidence
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetMotionEvidence := _evidence;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetMotionEvidence := _evidence;
 ]]></ST>
       </Implementation>
     </Method>
@@ -282,7 +368,8 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC GetMotionLease : ST_MotionLease
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetMotionLease := MOTION.GetMotionLease();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetMotionLease := MOTION.GetMotionLease();
 ]]></ST>
       </Implementation>
     </Method>
@@ -290,7 +377,8 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC GetMotionStatus : ST_MotionStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetMotionStatus := stMotionStatus;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetMotionStatus := stMotionStatus;
 ]]></ST>
       </Implementation>
     </Method>
@@ -298,8 +386,10 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC GetStopStatus : ST_StopStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN
-    GetStopStatus := _boundComm.GetStopStatus();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _bound AND (COMM = _boundComm) THEN
+    IF _stopRequested THEN GetStopStatus := _boundComm.GetStopStatusByRequest(_stopRequestId);
+    ELSE GetStopStatus := _boundComm.GetStopStatus(); END_IF
     IF NOT _evidence.bFeedbackValid
         OR NOT stMotionStatus.bMotionStopped THEN GetStopStatus.bStandstillVerified := FALSE;
     END_IF
@@ -311,7 +401,8 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC GetUnitStatus : ST_UnitStatus
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetUnitStatus := stUnitStatus;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetUnitStatus := stUnitStatus;
 ]]></ST>
       </Implementation>
     </Method>
@@ -322,7 +413,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[HasMotionLease := (GetState() = E_ComponentState.EXECUTING) AND Operational() AND NOT _stopRequested
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+HasMotionLease := (GetState() = E_ComponentState.EXECUTING) AND Operational() AND NOT _stopRequested
                   AND MOTION.CanCommand(nToken);
 ]]></ST>
       </Implementation>
@@ -334,11 +426,20 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stTarget : ST_Target;
+END_VAR
+VAR
+    basePose : ST_Pose;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[LoadSkillPoint := PM.Load(sName := sName, LoadedTarget => stTarget);
+        <ST><![CDATA[LoadSkillPoint := PM.Load(sName := sName, LoadedTarget => stTarget, stDiagnostic => stDiagnostic);
+IF LoadSkillPoint <> E_Result.SUCCESS THEN RETURN; END_IF
+IF NOT ResolveAbsoluteTarget(stTarget, stResult => basePose, stDiagnostic => stDiagnostic) THEN
+    LoadSkillPoint := E_Result.FAILURE; RETURN;
+END_IF
+stTarget.pose := basePose; stTarget.ref_frame := E_RefFrame.BRF;
 ]]></ST>
       </Implementation>
     </Method>
@@ -346,12 +447,13 @@ END_VAR
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := Operational() AND ConfirmStopped();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := Operational() AND ConfirmStopped();
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Operational" Id="{f39b82d1-70a4-4a9e-8d63-00000000000b}" FolderPath="02_Lifecycle\">
-      <Declaration><![CDATA[METHOD PUBLIC Operational : BOOL
+    <Method Name="OperationalPrerequisites" Id="{f39b82d1-70a4-4a9e-8d63-00000000000b}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PRIVATE OperationalPrerequisites : BOOL
 VAR
     controller : ST_ControllerStatus;
     commStatus : ST_CommunicationStatus;
@@ -362,9 +464,9 @@ END_VAR
 END_IF
 controller  := _boundComm.GetControllerStatus();
 commStatus  := _boundComm.GetCommunicationStatus();
-Operational := controller.bConnected AND controller.bOperational AND controller.bControllerReady
+OperationalPrerequisites := controller.bConnected AND controller.bOperational AND controller.bControllerReady
                AND (_boundComm.GetState() = E_ComponentState.EXECUTING) AND NOT _boundComm.SafetyStopReported()
-               AND commStatus.bFeedbackFresh AND (commStatus.eSynchronization = E_SynchronizationState.Synchronized)
+               AND commStatus.bFeedbackFresh 
                AND (commStatus.eAuthority = E_ControlAuthority.Remote) AND NOT commStatus.bNativeFaultActive
                AND (commStatus.nPendingErrorPlans = 0) AND NOT commStatus.bErrorPlanOverflow
                AND stUnitStatus.bPowered AND NOT stUnitStatus.bError
@@ -373,6 +475,17 @@ Operational := controller.bConnected AND controller.bOperational AND controller.
                AND (MOTION.GetState() = E_ComponentState.EXECUTING);
 ]]></ST>
       </Implementation>
+    </Method>
+    <Method Name="Operational" Id="{03dc9413-44e1-4565-8493-0f04a4e6c0c5}">
+      <Declaration><![CDATA[METHOD PUBLIC Operational : BOOL
+VAR
+    commStatus : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT OperationalPrerequisites() THEN RETURN; END_IF
+commStatus := _boundComm.GetCommunicationStatus();
+Operational := commStatus.eSynchronization = E_SynchronizationState.Synchronized;
+]]></ST></Implementation>
     </Method>
     <Method Name="PollStop" Id="{f39b82d1-70a4-4a9e-8d63-000000000018}" FolderPath="05_Recovery\">
       <Declaration><![CDATA[METHOD PRIVATE PollStop
@@ -385,7 +498,7 @@ END_VAR
         <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
 END_IF
 rr       := _boundComm.GetRequestResult(_stopRequestId);
-snapshot := _boundComm.GetStopStatus();
+snapshot := _boundComm.GetStopStatusByRequest(_stopRequestId);
 IF (snapshot.nStopSequence <> 0) AND (snapshot.nStopSequence <> _stopSequenceBefore) AND (_stopSequence
     = 0) THEN _stopSequence := snapshot.nStopSequence;
 END_IF
@@ -396,7 +509,8 @@ IF rr.bValid AND (rr.nRequestId = _stopRequestId) THEN
         _stopConfirmed  := TRUE;
         _commandPending := FALSE;
     ELSIF rr.eState = E_RequestState.Failed AND NOT _stopRejected THEN _stopRejected := TRUE;
-        ReportFault(306, 'Device stop unconfirmed');
+        IF LEN(rr.sReason) = 0 THEN rr.sReason := 'Device stop failed; communication result supplied no detail'; END_IF
+ReportFault(306, rr.sReason);
     END_IF
 END_IF
 ]]></ST>
@@ -407,11 +521,25 @@ END_IF
 VAR_INPUT
     nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN ReleaseMotion := E_Result.NONE; RETURN; END_IF
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN ReleaseMotion := E_Result.NONE; RETURN; END_IF
 ReleaseMotion := E_Result.FAILURE;
-IF NOT MOTION.HasMotionLease(nToken) THEN RETURN;
+IF NOT MOTION.HasMotionLease(nToken) THEN
+// Rejection 26103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26103;
+stDiagnostic.sMessage := 'Release token does not identify the active motion lease';
+END_IF
+RETURN;
 END_IF
 IF CommandExecutionActive() AND (_execToken = nToken) AND NOT _execRelease THEN
     ReleaseMotion := E_Result.NONE;
@@ -421,7 +549,7 @@ IF _commandPending OR (_stopRequested AND NOT _stopConfirmed)
     OR NOT stMotionStatus.bMotionStopped THEN ReleaseMotion := E_Result.NONE;
     RETURN;
 END_IF
-ReleaseMotion := MOTION.ReleaseMotion(nToken);
+ReleaseMotion := MOTION.ReleaseMotion(nToken, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -436,15 +564,36 @@ VAR
     req     : ST_Request;
     receipt : ST_RequestReceipt;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[lease := GetMotionLease();
-IF NOT lease.bLocked OR (lease.nToken <> nToken) OR (lease.eOwnerType <> E_MotionOwnerType.Skill) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+lease := GetMotionLease();
+IF NOT lease.bLocked OR (lease.nToken <> nToken) OR (lease.eOwnerType <> E_MotionOwnerType.Skill) THEN
+// Rejection 26104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26104;
+stDiagnostic.sMessage := 'Skill hold requires a matching locked skill lease';
+END_IF
+RETURN;
 END_IF
 // Reuse the device's already correlated functional stop, including a fault-triggered stop.
 IF _stopRequested THEN RequestSkillHold := NOT _stopRejected;
     RETURN;
 END_IF
-IF _internalRequest = 16#FFFFFFFF THEN RETURN;
+IF _internalRequest = 16#FFFFFFFF THEN
+// Rejection 26105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26105;
+stDiagnostic.sMessage := 'Skill hold stop-request ID space exhausted';
+END_IF
+RETURN;
 END_IF
 _internalRequest := _internalRequest + 1;
 req.nRequestId   := _internalRequest;
@@ -458,13 +607,41 @@ RequestSkillHold := receipt.bAccepted;
 VAR_INPUT
     nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF (nToken = 0) OR NOT CheckSkillContinuation(nToken) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 26106: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26106;
+stDiagnostic.sMessage := 'Skill resume blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
+IF (nToken = 0) OR NOT CheckSkillContinuation(nToken) THEN
+// Rejection 26107: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26107;
+stDiagnostic.sMessage := 'Skill resume requires a nonzero matching lease and reconciled continuation evidence';
+END_IF
+RETURN;
 END_IF
 IF _stopRequested THEN
-    IF NOT MOTION.ClearSkillInhibit(nToken) THEN RETURN;
+    IF NOT MOTION.ClearSkillInhibit(nToken, stDiagnostic => stDiagnostic) THEN
+// Rejection 26108: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26108;
+stDiagnostic.sMessage := 'Skill inhibit could not be cleared while retaining the lease';
+END_IF
+RETURN;
     END_IF
     _stopRequested := FALSE;
     _stopConfirmed := FALSE;
@@ -481,11 +658,37 @@ VAR_INPUT
     stTarget : ST_Target;
     nToken   : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    measured : ST_Target;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT HasMotionLease(nToken) OR NOT SkillHoldConfirmed(nToken) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT HasMotionLease(nToken) OR NOT SkillHoldConfirmed(nToken) THEN
+// Rejection 26109: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26109;
+stDiagnostic.sMessage := 'Saving a measured point requires matching motion lease and confirmed skill hold';
 END_IF
-SaveSkillPoint := PM.StoreMeasuredPoint(sName, stTarget);
+RETURN;
+END_IF
+measured := stTarget;
+measured.bJointsValid := FALSE; measured.eJointMode := E_JointTargetMode.Automatic;
+IF stMotionStatus.bFeedbackValid AND stMotionStatus.bMotionStopped AND stMotionStatus.bJointFeedbackValid
+    AND (stTarget.ref_frame = E_RefFrame.BRF)
+    AND (stTarget.pose.x = stMotionStatus.stTCPPosition.x) AND (stTarget.pose.y = stMotionStatus.stTCPPosition.y)
+    AND (stTarget.pose.z = stMotionStatus.stTCPPosition.z) AND (stTarget.pose.roll = stMotionStatus.stTCPPosition.roll)
+    AND (stTarget.pose.pitch = stMotionStatus.stTCPPosition.pitch) AND (stTarget.pose.yaw = stMotionStatus.stTCPPosition.yaw) THEN
+    measured.stJoints := stMotionStatus.stJointPosition; measured.bJointsValid := TRUE;
+END_IF
+SaveSkillPoint := PM.StoreMeasuredPoint(sName, measured, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -513,6 +716,9 @@ VAR
     frameMatrix                           : ST_TransformMatrix;
     frameValid, customValid, displayValid : BOOL;
     lease                                 : ST_MotionLease;
+END_VAR
+VAR
+    customDiagnostic : ST_ExecutionError;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -559,6 +765,7 @@ _evidence      := _boundComm.GetMotionEvidence();
 IF _boundComm.GetConnectionState() <> E_CommState.eConnected THEN
     _evidence                     := unknown;
     stMotionStatus.bFeedbackValid := FALSE;
+    stMotionStatus.bJointFeedbackValid := FALSE;
     stMotionStatus.bMotionStopped := FALSE;
 END_IF
 IF NOT stMotionStatus.bFeedbackValid OR NOT _evidence.bFeedbackValid OR (_evidence.eState
@@ -572,14 +779,23 @@ IF _featureSetup THEN
     child         := stContext;
     ident         := MOTION.GetIdentity();
     child.nHostId := ident.nComponentId;
-    MOTION.Cyclic(child);
+    IF NOT IsDirectCallMode() THEN MOTION.Cyclic(child); END_IF
     ident         := SAFETY.GetIdentity();
     child.nHostId := ident.nComponentId;
-    SAFETY.Cyclic(child);
+    IF NOT IsDirectCallMode() THEN SAFETY.Cyclic(child); END_IF
     ident         := PM.GetIdentity();
     child.nHostId := ident.nComponentId;
-    PM.Cyclic(child);
-    PM.ServiceFiles(child);
+    PM.bSixAxis := NOT JOG.bAxisMode AND _boundComm.SupportsCommand(E_Commands.MoveJJoints);
+    PM.bHintSupported := _boundComm.SupportsJointHint();
+    PM.pJointLimits := 0;
+    IF MOTION.SET <> 0 THEN PM.pJointLimits := ADR(MOTION.SET^.Limits); END_IF
+    PM.stTeachingFeedback := stMotionStatus;
+    PM.bTeachingAvailable := IsStationaryForZone();
+    IF PM.bEditActive THEN
+        PM.bTeachingAvailable := PM.bTeachingAvailable AND ConvertPoseFromBRF(stMotionStatus.stTCPPosition, PM.stEditedPoint.ref_frame, stResult => PM.stTeachingFeedback.stTCPPosition);
+    END_IF
+    IF NOT IsDirectCallMode() THEN PM.Cyclic(child); END_IF
+    IF NOT IsDirectCallMode() THEN PM.ServiceFiles(child); END_IF
 END_IF
 IF _commandPending THEN
     cr := _boundComm.GetCommandResult(_lastCommandId);
@@ -588,7 +804,7 @@ IF _commandPending THEN
         _commandPending := FALSE;
         IF cr.eResult <> E_Result.SUCCESS AND NOT _stopRequested
             AND NOT (CommandExecutionActive() AND (_execNative = cr.nCommandId)) THEN ReportFault(302,
-                                                                                  'Device command failed');
+                                                                                  cr.sReason);
         END_IF
     END_IF
 END_IF
@@ -596,7 +812,10 @@ IF (GetState() = E_ComponentState.EXECUTING) AND NOT bApplicationMotionPermit
     AND (_commandPending OR NOT stMotionStatus.bMotionStopped OR NOT _evidence.bFeedbackValid) THEN
     ReportFault(309, 'Application zone permission lost during motion or unknown standstill');
 END_IF
-IF (GetState() = E_ComponentState.EXECUTING) AND NOT Operational() THEN ReportFault(303,
+// A correlated stop temporarily makes synchronization inconsistent while its
+// interrupted command is reconciled. All physical/authority/error checks stay active.
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT Operational()
+    AND NOT (_stopRequested AND NOT _stopRejected AND OperationalPrerequisites()) THEN ReportFault(303,
                                                                                     'Device operational permission lost');
 END_IF
 IF _stopRequested THEN
@@ -607,15 +826,29 @@ IF _stopRequested THEN
     PollStop();
     IF _stopElapsed >= T#30S AND NOT _stopConfirmed AND NOT _stopRejected THEN
         _stopRejected := TRUE;
-        ReportFault(307, 'Device stop confirmation timeout');
+        ReportFault(307, CONCAT('Device stop confirmation timeout; request ', UDINT_TO_STRING(_stopRequestId)));
     END_IF
+END_IF
+// Reconcile the native queue once at startup; zero velocities alone are not
+// proof that all queued commands have been cancelled.
+IF (GetState() = E_ComponentState.NOT_READY) AND (_stopRequestId = 0)
+    AND NOT _stopRequested AND Operational() THEN
+    req.nRequestId := NextRequestId();
+    ident := GetIdentity(); req.nCallerId := ident.nComponentId;
+    receipt := StopMotion(req);
+    _startupStopPending := receipt.bAccepted;
+END_IF
+IF _startupStopPending AND _stopConfirmed AND NOT _stopRejected
+    AND ((GetState() = E_ComponentState.NOT_READY) OR (GetState() = E_ComponentState.READY)) THEN
+    IF ClearFunctionalStop() THEN _startupStopPending := FALSE; END_IF
 END_IF
 SUPER^.Cyclic(stContext);
 IF ((GetState() = E_ComponentState.STOPPING) OR (GetState() = E_ComponentState.FAULTED))
     AND NOT _stopRequested THEN
     MOTION.Inhibit('Device interrupted');
-    IF _internalRequest < 16#FFFFFFFF THEN
-        _internalRequest := _internalRequest + 1;
+    req.nRequestId := NextRequestId();
+    IF req.nRequestId <> 0 THEN
+        _internalRequest := req.nRequestId;
         req.nRequestId   := _internalRequest;
         ident            := GetIdentity();
         req.nCallerId    := ident.nComponentId;
@@ -630,8 +863,13 @@ IF _featureSetup THEN
         IF NOT lease.bLocked AND NOT _commandPending AND NOT _stopRequested AND stMotionStatus.bFeedbackValid
             AND stMotionStatus.bMotionStopped AND ((GetState() = E_ComponentState.READY) OR (GetState()
             = E_ComponentState.EXECUTING)) THEN
-            JOG.ConfirmCustomFrame(_frames.SetCustomFrame(requestedPose));
-        ELSE JOG.ConfirmCustomFrame(FALSE);
+            customValid := _frames.SetCustomFrame(requestedPose, stDiagnostic => customDiagnostic);
+JOG.ConfirmCustomFrameWithFailure(customValid, customDiagnostic);
+        ELSE // Rejection 15041: first violated prerequisite; returned through customDiagnostic.
+customDiagnostic.eCode := E_ExecutionError.NOT_READY;
+customDiagnostic.nDeviceCode := 15041;
+customDiagnostic.sMessage := 'Custom frame host requires no motion lease, command or stop pending, valid stationary feedback and READY/EXECUTING lifecycle';
+JOG.ConfirmCustomFrameWithFailure(FALSE, customDiagnostic);
         END_IF
     END_IF
     customValid                := _frames.FrameInBase(E_RefFrame.CRF, stFrame => frameMatrix);
@@ -649,6 +887,27 @@ IF _featureSetup THEN
         END_IF
     END_IF
     JOG.UpdateFrameDisplay(displayPose, custom, displayValid, customValid);
+    // Independent TCP display frame; this never changes the commanded jog frame.
+    JOG.bTcpDisplayValid := FALSE;
+    IF stMotionStatus.bFeedbackValid THEN
+        CASE JOG.HMI_JOG_C.eDisplayFrame OF
+            E_RefFrame.TRF:
+                JOG.stTcpDisplayPose.x := 0.0; JOG.stTcpDisplayPose.y := 0.0; JOG.stTcpDisplayPose.z := 0.0;
+                JOG.stTcpDisplayPose.roll := 0.0; JOG.stTcpDisplayPose.pitch := 0.0; JOG.stTcpDisplayPose.yaw := 0.0;
+                JOG.bTcpDisplayValid := NOT JOG.bAxisMode;
+            E_RefFrame.BRF, E_RefFrame.WRF, E_RefFrame.CRF:
+                JOG.bTcpDisplayValid := _frames.ConvertPoseFromBRF(stMotionStatus.stTCPPosition,
+                    JOG.HMI_JOG_C.eDisplayFrame, stResult => JOG.stTcpDisplayPose);
+        END_CASE
+    END_IF
+    JOG.bEmergencyStop := HMI_MOTIONDEVICE_S.stUnitStatus.bEmergencyStop;
+    JOG.bInCollision := HMI_MOTIONDEVICE_S.stUnitStatus.bInCollision;
+    JOG.bDisplayJointLimitsValid := (MOTION.SET <> 0);
+    IF MOTION.SET <> 0 THEN
+        JOG.stDisplayJointMin := MOTION.SET^.Limits.stJointMin;
+        JOG.stDisplayJointMax := MOTION.SET^.Limits.stJointMax;
+        JOG.bDisplayJointLimitsValid := MOTION.SET^.Limits.bEnforceJoints;
+    END_IF
     JOG.bSelectedFrameValid    := frameValid;
     JOG.bSupportsCartesian     := _boundComm.SupportsCommand(E_Commands.MoveL);
     JOG.bSupportsJointCommands := _boundComm.SupportsCommand(E_Commands.MoveJJoints) AND NOT JOG.bAxisMode;
@@ -661,7 +920,17 @@ IF _featureSetup THEN
     ident                      := JOG.GetIdentity();
     child                      := stContext;
     child.nHostId              := ident.nComponentId;
-    JOG.ServiceCycle(child);
+    IF NOT IsDirectCallMode() THEN JOG.ServiceCycle(child); END_IF
+    // A normal hold-to-run stop is acknowledged only after Jog released its
+    // lease and the host confirmed this exact Jog-owned stop. External stops,
+    // faults and lifecycle interruption keep their explicit recovery path.
+    IF _stopRequested AND _stopConfirmed AND NOT _stopRejected
+        AND (_stopCallerId = ident.nComponentId) AND (_stopSequence <> 0)
+        AND _jogStopOnly AND JOG.bStopRearmReady AND NOT JOG.bPending AND NOT JOG.bMotionOwned
+        AND NOT JOG.bFaulted AND (JOG.GetState() = E_ComponentState.EXECUTING)
+        AND (GetState() = E_ComponentState.EXECUTING) AND bApplicationMotionPermit THEN
+        ClearFunctionalStop();
+    END_IF
 END_IF
 
 HMI_UpdateStatus();
@@ -673,28 +942,37 @@ HMI_UpdateStatus();
 VAR_INPUT
     stContext : ST_SetupContext;
 END_VAR
+
+VAR resolved : ST_SetupContext; END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Setup.nSourceId := stContext.stIdentity.nComponentId;
-IF (COMM = 0) OR (stContext.stIdentity.nComponentId = 0) OR (stContext.nCycleOwnerId
-    = 0) THEN Setup.sReason := 'Communication and valid setup required';
+        <ST><![CDATA[resolved := ResolveSetupContext(stContext);
+Setup.nSourceId := resolved.stIdentity.nComponentId;
+IF (COMM = 0) OR (resolved.stIdentity.nComponentId = 0) OR (resolved.nCycleOwnerId
+    = 0) THEN // Check rejection 28016: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28016;
+Setup.sReason := 'Communication and valid setup required';
     RETURN;
 END_IF
 IF _bound THEN
-    IF COMM <> _boundComm THEN Setup.sReason := 'Rebinding not supported';
+    IF COMM <> _boundComm THEN // Check rejection 28017: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28017;
+Setup.sReason := 'Rebinding not supported';
         RETURN;
     END_IF
-    Setup := SUPER^.Setup(stContext);
+    Setup := SUPER^.Setup(resolved);
     RETURN;
 END_IF
 IF NOT _featuresRegistered THEN
     // Register only the software condition monitor; motion evidence is updated explicitly.
-    IF NOT RegisterParticipant(SAFETY) THEN Setup.sReason := 'Safety participant registration failed';
+    IF NOT RegisterParticipant(SAFETY) THEN // Check rejection 28018: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28018;
+Setup.sReason := 'Safety participant registration failed';
         RETURN;
     END_IF
     _featuresRegistered := TRUE;
 END_IF
-Setup                            := SUPER^.Setup(stContext);
+Setup                            := SUPER^.Setup(resolved);
 IF Setup.bPassed THEN _boundComm := COMM;
     _bound := TRUE;
 END_IF
@@ -704,73 +982,139 @@ END_IF
     <Method Name="SetupFeatures" Id="{f39b82d1-70a4-4a9e-8d63-000000000007}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PUBLIC SetupFeatures : BOOL
 VAR_INPUT
-    nMotionId     : UDINT;
-    nSafetyId     : UDINT;
-    nPointId      : UDINT;
-    nJogId        : UDINT;
-    nCycleOwnerId : UDINT;
+    nMotionId     : UDINT := 0;
+    nSafetyId     : UDINT := 0;
+    nPointId      : UDINT := 0;
+    nJogId        : UDINT := 0;
+    nCycleOwnerId : UDINT := 0;
 END_VAR
 
 VAR
     identity : ST_ComponentIdentity;
     ctx      : ST_SetupContext;
-    check    : ST_CheckReport;
+    setupReport    : ST_CheckReport;
     ipSelf   : I_Motion;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR _featureSetup OR (GetState() <> E_ComponentState.UNAVAILABLE) OR (nCycleOwnerId
-    = 0) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _bound OR _featureSetup OR (GetState() <> E_ComponentState.UNAVAILABLE) THEN
+// Rejection 30004: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30004;
+stDiagnostic.sMessage := 'Feature setup requires bound UNAVAILABLE device, no earlier feature setup';
+RETURN;
 END_IF
 identity := GetIdentity();
-IF (nMotionId = 0) OR (nSafetyId = 0) OR (nPointId = 0) OR (nJogId = 0) OR (nMotionId = nSafetyId)
-    OR (nMotionId = nPointId) OR (nMotionId = nJogId) OR (nSafetyId = nPointId) OR (nSafetyId = nJogId)
-    OR (nPointId = nJogId) OR (nMotionId = identity.nComponentId) OR (nSafetyId = identity.nComponentId)
-    OR (nPointId = identity.nComponentId) OR (nJogId = identity.nComponentId) THEN RETURN;
+IF ((nMotionId <> 0) AND ((nMotionId = nSafetyId) OR (nMotionId = nPointId) OR (nMotionId = nJogId) OR (nMotionId = identity.nComponentId)))
+    OR ((nSafetyId <> 0) AND ((nSafetyId = nPointId) OR (nSafetyId = nJogId) OR (nSafetyId = identity.nComponentId)))
+    OR ((nPointId <> 0) AND ((nPointId = nJogId) OR (nPointId = identity.nComponentId)))
+    OR ((nJogId <> 0) AND (nJogId = identity.nComponentId)) THEN
+// Rejection 30005: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30005;
+stDiagnostic.sMessage := 'Explicit feature IDs must be distinct; zero requests automatic identity';
+RETURN;
 END_IF
 ctx.nOwnerId                := identity.nComponentId;
 ctx.nCycleOwnerId           := nCycleOwnerId;
 ctx.stIdentity.nComponentId := nMotionId;
-ctx.stIdentity.sName        := 'Motion';
+IF nMotionId = 0 THEN ctx.stIdentity.sName := ''; ELSE ctx.stIdentity.sName := 'Motion'; END_IF
 IF MOTION.sLogGroup = '' THEN MOTION.sLogGroup := MESSENGER.sDefaultGroup; END_IF
 IF MOTION.sLogSource = '' THEN
     MOTION.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Motion#', UDINT_TO_STRING(nMotionId)));
 END_IF
-check := MOTION.Setup(ctx);
-IF NOT check.bPassed THEN RETURN;
+MOTION.OWNER := THIS^;
+MOTION.HMI_REGISTRY := HMI_REGISTRY;
+MOTION.sHmiPath := CONCAT(sHmiPath, '.MOTION');
+MOTION.bHmiSimulation := bHmiSimulation;
+MOTION.bHmiJogHoldEnabled := bHmiJogHoldEnabled;
+setupReport := MOTION.Setup(ctx);
+IF NOT setupReport.bPassed THEN
+// Rejection 30006: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30006;
+stDiagnostic.sMessage := 'Motion feature Setup rejected';
+RETURN;
 END_IF
 ctx.stIdentity.nComponentId := nSafetyId;
-ctx.stIdentity.sName        := 'Safety';
+IF nSafetyId = 0 THEN ctx.stIdentity.sName := ''; ELSE ctx.stIdentity.sName := 'Safety'; END_IF
 IF SAFETY.sLogGroup = '' THEN SAFETY.sLogGroup := MESSENGER.sDefaultGroup; END_IF
 IF SAFETY.sLogSource = '' THEN
     SAFETY.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Safety#', UDINT_TO_STRING(nSafetyId)));
 END_IF
-check := SAFETY.Setup(ctx);
-IF NOT check.bPassed THEN RETURN;
+SAFETY.OWNER := THIS^;
+SAFETY.HMI_REGISTRY := HMI_REGISTRY;
+SAFETY.sHmiPath := CONCAT(sHmiPath, '.SAFETY');
+SAFETY.bHmiSimulation := bHmiSimulation;
+SAFETY.bHmiJogHoldEnabled := bHmiJogHoldEnabled;
+setupReport := SAFETY.Setup(ctx);
+IF NOT setupReport.bPassed THEN
+// Rejection 30007: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30007;
+stDiagnostic.sMessage := 'Safety feature Setup rejected';
+RETURN;
 END_IF
 ctx.stIdentity.nComponentId := nPointId;
-ctx.stIdentity.sName        := 'Points';
+IF nPointId = 0 THEN ctx.stIdentity.sName := ''; ELSE ctx.stIdentity.sName := 'Points'; END_IF
 IF PM.sLogGroup = '' THEN PM.sLogGroup := MESSENGER.sDefaultGroup; END_IF
 IF PM.sLogSource = '' THEN
     PM.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Points#', UDINT_TO_STRING(nPointId)));
 END_IF
-check := PM.Setup(ctx);
-IF NOT check.bPassed THEN RETURN;
+PM.OWNER := THIS^;
+PM.HMI_REGISTRY := HMI_REGISTRY;
+PM.sHmiPath := CONCAT(sHmiPath, '.PM');
+PM.bHmiSimulation := bHmiSimulation;
+PM.bHmiJogHoldEnabled := bHmiJogHoldEnabled;
+setupReport := PM.Setup(ctx);
+IF NOT setupReport.bPassed THEN
+// Rejection 30008: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30008;
+stDiagnostic.sMessage := 'Point manager Setup rejected';
+RETURN;
 END_IF
 IF PM.SET <> 0 THEN
-    IF PM.Initialise(identity.sName) <> E_Result.SUCCESS THEN RETURN; END_IF
+    IF PM.Initialise(identity.sName, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN
+// Rejection 30009: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30009;
+stDiagnostic.sMessage := 'Point database initialisation rejected';
+RETURN; END_IF
 END_IF
 ctx.stIdentity.nComponentId := nJogId;
-ctx.stIdentity.sName        := 'Jog';
+IF nJogId = 0 THEN ctx.stIdentity.sName := ''; ELSE ctx.stIdentity.sName := 'Jog'; END_IF
 IF JOG.sLogGroup = '' THEN JOG.sLogGroup := MESSENGER.sDefaultGroup; END_IF
 IF JOG.sLogSource = '' THEN
     JOG.sLogSource := CONCAT(MESSENGER.sDefaultSource, CONCAT('.Jog#', UDINT_TO_STRING(nJogId)));
 END_IF
-check := JOG.Setup(ctx);
-IF NOT check.bPassed THEN RETURN;
+JOG.OWNER := THIS^;
+JOG.HMI_REGISTRY := HMI_REGISTRY;
+JOG.sHmiPath := CONCAT(sHmiPath, '.JOG');
+JOG.bHmiSimulation := bHmiSimulation;
+JOG.bHmiJogHoldEnabled := bHmiJogHoldEnabled;
+setupReport := JOG.Setup(ctx);
+IF NOT setupReport.bPassed THEN
+// Rejection 30010: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30010;
+stDiagnostic.sMessage := 'Jog feature Setup rejected';
+RETURN;
 END_IF
 ipSelf := THIS^;
-IF NOT JOG.Bind(ipSelf, nJogId) THEN RETURN;
+IF NOT JOG.Bind(ipSelf, nJogId, stDiagnostic => stDiagnostic) THEN
+// Rejection 30011: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30011;
+stDiagnostic.sMessage := 'Jog motion binding rejected';
+RETURN;
 END_IF
 _featureSetup := TRUE;
 SetupFeatures := TRUE;
@@ -813,15 +1157,35 @@ END_VAR
 VAR
     a, b, c, d : ST_RequestReceipt;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _featureSetup THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _featureSetup THEN
+// Rejection 30003: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30003;
+stDiagnostic.sMessage := 'Device features have not been set up';
+RETURN;
 END_IF
 a             := MOTION.Start(stRequest);
 b             := SAFETY.Start(stRequest);
 c             := PM.Start(stRequest);
 d             := JOG.Start(stRequest);
 StartFeatures := a.bAccepted AND b.bAccepted AND c.bAccepted AND d.bAccepted;
+IF NOT StartFeatures THEN
+    stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+    IF NOT a.bAccepted THEN stDiagnostic.nDeviceCode := a.nDiagnosticId; stDiagnostic.sMessage := a.sReason;
+    ELSIF NOT b.bAccepted THEN stDiagnostic.nDeviceCode := b.nDiagnosticId; stDiagnostic.sMessage := b.sReason;
+    ELSIF NOT c.bAccepted THEN stDiagnostic.nDeviceCode := c.nDiagnosticId; stDiagnostic.sMessage := c.sReason;
+    ELSIF NOT d.bAccepted THEN stDiagnostic.nDeviceCode := d.nDiagnosticId; stDiagnostic.sMessage := d.sReason;
+    END_IF
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -834,20 +1198,40 @@ END_VAR
 
 VAR
     snapshot : ST_StopStatus;
+    jogIdentity : ST_ComponentIdentity;
+    lease : ST_MotionLease;
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[StopMotion.nRequestId := stRequest.nRequestId;
-IF NOT _bound OR (COMM <> _boundComm) OR (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) THEN RETURN;
+// Admission failure is returned with the attempted request ID; no stop completion is inferred.
+IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) THEN
+StopMotion.nDiagnosticId := 30413; StopMotion.sReason := 'Device stop requires nonzero request and caller IDs'; RETURN;
 END_IF
+IF NOT _bound OR (COMM <> _boundComm) THEN
+StopMotion.nDiagnosticId := 30414; StopMotion.sReason := 'Device stop rejected: communication binding is missing or changed'; RETURN;
+END_IF
+// An external stop must never inherit automatic Jog/startup rearming.
+IF _stopRequested AND (stRequest.nCallerId <> _stopCallerId) THEN
+    _jogStopOnly := FALSE; _startupStopPending := FALSE;
+END_IF
+// Same request/caller returns its cached admission; a caller collision cannot reuse the stop identity.
 IF _stopRequested AND (stRequest.nRequestId = _stopRequestId) THEN
-    IF stRequest.nCallerId = _stopCallerId THEN StopMotion.bAccepted := NOT _stopRejected;
-    END_IF
+IF stRequest.nCallerId = _stopCallerId THEN StopMotion := _deviceStopReceipt;
+ELSE StopMotion.nDiagnosticId := 30415; StopMotion.sReason := 'Device stop request ID belongs to another caller'; END_IF
+RETURN; END_IF
+IF _stopRequested AND NOT _stopConfirmed
+    AND NOT _stopRejected THEN // 10010: request prerequisite violated; receipt retains ID and reason for the caller.
+StopMotion.nDiagnosticId := 10010;
+StopMotion.sReason := 'Stop already pending';
     RETURN;
 END_IF
-IF _stopRequested AND NOT _stopConfirmed
-    AND NOT _stopRejected THEN StopMotion.sReason := 'Stop already pending';
-    RETURN;
+_jogStopOnly := FALSE;
+IF _featureSetup THEN
+    jogIdentity := JOG.GetIdentity();
+    lease := MOTION.GetMotionLease();
+    _jogStopOnly := (stRequest.nCallerId = jogIdentity.nComponentId) AND lease.bLocked
+        AND (lease.eOwnerType = E_MotionOwnerType.Jogging) AND (lease.nOwnerId = jogIdentity.nComponentId);
 END_IF
 snapshot            := _boundComm.GetStopStatus();
 _stopSequenceBefore := snapshot.nStopSequence;
@@ -861,8 +1245,12 @@ _stopCallerId       := stRequest.nCallerId;
 MOTION.Inhibit('Functional stop pending');
 StopMotion                                     := _boundComm.StopMotion(stRequest);
 IF NOT StopMotion.bAccepted THEN _stopRejected := TRUE;
-    ReportFault(305, 'Device stop rejected');
+    IF StopMotion.nDiagnosticId = 0 THEN StopMotion.nDiagnosticId := 30416; END_IF
+IF LEN(StopMotion.sReason) = 0 THEN StopMotion.sReason := 'Device stop rejected; communication interface supplied no detail'; END_IF
+ReportFault(305, StopMotion.sReason);
 END_IF
+
+_deviceStopReceipt := StopMotion;
 ]]></ST>
       </Implementation>
     </Method>
@@ -873,29 +1261,57 @@ VAR_INPUT
 END_VAR
 
 VAR
+    rejectedIndex : UINT;
     resolved : ST_CommandRequest;
     validation : ST_ExecutionError;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Per-invocation result; capture when FALSE.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bApplicationMotionPermit THEN RETURN; END_IF
-IF ManagedResourceActive() AND NOT _execDispatch THEN RETURN; END_IF
-IF CommandExecutionActive() AND NOT _execDispatch THEN RETURN; END_IF
-IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() THEN RETURN; END_IF
-IF (SET_MD <> 0) AND (MOTION.SET = 0) THEN RETURN; END_IF
-IF NOT HasMotionLease(stCommand.nMotionToken) OR NOT stMotionStatus.bMotionStopped OR _commandPending
-    OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID <= _lastCommandId) THEN RETURN;
+        <ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+// A rejected command ID is consumed too: duplicate requests must never execute after conditions change.
+FOR rejectedIndex := 1 TO 16 DO
+    IF _commandRejections[rejectedIndex].bValid AND (_commandRejections[rejectedIndex].nCommandId = stCommand.stSettings.ID) THEN
+        stError.eCode := E_ExecutionError.INVALID_REQUEST;
+        stError.nDeviceCode := _commandRejections[rejectedIndex].nErrorId;
+        stError.sMessage := _commandRejections[rejectedIndex].sReason; RETURN; END_IF
+END_FOR
+IF (stCommand.stSettings.ID <= _rejectionHigh) AND (stCommand.stSettings.ID > _lastCommandId) THEN
+    RejectMotionCommand(stCommand.stSettings.ID, 3313, 'Rejected command ID expired from bounded history; use a fresh ID', stError => stError); RETURN;
 END_IF
+IF NOT bApplicationMotionPermit THEN RejectMotionCommand(stCommand.stSettings.ID, 3301, 'Application motion permission missing', stError => stError); RETURN; END_IF
+IF ManagedResourceActive() AND NOT _execDispatch THEN RejectMotionCommand(stCommand.stSettings.ID, 3302, 'Managed resource reserved by another execution', stError => stError); RETURN; END_IF
+IF CommandExecutionActive() AND NOT _execDispatch THEN RejectMotionCommand(stCommand.stSettings.ID, 3303, 'Another command execution is active', stError => stError); RETURN; END_IF
+IF NOT SettingsAvailable() OR NOT MOTION.SettingsAvailable() THEN RejectMotionCommand(stCommand.stSettings.ID, 3304, 'Device or motion settings unavailable', stError => stError); RETURN; END_IF
+IF (SET_MD <> 0) AND (MOTION.SET = 0) THEN RejectMotionCommand(stCommand.stSettings.ID, 3305, 'Motion settings binding missing', stError => stError); RETURN; END_IF
+// 3306: admission prerequisite; reason is retained by command ID.
+IF NOT HasMotionLease(stCommand.nMotionToken) THEN RejectMotionCommand(stCommand.stSettings.ID, 3306, 'Motion token does not identify a valid lease', stError => stError); RETURN; END_IF
+// 3307: admission prerequisite; reason is retained by command ID.
+IF NOT stMotionStatus.bMotionStopped THEN RejectMotionCommand(stCommand.stSettings.ID, 3307, 'Verified motion stop required', stError => stError); RETURN; END_IF
+// 3308: admission prerequisite; reason is retained by command ID.
+IF _commandPending THEN RejectMotionCommand(stCommand.stSettings.ID, 3308, 'Previous command outcome pending', stError => stError); RETURN; END_IF
+// 3309: admission prerequisite; reason is retained by command ID.
+IF (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID <= _lastCommandId) THEN RejectMotionCommand(stCommand.stSettings.ID, 3309, 'Command ID must be nonzero and newer than last accepted ID', stError => stError); RETURN; END_IF
+
 validation := CheckMotionParameters(stCommand, resolved => resolved);
-IF validation.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
-IF NOT _boundComm.CanAcceptCommand(resolved) THEN RETURN;
-END_IF
-SubmitCommand                        := _boundComm.SubmitCommand(resolved);
+IF validation.eCode <> E_ExecutionError.NONE THEN
+    // Preserve the concrete validator code; use a wrapper code only when none was supplied.
+    IF validation.nDeviceCode = 0 THEN validation.nDeviceCode := 3310; END_IF
+    RejectMotionCommand(stCommand.stSettings.ID, validation.nDeviceCode, validation.sMessage, stError => stError);
+    stError.eCode := validation.eCode; RETURN; END_IF
+SubmitCommand := _boundComm.SubmitCommand(resolved, stError => validation);
 IF SubmitCommand THEN _lastCommandId := resolved.stSettings.ID;
     _lastResolved := resolved;
     _commandPending := TRUE;
     MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
         sMessage := CONCAT('Motion command accepted: ', UINT_TO_STRING(_lastCommandId)));
+ELSE
+    IF LEN(validation.sMessage) = 0 THEN validation.sMessage := 'Communication dispatch rejected; lower interface supplied no detail'; END_IF
+    RejectMotionCommand(stCommand.stSettings.ID, validation.nDeviceCode, validation.sMessage, stError => stError);
 END_IF
 ]]></ST>
       </Implementation>
@@ -914,48 +1330,107 @@ VAR
     last   : UINT;
     lease  : ST_MotionLease;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT HasMotionLease(nToken) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _bound OR (COMM <> _boundComm) OR NOT HasMotionLease(nToken) THEN
+// Rejection 30401: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30401;
+stDiagnostic.sMessage := 'Skill submission requires stable communication binding and valid motion lease';
+RETURN;
 END_IF
 lease := GetMotionLease();
-IF lease.eOwnerType <> E_MotionOwnerType.Skill THEN RETURN;
+IF lease.eOwnerType <> E_MotionOwnerType.Skill THEN
+// Rejection 30402: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30402;
+stDiagnostic.sMessage := 'Skill submission requires a Skill-owned motion lease';
+RETURN;
 END_IF
 CASE eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
         IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6 AND stSettings.Acceleration > 0.0
-            AND stSettings.Acceleration <= 1.0E6) THEN RETURN;
+            AND stSettings.Acceleration <= 1.0E6) THEN
+// Rejection 30403: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30403;
+stDiagnostic.sMessage := 'Skill velocity/acceleration must be positive, finite and within 1000000 units/s and units/s^2';
+RETURN;
         END_IF
-        IF NOT F_IsFinitePose(stSettings.Pose) THEN RETURN;
+        IF NOT F_IsFinitePose(stSettings.Pose) THEN
+// Rejection 30404: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30404;
+stDiagnostic.sMessage := 'Skill relative pose must be finite';
+RETURN;
         END_IF
         IF eCommand = E_Commands.MoveJJoints THEN
             IF NOT (ABS(stSettings.Joints.joint1) <= 1.0E4 AND ABS(stSettings.Joints.joint2) <= 1.0E4
                 AND ABS(stSettings.Joints.joint3) <= 1.0E4 AND ABS(stSettings.Joints.joint4) <= 1.0E4
                 AND ABS(stSettings.Joints.joint5) <= 1.0E4 AND ABS(stSettings.Joints.joint6)
-                <= 1.0E4) THEN RETURN;
+                <= 1.0E4) THEN
+// Rejection 30405: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30405;
+stDiagnostic.sMessage := 'Skill joint positions must be finite and within +/-10000 rad';
+RETURN;
             END_IF
         END_IF
     E_Commands.SetDO, E_Commands.ReadDI:
         // Device-specific pin and capability validation remains mandatory.
         cmd.stSettings.Pin := stSettings.Pin;
 
-    ELSE RETURN;
+    ELSE
+// Rejection 30409: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 30409;
+stDiagnostic.sMessage := 'Legacy skill move supports motion, SetDO and ReadDI commands only';
+RETURN;
 END_CASE
-IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN
+// Rejection 30406: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30406;
+stDiagnostic.sMessage := 'Skill absolute target must use BRF';
+RETURN;
 END_IF
 IF NOT (ABS(stSettings.Target.pose.x) <= 1.0E6 AND ABS(stSettings.Target.pose.y) <= 1.0E6
     AND ABS(stSettings.Target.pose.z) <= 1.0E6 AND ABS(stSettings.Target.pose.roll) <= 1.0E4
-    AND ABS(stSettings.Target.pose.pitch) <= 1.0E4 AND ABS(stSettings.Target.pose.yaw) <= 1.0E4) THEN RETURN;
+    AND ABS(stSettings.Target.pose.pitch) <= 1.0E4 AND ABS(stSettings.Target.pose.yaw) <= 1.0E4) THEN
+// Rejection 30407: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30407;
+stDiagnostic.sMessage := 'Skill absolute target exceeds finite supported position/orientation encoding range';
+RETURN;
 END_IF
 native := _boundComm.GetCommandStatus();
-last   := MAX(_lastCommandId, native.nCommandID);
-IF last = 65535 THEN RETURN;
+last   := MAX(MAX(_lastCommandId, _rejectionHigh), native.nCommandID);
+IF last = 65535 THEN
+// Rejection 30408: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30408;
+stDiagnostic.sMessage := 'Native command ID space exhausted';
+RETURN;
 END_IF
 cmd.eCommand                               := eCommand;
 cmd.stSettings                             := stSettings;
-cmd.stSettings.ID                          := last + 1;
+// A caller-provided command ID is required for reliable replay protection.
+IF (stSettings.ID = 0) OR (stSettings.ID <= last) THEN
+// Rejection 30410: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 30410;
+stDiagnostic.sMessage := CONCAT('Skill command ID must be nonzero and newer than ', UINT_TO_STRING(last));
+RETURN; END_IF
+cmd.stSettings.ID := stSettings.ID;
 cmd.nMotionToken                           := nToken;
-IF SubmitCommand(cmd) THEN SubmitSkillMove := cmd.stSettings.ID;
+IF SubmitCommand(cmd, stError => stDiagnostic) THEN SubmitSkillMove := cmd.stSettings.ID;
 END_IF
 ]]></ST>
       </Implementation>
@@ -965,9 +1440,16 @@ END_IF
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Stop is an independent, correlated control request, never an ordinary command.
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Stop is an independent, correlated control request, never an ordinary command.
 CASE stCommand.eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ, E_Commands.MoveLRelativ, E_Commands.MoveJRelativ, E_Commands.MoveJJoints:
         ValidateCommand := (stCommand.stSettings.Velocity > 0.0) AND (stCommand.stSettings.Velocity <= 1.0E6);
@@ -976,6 +1458,14 @@ CASE stCommand.eCommand OF
 
     ELSE ValidateCommand := FALSE;
 END_CASE
+IF NOT ValidateCommand THEN
+// Rejection 20114: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20114;
+stDiagnostic.sMessage := 'Unsupported device command or velocity outside finite (0,1000000] range';
+END_IF
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -988,10 +1478,24 @@ END_VAR
 VAR
     lease : ST_MotionLease;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[lease := GetMotionLease();
-IF lease.bLocked OR NOT ConfirmStopped() OR (GetState() <> E_ComponentState.READY) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+lease := GetMotionLease();
+IF lease.bLocked OR NOT ConfirmStopped() OR (GetState() <> E_ComponentState.READY) THEN
+// Rejection 20110: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 20110;
+stDiagnostic.sMessage := 'Frame configuration requires READY state, confirmed stop and no locked motion lease';
 END_IF
-ConfigureFrames := _frames.Configure(stWorldBase, stBaseCustom, bWorld, bCustom);
+RETURN;
+END_IF
+ConfigureFrames := _frames.Configure(stWorldBase, stBaseCustom, bWorld, bCustom, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="ConvertPoseToBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000008}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseToBRF : BOOL
 VAR_INPUT
@@ -1000,9 +1504,10 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[ConvertPoseToBRF := _frames.ConvertPoseToBRF(stPose, eFrame, stResult => stResult);
+]]></Declaration><Implementation><ST><![CDATA[ConvertPoseToBRF := _frames.ConvertPoseToBRF(stPose, eFrame, stResult => stResult, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="ConvertPoseFromBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000009}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PUBLIC ConvertPoseFromBRF : BOOL
 VAR_INPUT
@@ -1011,9 +1516,10 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[ConvertPoseFromBRF := _frames.ConvertPoseFromBRF(stPose, eFrame, stResult => stResult);
+]]></Declaration><Implementation><ST><![CDATA[ConvertPoseFromBRF := _frames.ConvertPoseFromBRF(stPose, eFrame, stResult => stResult, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="ResolveCommand" Id="{d421c9a3-376b-4f3a-9f12-00000000000a}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PROTECTED ResolveCommand : BOOL
 VAR_INPUT
@@ -1021,6 +1527,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     resolved : ST_CommandRequest;
 END_VAR
 
@@ -1030,7 +1537,11 @@ VAR
     homeName, safeName : STRING(80);
     dynamics : ST_Settings_Motion;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[resolved := stCommand;
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+resolved := stCommand;
 homeName := sHomePoint;
 safeName := sSafePoint;
 IF SET_MD <> 0 THEN
@@ -1042,12 +1553,62 @@ CASE stCommand.eCommand OF
         IF stCommand.eCommand = E_Commands.MoveToHomePosition THEN sPoint := homeName;
         ELSE sPoint := safeName;
         END_IF
-        IF sPoint = '' THEN RETURN;
+        IF sPoint = '' THEN
+// Rejection 20101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20101;
+stDiagnostic.sMessage := 'Configured home/safe point name is empty';
+END_IF
+RETURN;
         END_IF
-        IF PM.Load(sPoint, LoadedTarget => stTarget) <> E_Result.SUCCESS THEN RETURN;
+        IF PM.Load(sPoint, LoadedTarget => stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN
+// Rejection 20102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20102;
+stDiagnostic.sMessage := 'Configured home/safe point could not be loaded';
+END_IF
+RETURN;
         END_IF
         resolved.stSettings.Target := stTarget;
+        resolved.stSettings.Target.eJointMode := stCommand.stSettings.Target.eJointMode;
+        IF stCommand.stSettings.Target.bJointsValid THEN
+            resolved.stSettings.Target.stJoints := stCommand.stSettings.Target.stJoints;
+            resolved.stSettings.Target.bJointsValid := TRUE;
+        END_IF
         resolved.eCommand          := NamedMoveCommand();
+END_CASE
+CASE resolved.stSettings.Target.eJointMode OF
+    E_JointTargetMode.Automatic: // existing command semantics
+    E_JointTargetMode.PreferStored, E_JointTargetMode.ExplicitJoints:
+        IF (resolved.eCommand <> E_Commands.MoveJ) OR NOT resolved.stSettings.Target.bJointsValid OR JOG.bAxisMode THEN
+            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+            stDiagnostic.nDeviceCode := 38713;
+            stDiagnostic.sMessage := 'Stored joint mode requires six-axis MoveJ and valid joint data'; RETURN;
+        END_IF
+        IF (MOTION.SET = 0) THEN
+            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+            stDiagnostic.nDeviceCode := 38715; stDiagnostic.sMessage := 'Configured joint limits are required'; RETURN;
+        END_IF
+        IF NOT F_ValidJointReference(resolved.stSettings.Target.stJoints, MOTION.SET^.Limits) THEN
+            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+            stDiagnostic.nDeviceCode := 38715; stDiagnostic.sMessage := 'Joint reference violates configured joint limits or limits unavailable'; RETURN;
+        END_IF
+        IF resolved.stSettings.Target.eJointMode = E_JointTargetMode.ExplicitJoints THEN
+            resolved.eCommand := E_Commands.MoveJJoints;
+            resolved.stSettings.Joints := resolved.stSettings.Target.stJoints;
+            resolved.stSettings.bValue := FALSE;
+            resolved.stSettings.Target.eJointMode := E_JointTargetMode.Automatic;
+        ELSIF NOT _boundComm.SupportsJointHint() THEN
+            stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+            stDiagnostic.nDeviceCode := 38713;
+            stDiagnostic.sMessage := 'Adapter does not support Cartesian joint configuration hints'; RETURN;
+        END_IF
+    ELSE
+        stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+        stDiagnostic.nDeviceCode := 38714;
+        stDiagnostic.sMessage := 'Unknown joint configuration mode'; RETURN;
 END_CASE
 IF MOTION.SET <> 0 THEN
     dynamics := MOTION.GetMotionSettings();
@@ -1071,9 +1632,10 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[ResolveAbsoluteTarget := _frames.ConvertPoseToBRF(stTarget.pose, stTarget.ref_frame, stResult => stResult);
+]]></Declaration><Implementation><ST><![CDATA[ResolveAbsoluteTarget := _frames.ConvertPoseToBRF(stTarget.pose, stTarget.ref_frame, stResult => stResult, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="ResolveRelativeTarget" Id="{d421c9a3-376b-4f3a-9f12-00000000000d}" FolderPath="07_CoordinateFrames\"><Declaration><![CDATA[METHOD PROTECTED ResolveRelativeTarget : BOOL
 VAR_INPUT
@@ -1082,14 +1644,26 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN
+// Rejection 20111: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 20111;
+stDiagnostic.sMessage := 'Relative motion requires valid confirmed stationary feedback';
+END_IF
+RETURN;
 END_IF
 ResolveRelativeTarget := _frames.ResolveRelativeTarget(stMotionStatus.stTCPPosition,
                                                        stDelta,
                                                        eFrame,
-                                                       stResult => stResult);
+                                                       stResult => stResult, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="Homing" Id="{d421c9a3-376b-4f3a-9f12-00000000000e}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC Homing : BOOL
 VAR_INPUT
@@ -1100,10 +1674,13 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand      := E_Commands.Homing;
 cmd.stSettings.ID := nCommandId;
 cmd.nMotionToken  := nMotionToken;
-Homing            := SubmitCommand(cmd);
+Homing            := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveToHomePosition" Id="{d421c9a3-376b-4f3a-9f12-00000000000f}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToHomePosition : BOOL
 VAR_INPUT
@@ -1114,10 +1691,13 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand       := E_Commands.MoveToHomePosition;
 cmd.stSettings     := stSettings;
 cmd.nMotionToken   := nMotionToken;
-MoveToHomePosition := SubmitCommand(cmd);
+MoveToHomePosition := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveToSafePosition" Id="{d421c9a3-376b-4f3a-9f12-000000000010}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToSafePosition : BOOL
 VAR_INPUT
@@ -1128,10 +1708,13 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.eCommand       := E_Commands.MoveToSafePosition;
 cmd.stSettings     := stSettings;
 cmd.nMotionToken   := nMotionToken;
-MoveToSafePosition := SubmitCommand(cmd);
+MoveToSafePosition := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveToName" Id="{d421c9a3-376b-4f3a-9f12-000000000011}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC MoveToName : BOOL
 VAR_INPUT
@@ -1143,12 +1726,24 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings   := stSettings;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+cmd.stSettings   := stSettings;
 cmd.eCommand     := NamedMoveCommand();
 cmd.nMotionToken := nMotionToken;
-IF PM.Load(sName, LoadedTarget => cmd.stSettings.Target) <> E_Result.SUCCESS THEN RETURN;
+IF PM.Load(sName, LoadedTarget => cmd.stSettings.Target, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN RETURN;
 END_IF
-MoveToName := SubmitCommand(cmd);
+cmd.stSettings.Target.eJointMode := stSettings.Target.eJointMode;
+IF stSettings.Target.bJointsValid THEN
+    cmd.stSettings.Target.stJoints := stSettings.Target.stJoints;
+    cmd.stSettings.Target.bJointsValid := TRUE;
+END_IF
+MoveToName := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
       <Method Name="ConvertEditedPoint" Id="{e42dbeab-9125-4e98-b630-00000000000f}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC ConvertEditedPoint : BOOL
 VAR_INPUT
@@ -1159,7 +1754,21 @@ VAR
     p       : ST_StoredPoint;
     a, b, c : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT PM.GetEdit(stPoint => p) THEN
+// Rejection 26113: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26113;
+stDiagnostic.sMessage := 'No point edit is active';
+END_IF
+RETURN;
 END_IF
 a.x     := p.x;
 a.y     := p.y;
@@ -1167,24 +1776,69 @@ a.z     := p.z;
 a.roll  := p.rx;
 a.pitch := p.ry;
 a.yaw   := p.rz;
-IF NOT ConvertPoseToBRF(a, p.ref_frame, stResult => b) THEN RETURN;
+IF NOT ConvertPoseToBRF(a, p.ref_frame, stResult => b, stDiagnostic => stDiagnostic) THEN
+// Rejection 26114: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26114;
+stDiagnostic.sMessage := 'Edited point cannot be resolved into BRF';
 END_IF
-IF NOT ConvertPoseFromBRF(b, eFrame, stResult => c) THEN RETURN;
+RETURN;
 END_IF
-ConvertEditedPoint := PM.ReplaceEditPose(c, eFrame);
+IF NOT ConvertPoseFromBRF(b, eFrame, stResult => c, stDiagnostic => stDiagnostic) THEN
+// Rejection 26115: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26115;
+stDiagnostic.sMessage := 'Edited point cannot be resolved into the requested frame';
+END_IF
+RETURN;
+END_IF
+ConvertEditedPoint := PM.ReplaceEditPose(c, eFrame, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
     <Method Name="TouchupEditedPoint" Id="{e42dbeab-9125-4e98-b630-000000000010}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC TouchupEditedPoint : BOOL
 VAR
     p    : ST_StoredPoint;
     pose : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT stMotionStatus.bFeedbackValid OR NOT stMotionStatus.bMotionStopped THEN
+// Rejection 26116: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26116;
+stDiagnostic.sMessage := 'Touchup requires valid confirmed stationary motion feedback';
 END_IF
-IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+RETURN;
 END_IF
-IF NOT ConvertPoseFromBRF(stMotionStatus.stTCPPosition, p.ref_frame, stResult => pose) THEN RETURN;
+IF NOT PM.GetEdit(stPoint => p) THEN
+// Rejection 26117: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26117;
+stDiagnostic.sMessage := 'No point edit is active';
 END_IF
-TouchupEditedPoint := PM.Touchup(pose);
+RETURN;
+END_IF
+IF NOT ConvertPoseFromBRF(stMotionStatus.stTCPPosition, p.ref_frame, stResult => pose, stDiagnostic => stDiagnostic) THEN
+// Rejection 26118: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26118;
+stDiagnostic.sMessage := 'Current pose cannot be resolved into the edited point frame';
+END_IF
+RETURN;
+END_IF
+TouchupEditedPoint := PM.Touchup(pose, stDiagnostic => stDiagnostic);
+IF TouchupEditedPoint AND stMotionStatus.bJointFeedbackValid AND PM.bSixAxis THEN
+    TouchupEditedPoint := PM.ReplaceEditJoints(stMotionStatus.stJointPosition, TRUE, E_JointTargetMode.Automatic, stDiagnostic => stDiagnostic);
+END_IF
 ]]></ST></Implementation></Method>
     <Method Name="MoveToEditedPoint" Id="{e42dbeab-9125-4e98-b630-000000000011}" FolderPath="08_PointManagement\"><Declaration><![CDATA[METHOD PUBLIC MoveToEditedPoint : BOOL
 VAR_INPUT
@@ -1196,11 +1850,28 @@ VAR
     p   : ST_StoredPoint;
     cmd : ST_CommandRequest;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT PM.GetEdit(stPoint => p) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT PM.GetEdit(stPoint => p) THEN
+// Rejection 26119: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26119;
+stDiagnostic.sMessage := 'No point edit is active';
+END_IF
+RETURN;
 END_IF
 cmd.stSettings                   := stSettings;
 cmd.nMotionToken                 := nMotionToken;
 cmd.eCommand                     := NamedMoveCommand();
+cmd.stSettings.Target.stJoints := p.stJoints;
+cmd.stSettings.Target.bJointsValid := p.bJointsValid;
+cmd.stSettings.Target.eJointMode := p.eJointMode;
 cmd.stSettings.Target.ref_frame  := p.ref_frame;
 cmd.stSettings.Target.pose.x     := p.x;
 cmd.stSettings.Target.pose.y     := p.y;
@@ -1208,18 +1879,36 @@ cmd.stSettings.Target.pose.z     := p.z;
 cmd.stSettings.Target.pose.roll  := p.rx;
 cmd.stSettings.Target.pose.pitch := p.ry;
 cmd.stSettings.Target.pose.yaw   := p.rz;
-MoveToEditedPoint                := SubmitCommand(cmd);
+MoveToEditedPoint                := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
       <Method Name="NextDeviceCommandId" Id="{e9b91f70-bb2a-4df8-a511-000000000023}" FolderPath="04_Commands\"><Declaration><![CDATA[METHOD PUBLIC NextDeviceCommandId : UINT
 VAR
     native : ST_CommandStatus;
     last   : UINT;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _bound OR (COMM <> _boundComm) THEN
+// Rejection 30411: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30411;
+stDiagnostic.sMessage := 'Cannot propose a command ID without the established communication binding';
+RETURN;
 END_IF
 native                                   := _boundComm.GetCommandStatus();
-last                                     := MAX(_lastCommandId, native.nCommandID);
+last                                     := MAX(MAX(_lastCommandId, _rejectionHigh), native.nCommandID);
 IF last < 65535 THEN NextDeviceCommandId := last + 1;
+END_IF
+IF NextDeviceCommandId = 0 AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 30412: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30412;
+stDiagnostic.sMessage := 'Command ID range 1..65535 exhausted; implicit wraparound is not permitted';
 END_IF
 ]]></ST></Implementation></Method>
     <Method Name="HMI_UpdateStatus" Id="{13bf1b60-deb7-4244-ba83-1008b1f21d82}" FolderPath="HMI\">
@@ -1231,6 +1920,8 @@ HMI_MOTIONDEVICE_S.stMotionStatus := GetMotionStatus();
 HMI_MOTIONDEVICE_S.stMotionEvidence := GetMotionEvidence();
 HMI_MOTIONDEVICE_S.stStopStatus := GetStopStatus();
 HMI_MOTIONDEVICE_S.stCommandResult := GetCommandResult(_lastCommandId);
+HMI_MOTIONDEVICE_S.bJointHintSupported := FALSE;
+IF _bound THEN HMI_MOTIONDEVICE_S.bJointHintSupported := _boundComm.SupportsJointHint(); END_IF
 HMI_MOTIONDEVICE_S.bOperational := Operational();
 HMI_MOTIONDEVICE_S.bHmiMotionPending := _hmiMotionToken <> 0;
 HMI_MOTIONDEVICE_S.stLastResult := GetRequestResult(HMI_MOTIONDEVICE_S.stLastReceipt.nRequestId);
@@ -1242,6 +1933,10 @@ VAR
     c : ST_HMI_MOTIONDEVICE_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_MOTIONDEVICE_C;
 HMI_MOTIONDEVICE_C.bStopMotion := FALSE;
@@ -1250,26 +1945,46 @@ HMI_MOTIONDEVICE_C.bMoveHome := FALSE;
 HMI_MOTIONDEVICE_C.bMoveSafe := FALSE;
 HMI_MOTIONDEVICE_C.bMoveToPoint := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bStopMotion OR c.bHoming OR c.bMoveHome OR c.bMoveSafe OR c.bMoveToPoint) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D2_MotionDevice', mailboxDiagnostic);
+HMI_MOTIONDEVICE_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+END_IF
+
 IF _hmiMotionToken <> 0 THEN
     IF NOT HasMotionLease(_hmiMotionToken) THEN _hmiMotionToken := 0;
-    ELSIF ReleaseMotion(_hmiMotionToken) = E_Result.SUCCESS THEN _hmiMotionToken := 0; END_IF
+    ELSIF ReleaseMotion(_hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) = E_Result.SUCCESS THEN _hmiMotionToken := 0; END_IF
+END_IF
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D2_MotionDevice';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
 END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
 IF c.bStopMotion THEN
     HMI_ReadControl := TRUE;
-    IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN HMI_MOTIONDEVICE_S.stLastReceipt := StopMotion(req); END_IF
+    IF HMI_NewRequest(c.nRequestId, 0, req => req, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN HMI_MOTIONDEVICE_S.stLastReceipt := StopMotion(req); END_IF
     RETURN;
 END_IF
 IF NOT (c.bHoming OR c.bMoveHome OR c.bMoveSafe OR c.bMoveToPoint) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 HMI_MOTIONDEVICE_S.bLastAccepted := FALSE;
-IF NOT HMI_BeginManualMotion() THEN RETURN; END_IF
-c.stSettings.ID := NextDeviceCommandId();
+IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN RETURN; END_IF
+IF NOT HMI_BeginManualMotion(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN RETURN; END_IF
+c.stSettings.ID := NextDeviceCommandId(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
 IF c.stSettings.ID = 0 THEN RETURN; END_IF
-IF c.bHoming THEN HMI_MOTIONDEVICE_S.bLastAccepted := Homing(c.stSettings.ID, _hmiMotionToken);
-ELSIF c.bMoveHome THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToHomePosition(c.stSettings, _hmiMotionToken);
-ELSIF c.bMoveSafe THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToSafePosition(c.stSettings, _hmiMotionToken);
-ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPointName, c.stSettings, _hmiMotionToken); END_IF
+IF c.bHoming THEN HMI_MOTIONDEVICE_S.bLastAccepted := Homing(c.stSettings.ID, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSIF c.bMoveHome THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToHomePosition(c.stSettings, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSIF c.bMoveSafe THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToSafePosition(c.stSettings, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPointName, c.stSettings, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic); END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_BeginManualMotion" Id="{3f9b3856-194f-4743-b141-834e28000237}" FolderPath="HMI\">
@@ -1277,10 +1992,24 @@ ELSIF c.bMoveToPoint THEN HMI_MOTIONDEVICE_S.bLastAccepted := MoveToName(c.sPoin
 VAR
     cfg : ST_Settings_Base;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT HMI_ControlPermitted() OR (_hmiMotionToken <> 0) OR HasPendingFault() THEN
+// Rejection 26112: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26112;
+stDiagnostic.sMessage := 'Manual motion requires authorized HMI control, no existing HMI lease and no pending fault';
+END_IF
+RETURN; END_IF
 cfg := GetBaseSettings();
-_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, cfg.nHmiCallerId);
+_hmiMotionToken := AcquireMotion(E_MotionOwnerType.ManualCommand, cfg.nHmiCallerId, stDiagnostic => stDiagnostic);
 HMI_BeginManualMotion := _hmiMotionToken <> 0;
 ]]></ST></Implementation>
     </Method>
@@ -1301,7 +2030,8 @@ SUPER^.BindSettings();
     <Method Name="CommandExecutionActive" Id="{6bd793d5-9208-4f8b-8a43-000000000001}" FolderPath="09_CommandExecution\">
       <Declaration><![CDATA[METHOD PRIVATE CommandExecutionActive : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CommandExecutionActive := _exec.bValid AND (_exec.eState <> E_ExecutionState.COMPLETED)
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CommandExecutionActive := _exec.bValid AND (_exec.eState <> E_ExecutionState.COMPLETED)
  AND (_exec.eState <> E_ExecutionState.ABORTED) AND (_exec.eState <> E_ExecutionState.FAILED);
 ]]></ST></Implementation>
     </Method>
@@ -1340,8 +2070,11 @@ END_VAR
       <Implementation><ST><![CDATA[receipt := blank;
 receipt.nRequestId := nRequest;
 receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
-receipt.stError.sMessage := 'Invalid, reused or expired request ID';
+receipt.stError.nDeviceCode := 21001;
+receipt.stError.sMessage := 'Caller ID and request ID must be nonzero';
 IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
+receipt.stError.nDeviceCode := 21004;
+receipt.stError.sMessage := 'Request ID collision: action, target, caller execution or context differs';
 FOR i := 1 TO 64 DO
     IF (_receiptOwners[i] = nCaller) AND (_receiptHistory[i].nRequestId = nRequest) THEN
         IF (_receiptKinds[i] = nKind) AND (_receiptTargets[i] = nTarget)
@@ -1355,13 +2088,18 @@ FOR i := 1 TO 32 DO
 END_FOR
 IF slot = 0 THEN
     receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-    receipt.stError.sMessage := 'Request caller table full';
+    receipt.stError.nDeviceCode := 21002;
+    receipt.stError.sMessage := 'Request caller table capacity 32 exhausted';
     RETURN;
 END_IF
-IF nRequest <= _requestHigh[slot] THEN RETURN; END_IF
+IF nRequest <= _requestHigh[slot] THEN
+    // Previously consumed IDs remain stale after bounded receipt-history eviction.
+    receipt.stError.nDeviceCode := 21003;
+    receipt.stError.sMessage := CONCAT('Request ID expired; required ID greater than ', ULINT_TO_STRING(_requestHigh[slot])); RETURN; END_IF
 _requestOwners[slot] := nCaller;
 _requestHigh[slot] := nRequest;
 receipt.stError.eCode := E_ExecutionError.NONE;
+receipt.stError.nDeviceCode := 0;
 receipt.stError.sMessage := '';
 BeginCommandRequest := TRUE;
 ]]></ST></Implementation>
@@ -1377,7 +2115,11 @@ VAR_INPUT
     receipt : ST_ExecutionReceipt;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_receiptCursor := (_receiptCursor MOD 64) + 1;
+      <Implementation><ST><![CDATA[IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) THEN
+    MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'REQUEST',
+        sMessage := CONCAT(CONCAT(CONCAT('Request ', ULINT_TO_STRING(receipt.nRequestId)), ': '), receipt.stError.sMessage));
+END_IF
+_receiptCursor := (_receiptCursor MOD 64) + 1;
 _receiptHistory[_receiptCursor] := receipt;
 _receiptOwners[_receiptCursor] := nCaller;
 _receiptKinds[_receiptCursor] := nKind;
@@ -1396,6 +2138,7 @@ VAR_INPUT
 END_VAR
 VAR
     receipt : ST_ExecutionReceipt;
+    rejected : ST_CommandResult;
     resolved : ST_CommandRequest;
     cmd : ST_CommandRequest;
     blank : ST_ExecutionControlStatus;
@@ -1425,6 +2168,8 @@ END_IF
 IF receipt.stError.eCode = E_ExecutionError.NONE THEN
     IF NOT _boundComm.SupportsCommand(resolved.eCommand) THEN
         receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38706: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38706; END_IF
         receipt.stError.sMessage := 'Adapter does not support resolved command';
     END_IF
 END_IF
@@ -1436,8 +2181,13 @@ IF (receipt.stError.eCode = E_ExecutionError.NONE) AND bImplicit THEN
         effectiveToken := _resourceNativeToken;
         cmd.nMotionToken := effectiveToken;
     ELSE
-        receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-        receipt.stError.sMessage := 'Temporary resource reservation rejected';
+        receipt.stError := reservation.stError;
+        IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+            receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+// Admission 38707: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38707; END_IF
+            receipt.stError.sMessage := 'Temporary resource reservation rejected; provider supplied no detail';
+        END_IF
     END_IF
 END_IF
 IF receipt.stError.eCode = E_ExecutionError.NONE THEN
@@ -1447,7 +2197,10 @@ IF receipt.stError.eCode = E_ExecutionError.NONE THEN
     _execDispatch := FALSE;
     IF NOT bAccepted THEN
         receipt.stError.eCode := E_ExecutionError.NOT_READY;
-        receipt.stError.sMessage := 'Motion dispatch rejected after validation';
+        rejected := GetCommandResult(nativeId);
+        receipt.stError.nDeviceCode := rejected.nErrorId;
+        receipt.stError.sMessage := rejected.sReason;
+        IF LEN(receipt.stError.sMessage) = 0 THEN receipt.stError.sMessage := 'Motion dispatch rejected; lower interface supplied no detail'; END_IF
     END_IF
 END_IF
 IF bAccepted THEN
@@ -1483,8 +2236,9 @@ ELSIF bReserved THEN
         // Retry rollback cyclically; block new commands until release is confirmed.
         _rollbackPending := TRUE;
         _rollbackGrant := grant;
-        receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-        receipt.stError.sMessage := 'Rejected submission; temporary resource release unresolved';
+        // Root cause remains in receipt; rollback is a separately identifiable consequence.
+        ReportDiagnostic(310, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0,
+            'Submission rollback: temporary resource release unresolved');
     END_IF
 END_IF
 RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, 0, TO_ULINT(eCommand), receipt);
@@ -1520,13 +2274,41 @@ VAR_INPUT
     nCallerId : UDINT;
     nNativeCommandId : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Explicit caller approval after application/path/part conditions are validated.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Explicit caller approval after application/path/part conditions are validated.
 IF NOT CommandExecutionActive() OR (_exec.eState <> E_ExecutionState.PAUSED)
     OR (_exec.nExecutionId <> nExecutionId) OR (_exec.nCallerId <> nCallerId)
-    OR (_execNative <> nNativeCommandId) OR NOT _execAbsolute THEN RETURN; END_IF
-IF (_execManagedGrant.nReservationId <> 0) AND NOT CanUseResource(_execManagedGrant) THEN RETURN; END_IF
-IF NOT CheckSkillReplan(_execToken, _execNative) THEN RETURN; END_IF
+    OR (_execNative <> nNativeCommandId) OR NOT _execAbsolute THEN
+// Rejection 26120: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26120;
+stDiagnostic.sMessage := 'Resume approval requires matching paused absolute execution, caller and native command';
+END_IF
+RETURN; END_IF
+IF (_execManagedGrant.nReservationId <> 0) AND NOT CanUseResource(_execManagedGrant) THEN
+// Rejection 26121: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26121;
+stDiagnostic.sMessage := 'Resume approval resource grant no longer matches';
+END_IF
+RETURN; END_IF
+IF NOT CheckSkillReplan(_execToken, _execNative) THEN
+// Rejection 26122: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26122;
+stDiagnostic.sMessage := 'Command continuation/replan evidence is not reconciled';
+END_IF
+RETURN; END_IF
 _execApproval := _execNative;
 AuthorizeCommandResume := TRUE;
 ]]></ST></Implementation>
@@ -1588,10 +2370,14 @@ ELSE
 END_IF
 IF NOT CommandExecutionActive() OR (_execTerminalPending <> E_ExecutionState.IDLE) OR (_exec.nExecutionId <> stRequest.nExecutionId) THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+// Admission 38708: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38708; END_IF
     receipt.stError.sMessage := 'Execution is not active';
 ELSIF (_exec.nCallerId <> stRequest.nCallerId) OR NOT lease.bLocked
     OR (lease.nToken <> _execToken) OR NOT bAuthorized THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38709: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38709; END_IF
     receipt.stError.sMessage := 'Execution owner or lease mismatch';
 ELSE
     CASE stRequest.eControl OF
@@ -1652,11 +2438,26 @@ ELSE
             END_IF
         ELSE
             receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38710: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38710; END_IF
     END_CASE
     IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NONE) THEN
         receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38711: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38711; END_IF
         receipt.stError.sMessage := 'Control unavailable or explicit replan approval required';
     END_IF
+END_IF
+// Complete the existing typed receipt contract; a detailed lower cause always wins.
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (LEN(receipt.stError.sMessage) = 0) THEN
+    CASE receipt.stError.eCode OF
+        E_ExecutionError.UNKNOWN_EXECUTION: receipt.stError.sMessage := 'Control target is not the active execution';
+        E_ExecutionError.NOT_AUTHORIZED: receipt.stError.sMessage := 'Control caller, parent execution, context or resource grant does not own this execution';
+        E_ExecutionError.NOT_SUPPORTED: receipt.stError.sMessage := 'Control action is unsupported by this device or command contract';
+        E_ExecutionError.INVALID_STATE: receipt.stError.sMessage := 'Control action is not allowed in the current execution/lifecycle state';
+    ELSE receipt.stError.sMessage := CONCAT('Control rejected with code ', TO_STRING(receipt.stError.eCode));
+    END_CASE
+    receipt.stError.sMessage := CONCAT(receipt.stError.sMessage, CONCAT('; execution ', ULINT_TO_STRING(stRequest.nExecutionId)));
 END_IF
 RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId, kind, stRequest.nExecutionId, receipt);
 Control := receipt;
@@ -1675,6 +2476,7 @@ IF _exec.stError.eCode = E_ExecutionError.NONE THEN
     _exec.stError.eCode := eCode;
     _exec.stError.nDeviceCode := nDeviceCode;
     _exec.stError.sMessage := sMessage;
+    IF LEN(sMessage) = 0 THEN _exec.stError.sMessage := 'Command failed; lower layer supplied no detail'; END_IF
 END_IF
 SetCommandExecutionState(E_ExecutionState.FAILING);
 IF _bound AND (COMM = _boundComm) THEN
@@ -1739,6 +2541,7 @@ VAR
     e : E_ExecutionState;
     terminal : BOOL;
     success : BOOL;
+    expectedInterruption : BOOL;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF _rollbackPending THEN
@@ -1760,8 +2563,29 @@ IF NOT _bound OR (COMM <> _boundComm) THEN
     CommandExecutionFailure(E_ExecutionError.COMMUNICATION_ERROR, 0, 'Communication binding unavailable');
     RETURN;
 END_IF
+// Preserve correlated command failure before recording a consequential lifecycle fault.
+cr := GetCommandResult(_execNative);
+// A requested functional stop cancels the native command with ABORTED/FAILURE.
+// Keep that expected result through PAUSING, PAUSED and ABORTING. It does not
+// establish standstill: terminal/SkillHoldConfirmed below still control outcomes.
+// Native errors, rejection details and unknown failures must retain their cause.
+expectedInterruption := cr.bValid AND (cr.nCommandId = _execNative)
+    AND _stopRequested AND NOT _stopRejected
+    AND ((_exec.eState = E_ExecutionState.PAUSING) OR (_exec.eState = E_ExecutionState.PAUSED)
+        OR (_exec.eState = E_ExecutionState.ABORTING))
+    AND (cr.eProgress = E_Progress.ABORTED) AND (cr.eResult = E_Result.FAILURE)
+    AND (((cr.nErrorId = 0) AND (LEN(cr.sReason) = 0))
+        OR ((cr.nErrorId = 218)
+            AND (cr.sReason = 'Command interrupted by lifecycle stop before successful completion')));
+IF cr.bValid AND (cr.nCommandId = _execNative)
+    AND ((cr.eProgress = E_Progress.ABORTED) OR (cr.eProgress = E_Progress.FINALIZED))
+    AND (cr.eResult <> E_Result.SUCCESS) AND NOT expectedInterruption THEN
+    CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, cr.nErrorId, cr.sReason);
+END_IF
 IF GetState() = E_ComponentState.FAULTED THEN
-    CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, 0, 'Motion component faulted');
+    IF cr.bValid AND (cr.nCommandId = _execNative) AND (LEN(cr.sReason) > 0) THEN
+        CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, cr.nErrorId, cr.sReason);
+    ELSE CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, 0, 'Motion component faulted; no correlated command failure detail'); END_IF
 ELSIF (GetState() = E_ComponentState.STOPPING) AND (_exec.eState <> E_ExecutionState.FAILING) THEN
     SetCommandExecutionState(E_ExecutionState.ABORTING);
 END_IF
@@ -1777,7 +2601,8 @@ CASE e OF
         ELSIF success AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid THEN
             FinishCommandExecution(E_ExecutionState.COMPLETED);
         ELSIF terminal AND NOT success THEN
-            CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, cr.nErrorId, 'Native command failed');
+            // Communication retained the transport root cause with this native command ID.
+            CommandExecutionFailure(E_ExecutionError.DEVICE_ERROR, cr.nErrorId, cr.sReason);
         ELSIF cr.bValid AND (cr.nCommandId = _execNative) AND
             ((cr.eProgress = E_Progress.ACKNOWLEDGED) OR (cr.eProgress = E_Progress.RUNNING)) THEN
             SetCommandExecutionState(E_ExecutionState.EXECUTING);
@@ -1817,6 +2642,11 @@ CASE e OF
             FinishCommandExecution(E_ExecutionState.FAILED);
         END_IF
         // Unknown outcomes remain FAILING; do not release the command lease.
+
+E_ExecutionState.COMPLETED, E_ExecutionState.ABORTED, E_ExecutionState.FAILED, E_ExecutionState.REJECTED: e := e; // No new completion or physical evidence is asserted.
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+CommandExecutionFailure(E_ExecutionError.INVALID_STATE, 38603, 'Unknown/unsupported active motion execution state');
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -1858,11 +2688,14 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
     IF _execResults[i].bValid AND (_execResults[i].nExecutionId = nExecutionId) THEN
         GetExecutionResultById := _execResults[i];
-        RETURN;
+        // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -1874,7 +2707,8 @@ VAR
     id : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetReservation := _resource.GetReservation();
 IF GetReservation.nResourceId = 0 THEN
     id := GetIdentity();
     GetReservation.nResourceId := id.nComponentId;
@@ -1887,7 +2721,8 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (MOTION.HasMotionLease(_resourceNativeToken));
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanUseResource := _resource.CanUseResource(stRequest) AND (MOTION.HasMotionLease(_resourceNativeToken));
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReserveResource" Id="{1cab5406-2063-4410-b51d-5e957b155115}" FolderPath="10_Resources\">
@@ -1904,15 +2739,27 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[id := GetIdentity();
-IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF NOT _resource.BindResource(id.nComponentId) THEN
+    ReserveResource.stError.eCode := E_ExecutionError.INVALID_STATE;
+    ReserveResource.stError.nDeviceCode := 7210;
+    ReserveResource.stError.sMessage := 'Motion resource binding invalid'; RETURN; END_IF
 IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
 current := _resource.GetReservation();
-IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
-IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
+IF current.eState <> E_ResourceState.FREE THEN
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7211;
+    ReserveResource.stError.sMessage := CONCAT(CONCAT('Motion resource is owned by caller ', UDINT_TO_STRING(current.nOwnerId)), CONCAT('; resource ', UDINT_TO_STRING(current.nResourceId))); RETURN; END_IF
+IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN
+    ReserveResource.stError.eCode := E_ExecutionError.NOT_READY;
+    ReserveResource.stError.nDeviceCode := 7212;
+    ReserveResource.stError.sMessage := 'Motion resource requires no active/pending command and verified stop evidence'; RETURN; END_IF
 lease := GetMotionLease();
-IF lease.bLocked THEN RETURN; END_IF
+IF lease.bLocked THEN
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7213;
+    ReserveResource.stError.sMessage := 'Native motion lease is already locked'; RETURN; END_IF
 candidate := _resource.ReserveResource(stRequest);
-IF candidate.nReservationId = 0 THEN RETURN; END_IF
+IF candidate.nReservationId = 0 THEN ReserveResource := candidate; RETURN; END_IF
 _resourceBridge := TRUE;
 _resourceNativeToken := AcquireMotion(E_MotionOwnerType.Skill, stRequest.nCallerId);
 ok := _resourceNativeToken <> 0;
@@ -1923,7 +2770,12 @@ ELSE
     // Native acquisition was not granted; no actuation was submitted.
     rollback := stRequest;
     rollback.nReservationId := candidate.nReservationId;
-    _resource.ReleaseResource(rollback);
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7214;
+    ReserveResource.stError.sMessage := 'Native motion lease acquisition rejected; manager supplied no detail';
+    IF _resource.ReleaseResource(rollback) <> E_Result.SUCCESS THEN
+        ReportDiagnostic(311, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0, 'Reservation rollback failed after native lease rejection');
+    END_IF
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -1935,21 +2787,36 @@ END_VAR
 VAR
     nativeResult : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ReleaseResource := E_Result.FAILURE;
-IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+ReleaseResource := E_Result.FAILURE;
+IF NOT _resource.MatchesGrant(stRequest) THEN
+// Rejection 13301: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 13301;
+stDiagnostic.sMessage := 'Resource release request does not match the granted resource/context/caller/execution';
+END_IF
+RETURN; END_IF
 IF NOT ((NOT CommandExecutionActive() OR _execRelease) AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
 IF NOT _resource.IsRootGrant() THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
     RETURN;
 END_IF
-_resource.MarkReleasing(stRequest);
+_resource.MarkReleasing(stRequest, stDiagnostic => stDiagnostic);
+IF stDiagnostic.eCode <> E_ExecutionError.NONE THEN ReleaseResource := E_Result.FAILURE; RETURN; END_IF
 _resourceBridge := TRUE;
 nativeResult := ReleaseMotion(_resourceNativeToken);
 IF nativeResult = E_Result.SUCCESS THEN _resourceNativeToken := 0; END_IF
 _resourceBridge := FALSE;
 IF nativeResult = E_Result.SUCCESS THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
 ELSE
     // Keep grant and resource unavailable until native release is confirmed.
     ReleaseResource := E_Result.NONE;
@@ -1963,9 +2830,23 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
-DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN
+// Rejection 13302: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 13302;
+stDiagnostic.sMessage := 'Delegation requires no command, no pending outcome, valid feedback and confirmed stop';
+END_IF
+RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="RevokeResource" Id="{142d52b9-d780-416c-9f12-f63b4f324fbc}" FolderPath="10_Resources\">
@@ -1975,9 +2856,23 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN RETURN; END_IF
-RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (NOT CommandExecutionActive() AND NOT _commandPending AND stMotionStatus.bMotionStopped AND _evidence.bFeedbackValid AND (NOT _stopRequested OR _stopConfirmed)) THEN
+// Rejection 13303: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 13303;
+stDiagnostic.sMessage := 'Revocation requires no command, no pending outcome, valid feedback and confirmed stop';
+END_IF
+RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ManagedResourceActive" Id="{4b4b3c4e-0107-472d-bbe7-b74935826696}" FolderPath="10_Resources\">
@@ -1986,7 +2881,8 @@ VAR
     reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+reservation := _resource.GetReservation();
 ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
@@ -2005,19 +2901,19 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[CheckMotionParameters := noError;
-IF NOT ResolveCommand(cmd, resolved => resolved) THEN
-    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
-    CheckMotionParameters.sMessage := 'Target or coordinate frame could not be resolved'; RETURN;
+IF NOT ResolveCommand(cmd, resolved => resolved, stDiagnostic => CheckMotionParameters) THEN
+    // Resolver already returned the originating frame/point prerequisite.
+    RETURN;
 END_IF
-IF NOT ValidateCommand(resolved) THEN
-    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
-    CheckMotionParameters.sMessage := 'Motion parameters or command type invalid for device'; RETURN;
+IF NOT ValidateCommand(resolved, stDiagnostic => CheckMotionParameters) THEN
+    // Virtual validator preserved the device-specific TCP/dynamics reason.
+    RETURN;
 END_IF
 limits := MotionLimits;
 IF MOTION.SET <> 0 THEN dynamics := MOTION.GetMotionSettings(); limits := dynamics.Limits; END_IF
-IF NOT F_CheckMotionLimits(limits, resolved, stMotionStatus) THEN
-    CheckMotionParameters.eCode := E_ExecutionError.INVALID_PARAMETERS;
-    CheckMotionParameters.sMessage := 'Motion limits check failed'; RETURN;
+IF NOT F_CheckMotionLimits(limits, resolved, stMotionStatus, stError => CheckMotionParameters) THEN
+    // Detailed limit result already contains the first violated bound and units.
+    RETURN;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -2043,6 +2939,8 @@ cmd.nMotionToken := nMotionToken;
 cmd.stSettings.ID := NextDeviceCommandId();
 IF cmd.stSettings.ID = 0 THEN
     BuildExecutionCommand.eCode := E_ExecutionError.NOT_READY;
+// Admission 38712: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF BuildExecutionCommand.nDeviceCode = 0 THEN BuildExecutionCommand.nDeviceCode := 38712; END_IF
     BuildExecutionCommand.sMessage := 'Native command ID unavailable'; RETURN;
 END_IF
 cmd.stSettings.Name := Param.sName;
@@ -2050,6 +2948,8 @@ CASE eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ:
         IF Param.bUseJoints THEN
             BuildExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38713: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF BuildExecutionCommand.nDeviceCode = 0 THEN BuildExecutionCommand.nDeviceCode := 38713; END_IF
             BuildExecutionCommand.sMessage := 'Joint reference hint not supported by adapter contract'; RETURN;
         END_IF
         cmd.stSettings.Target := Param.stTarget;
@@ -2071,6 +2971,8 @@ CASE eCommand OF
         cmd.stSettings.Target.ref_frame := E_RefFrame.BRF;
     ELSE
         BuildExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38714: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF BuildExecutionCommand.nDeviceCode = 0 THEN BuildExecutionCommand.nDeviceCode := 38714; END_IF
         BuildExecutionCommand.sMessage := 'Command is not in the motion/IO family'; RETURN;
 END_CASE
 cmd.stSettings.Velocity := Param.fVelocity;
@@ -2105,19 +3007,27 @@ bImplicit := FALSE;
 IF (stRequest.nCallerId = 0) OR (stRequest.nRequestId = 0)
     OR ((stRequest.nCallerExecutionId = 0) <> (stRequest.nContextId = 0)) THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.INVALID_REQUEST;
+// Admission 38715: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF CheckExecutionAdmission.nDeviceCode = 0 THEN CheckExecutionAdmission.nDeviceCode := 38715; END_IF
     CheckExecutionAdmission.sMessage := 'Invalid request identity or parent context'; RETURN;
 END_IF
 IF CommandExecutionActive() OR _commandPending OR _rollbackPending THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.BUSY;
+// Admission 38716: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF CheckExecutionAdmission.nDeviceCode = 0 THEN CheckExecutionAdmission.nDeviceCode := 38716; END_IF
     CheckExecutionAdmission.sMessage := 'Motion command or resource cleanup active'; RETURN;
 END_IF
 IF NOT bApplicationMotionPermit OR NOT Operational() OR (GetState() <> E_ComponentState.EXECUTING) OR _stopRequested
     OR NOT stMotionStatus.bMotionStopped OR NOT _evidence.bFeedbackValid THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.NOT_READY;
+// Admission 38717: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF CheckExecutionAdmission.nDeviceCode = 0 THEN CheckExecutionAdmission.nDeviceCode := 38717; END_IF
     CheckExecutionAdmission.sMessage := 'Motion device not ready or standstill not confirmed'; RETURN;
 END_IF
 IF _execCounter = 16#FFFFFFFFFFFFFFFF THEN
     CheckExecutionAdmission.eCode := E_ExecutionError.EXECUTION_ERROR;
+// Admission 38718: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF CheckExecutionAdmission.nDeviceCode = 0 THEN CheckExecutionAdmission.nDeviceCode := 38718; END_IF
     CheckExecutionAdmission.sMessage := 'Execution ID space exhausted'; RETURN;
 END_IF
 lease := GetMotionLease();
@@ -2151,6 +3061,8 @@ ELSIF (nMotionToken = 0) AND NOT lease.bInhibited THEN
     IF (grant.nResourceId <> 0) AND (grant.nExecutionId <> 0) AND (grant.nContextId <> 0) THEN bImplicit := TRUE; RETURN; END_IF
 END_IF
 CheckExecutionAdmission.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+// Admission 38719: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF CheckExecutionAdmission.nDeviceCode = 0 THEN CheckExecutionAdmission.nDeviceCode := 38719; END_IF
 CheckExecutionAdmission.sMessage := 'Resource already owned, inhibited or matching grant unavailable';
 ]]></ST></Implementation>
     </Method>
@@ -2179,11 +3091,15 @@ ValidateExecutionCommand := CheckMotionParameters(cmd, resolved => resolved);
 IF ValidateExecutionCommand.eCode <> E_ExecutionError.NONE THEN RETURN; END_IF
 IF NOT _boundComm.SupportsCommand(resolved.eCommand) THEN
     ValidateExecutionCommand.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38720: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF ValidateExecutionCommand.nDeviceCode = 0 THEN ValidateExecutionCommand.nDeviceCode := 38720; END_IF
     ValidateExecutionCommand.sMessage := 'Adapter does not support resolved command'; RETURN;
 END_IF
 // Full adapter authorization depends on the actual token; no token is acquired in preflight.
 IF NOT implicitGrant AND NOT _boundComm.CanAcceptCommand(resolved) THEN
     ValidateExecutionCommand.eCode := E_ExecutionError.NOT_READY;
+// Admission 38721: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF ValidateExecutionCommand.nDeviceCode = 0 THEN ValidateExecutionCommand.nDeviceCode := 38721; END_IF
     ValidateExecutionCommand.sMessage := 'Adapter cannot currently accept command';
 END_IF
 ]]></ST></Implementation>
@@ -2219,11 +3135,14 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
     IF _execHistory[i].bValid AND (_execHistory[i].nExecutionId = nExecutionId)
         AND (_execHistory[i].eState = E_ExecutionState.COMPLETED) THEN
-        GetIOExecutionResult := _execIOResults[i]; RETURN;
+        GetIOExecutionResult := _execIOResults[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -2234,8 +3153,15 @@ VAR_INPUT
     stGrant : ST_ResourceRequest;
     nExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Only the same managed grant may clear its last confirmed, non-faulted abort.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Only the same managed grant may clear its last confirmed, non-faulted abort.
 // This clears a functional hold, never a component/safety fault.
 IF CommandExecutionActive() OR NOT _exec.bValid OR (_exec.nExecutionId <> nExecutionId)
     OR (_exec.eState <> E_ExecutionState.ABORTED) OR (_exec.stError.eCode <> E_ExecutionError.NONE)
@@ -2243,9 +3169,16 @@ IF CommandExecutionActive() OR NOT _exec.bValid OR (_exec.nExecutionId <> nExecu
     OR (_execCallerExecutionId <> stGrant.nExecutionId)
     OR (_execManagedGrant.nReservationId <> stGrant.nReservationId)
     OR (_execToken <> _resourceNativeToken) OR NOT _stopRequested
-    OR NOT CanUseResource(stGrant) OR NOT CheckSkillContinuation(_resourceNativeToken) THEN RETURN; END_IF
+    OR NOT CanUseResource(stGrant) OR NOT CheckSkillContinuation(_resourceNativeToken) THEN
+// Rejection 26123: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26123;
+stDiagnostic.sMessage := 'Rearm requires matching managed grant and last confirmed non-faulted abort with held skill continuation evidence';
+END_IF
+RETURN; END_IF
 _resourceBridge := TRUE;
-RearmAfterExpectedAbort := ResumeSkillMotion(_resourceNativeToken);
+RearmAfterExpectedAbort := ResumeSkillMotion(_resourceNativeToken, stDiagnostic => stDiagnostic);
 _resourceBridge := FALSE;
 ]]></ST></Implementation>
     </Method>
@@ -2256,11 +3189,25 @@ VAR_INPUT
     sName : STRING(80);
     stTarget : ST_Target;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Point storage uses the existing managed lease without exposing its native token.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Point storage uses the existing managed lease without exposing its native token.
 IF CommandExecutionActive() OR NOT CanUseResource(stGrant) OR (sName = '')
-    OR (stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN RETURN; END_IF
-SaveExecutionPoint := SaveSkillPoint(sName, stTarget, _resourceNativeToken);
+    OR (stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN
+// Rejection 26124: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26124;
+stDiagnostic.sMessage := 'Saving execution point requires matching resource grant, no active command, named finite BRF target';
+END_IF
+RETURN; END_IF
+SaveExecutionPoint := SaveSkillPoint(sName, stTarget, _resourceNativeToken, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ExecutionResourceAtStandstill" Id="{d09d75d5-f50b-4bb1-af9c-22b1ef9f86d8}">
@@ -2280,18 +3227,104 @@ VAR_INPUT
     stGrant : ST_ResourceRequest;
     stPose : ST_Pose;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT ExecutionResourceAtStandstill(stGrant) OR NOT F_IsFinitePose(stPose) THEN RETURN; END_IF
-SetExecutionCustomFrame := _frames.SetCustomFrame(stPose);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT ExecutionResourceAtStandstill(stGrant) OR NOT F_IsFinitePose(stPose) THEN
+// Rejection 26125: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 26125;
+stDiagnostic.sMessage := 'Changing execution frame requires a valid finite pose and matching resource grant at confirmed standstill';
+END_IF
+RETURN; END_IF
+SetExecutionCustomFrame := _frames.SetCustomFrame(stPose, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsStationaryForZone" Id="{738e6364-0124-4cdc-ae06-a2d273de0030}">
       <Declaration><![CDATA[METHOD PUBLIC IsStationaryForZone : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Reservation/lease ownership does not indicate physical motion.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Reservation/lease ownership does not indicate physical motion.
 // Unknown feedback, pending command or interrupted stop is never standstill.
 IsStationaryForZone := _evidence.bFeedbackValid AND stMotionStatus.bFeedbackValid AND stMotionStatus.bMotionStopped
     AND NOT _commandPending AND NOT CommandExecutionActive() AND (NOT _stopRequested OR _stopConfirmed);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RejectMotionCommand" Id="{6b92e522-d2ff-464b-93e5-f83820ff68d7}">
+      <Declaration><![CDATA[METHOD PRIVATE RejectMotionCommand : BOOL
+VAR_INPUT
+    nId : UINT;
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+VAR
+    i : UINT;
+    blank : ST_CommandResult;
+END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Per-invocation result; capture when FALSE.
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Caller must use fresh command IDs; duplicate rejected IDs return the retained first cause.
+FOR i := 1 TO 16 DO
+    IF _commandRejections[i].bValid AND (_commandRejections[i].nCommandId = nId) THEN
+        stError.eCode := E_ExecutionError.INVALID_REQUEST;
+        stError.nDeviceCode := _commandRejections[i].nErrorId;
+        stError.sMessage := _commandRejections[i].sReason; RETURN; END_IF
+END_FOR
+_rejectionCursor := (_rejectionCursor MOD 16) + 1;
+_commandRejections[_rejectionCursor] := blank;
+_commandRejections[_rejectionCursor].bValid := TRUE;
+_commandRejections[_rejectionCursor].nCommandId := nId;
+_commandRejections[_rejectionCursor].nErrorId := nCode;
+_commandRejections[_rejectionCursor].sReason := sReason;
+_commandRejections[_rejectionCursor].eResult := E_Result.FAILURE;
+_commandRejections[_rejectionCursor].eProgress := E_Progress.ABORTED;
+// A high-water mark suppresses repeated stale requests even after bounded history eviction.
+IF nId > _rejectionHigh THEN
+    _rejectionHigh := nId;
+    MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'MOTION',
+        sMessage := CONCAT(CONCAT(CONCAT('SubmitCommand ', UINT_TO_STRING(nId)), ': '), sReason));
+END_IF
+
+stError.eCode := E_ExecutionError.INVALID_REQUEST;
+stError.nDeviceCode := nCode;
+stError.sMessage := sReason;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NextRequestId" Id="{2fc0348c-732f-4e46-9425-2f451cdfc90c}">
+      <Declaration><![CDATA[METHOD PUBLIC NextRequestId : UDINT
+VAR
+    candidate : UDINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[candidate := SUPER^.NextRequestId();
+IF (candidate = 0) OR (_stopRequestId = 16#FFFFFFFF) THEN RETURN; END_IF
+NextRequestId := MAX(candidate, _stopRequestId + 1);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{d6a5b8f8-8b4a-43fb-962f-17dad594cd43}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'MOTIONDEVICE';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PrepareDirectDependencies" Id="{fbb6244c-383b-4cf4-a502-596a79109222}">
+      <Declaration><![CDATA[METHOD PROTECTED PrepareDirectDependencies : BOOL
+VAR diagnostic : ST_ExecutionError; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT _featureSetup THEN
+    IF NOT SetupFeatures(stDiagnostic => diagnostic) THEN
+        HMI_COMPONENT_S.stControlDiagnostic := diagnostic; RETURN;
+    END_IF
+END_IF
+PrepareDirectDependencies := TRUE;
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -1,12 +1,13 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Comm_Mecademic" Id="{af64b3c9-82d1-4e95-a731-000000000029}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Comm_Mecademic EXTENDS FB_A4_NativeUnitAdapter
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A5_Comm_Mecademic EXTENDS FB_A4_NativeUnitAdapter
 VAR_INPUT
     SET_MECADEMIC : POINTER TO ST_Settings_Comm_Mecademic;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-00000000000c}" />
     <Folder Name="05_Protocol" Id="{7eec2abd-72f5-4f17-8925-00000000000d}" />
@@ -37,8 +38,18 @@ VAR
     i    : INT;
     pose : ST_Pose;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Native motion opcodes from V1: MoveJoints=1, MovePose=2, MoveLin=3, SetTRF=13.
+      <Implementation><ST><![CDATA[IF stSettings.Target.eJointMode <> E_JointTargetMode.Automatic THEN
+ stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED; stDiagnostic.nDeviceCode := 17249; stDiagnostic.sMessage := 'Adapter does not support stored Cartesian joint configuration'; RETURN;
+END_IF
+// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Native motion opcodes from V1: MoveJoints=1, MovePose=2, MoveLin=3, SetTRF=13.
 CASE eCommand OF
     E_Commands.Homing:
         stEncoded.nOpcode := 100;
@@ -53,7 +64,14 @@ CASE eCommand OF
         stEncoded.aArguments[5] := stSettings.Joints.joint5;
         stEncoded.aArguments[6] := stSettings.Joints.joint6;
         FOR i                   := 1 TO 6 DO
-            IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN RETURN;
+            IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN
+// Rejection 17220: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17220;
+stDiagnostic.sMessage := 'Mecademic joint target must be finite and within +/-1000000 rad';
+END_IF
+RETURN;
             END_IF
             stEncoded.aArguments[i] := stEncoded.aArguments[i] * 57.29577951308232;
         END_FOR
@@ -62,7 +80,14 @@ CASE eCommand OF
             pose              := stSettings.Pose;
             stEncoded.nOpcode := 13;
         ELSE
-            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN
+// Rejection 17221: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17221;
+stDiagnostic.sMessage := 'Mecademic target must be resolved in BRF';
+END_IF
+RETURN;
             END_IF
             pose                                                  := stSettings.Target.pose;
             IF eCommand = E_Commands.MoveJ THEN stEncoded.nOpcode := 2;
@@ -71,7 +96,14 @@ CASE eCommand OF
         END_IF
         IF NOT (ABS(pose.x) <= 1.0E6 AND ABS(pose.y) <= 1.0E6 AND ABS(pose.z) <= 1.0E6
             AND ABS(pose.roll) <= 6.283185307179586 AND ABS(pose.pitch) <= 6.283185307179586 AND ABS(pose.yaw)
-            <= 6.283185307179586) THEN RETURN;
+            <= 6.283185307179586) THEN
+// Rejection 17222: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17222;
+stDiagnostic.sMessage := 'Mecademic pose violates finite position/orientation encoding range';
+END_IF
+RETURN;
         END_IF
         pose                    := F_Meca_ConvertPose(pose, TRUE);
         stEncoded.aArguments[1] := pose.x;
@@ -81,13 +113,34 @@ CASE eCommand OF
         stEncoded.aArguments[5] := pose.pitch;
         stEncoded.aArguments[6] := pose.yaw;
 
-    ELSE RETURN;
+    ELSE
+// Rejection 17223: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17223;
+stDiagnostic.sMessage := 'Unsupported Mecademic command';
+END_IF
+RETURN;
 END_CASE
 IF eCommand <> E_Commands.SetTCP THEN
-    IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6) THEN RETURN;
+    IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6) THEN
+// Rejection 17224: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17224;
+stDiagnostic.sMessage := 'Mecademic velocity must be finite and within (0,1000000]';
+END_IF
+RETURN;
     END_IF
     IF (eCommand = E_Commands.MoveL) AND NOT (stSettings.Velocity >= 0.001 AND stSettings.Velocity
-        <= 1000.0) THEN RETURN;
+        <= 1000.0) THEN
+// Rejection 17225: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17225;
+stDiagnostic.sMessage := 'Mecademic linear velocity must be within [0.001,1000] mm/s';
+END_IF
+RETURN;
     END_IF
     stEncoded.fVelocity     := stSettings.Velocity;
     stEncoded.fAcceleration := stSettings.Acceleration;
@@ -117,6 +170,8 @@ CASE stError.nCode OF
         CategorizeError.eCategory    := E_MessageCategories.Safety;
         CategorizeError.sDescription := 'Mecademic safety event; external safety diagnosis';
 END_CASE
+// Vendor/transport text is the root cause; classification must not replace it.
+IF LEN(stError.sDescription) > 0 THEN CategorizeError.sDescription := stError.sDescription; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000074}">

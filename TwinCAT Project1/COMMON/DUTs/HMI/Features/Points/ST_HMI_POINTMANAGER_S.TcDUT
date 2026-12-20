@@ -19,6 +19,17 @@ STRUCT
     nFileError : UDINT;
     sLastOperation : STRING(120);
     bLastAccepted : BOOL;
+    nLastControlRequestId : UDINT;
+    stControlDiagnostic : ST_ExecutionError; // Correlated by nLastControlRequestId.
+    stFileDiagnostic : ST_ExecutionError;
+    stMeasuredJoints : ST_Joint6;
+    bMeasuredJointsValid : BOOL;
+    bCaptureJointsAllowed : BOOL;
+    bJointHintSupported : BOOL;
+    bJointLimitsValid : BOOL;
+    stJointMin, stJointMax : ST_Joint6;
+    sJointFeedbackReason : STRING(120);
+    nLastCaptureRequestId : UDINT;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

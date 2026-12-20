@@ -17,6 +17,12 @@ STRUCT
     sName : STRING(80);
     stPose : ST_Pose;
     eFrame : E_RefFrame;
+    nRequestId : UDINT; // Fresh strictly increasing ID; write trigger last.
+    bCaptureJoints : BOOL;
+    nEditedPointId : DINT;
+    stJoints : ST_Joint6;
+    bJointsValid : BOOL;
+    eJointMode : E_JointTargetMode;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

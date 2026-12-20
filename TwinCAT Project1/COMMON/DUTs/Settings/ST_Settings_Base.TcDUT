@@ -4,9 +4,6 @@
     <Declaration><![CDATA[// Shared base settings from V1 without application GVL or HMI dependencies.
 TYPE ST_Settings_Base:
 STRUCT
-    bAutoConfigure           : BOOL := FALSE;
-    nMaxAutoRecoveryAttempts : UINT := 3;
-    tAutoRecoveryRetryDelay  : TIME := T#2S;
     sLogSource : STRING(255);
     sLogGroup : STRING(80);
     bHmiControlEnabled : BOOL := FALSE;

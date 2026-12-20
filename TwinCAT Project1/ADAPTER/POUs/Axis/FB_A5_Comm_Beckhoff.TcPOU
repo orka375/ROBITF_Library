@@ -1,12 +1,13 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Comm_Beckhoff" Id="{af64b3c9-82d1-4e95-a731-000000000024}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Comm_Beckhoff EXTENDS FB_A4_NativeUnitAdapter
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A5_Comm_Beckhoff EXTENDS FB_A4_NativeUnitAdapter
 VAR_INPUT
     SET_BECKHOFF : POINTER TO ST_Settings_Comm_Beckhoff;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000001}" />
     <Folder Name="05_Protocol" Id="{7eec2abd-72f5-4f17-8925-000000000002}" />
@@ -32,8 +33,18 @@ END_VAR
 VAR_IN_OUT
     stEncoded : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eCommand OF
+      <Implementation><ST><![CDATA[IF stSettings.Target.eJointMode <> E_JointTargetMode.Automatic THEN
+ stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED; stDiagnostic.nDeviceCode := 17249; stDiagnostic.sMessage := 'Adapter does not support stored Cartesian joint configuration'; RETURN;
+END_IF
+// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+CASE eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ : stEncoded.nOpcode := 1;
     stEncoded.aArguments[1] := stSettings.Target.pose.x;
     E_Commands.MoveJJoints : stEncoded.nOpcode := 1;
@@ -42,14 +53,28 @@ END_VAR
     stEncoded.aArguments[1] := stSettings.Pose.x;
     E_Commands.Homing : stEncoded.nOpcode := 3;
 
-ELSE RETURN;
+ELSE
+// Rejection 17200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17200;
+stDiagnostic.sMessage := 'Unsupported Beckhoff motion command';
+END_IF
+RETURN;
 END_CASE
 IF stEncoded.nOpcode <> 3 THEN
     IF NOT (ABS(stEncoded.aArguments[1]) <= 1.0E9) OR NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity
         <= 1.0E6)
         OR NOT (stSettings.Acceleration > 0.0 AND stSettings.Acceleration <= 1.0E9)
         OR NOT (stSettings.Deceleration > 0.0 AND stSettings.Deceleration <= 1.0E9)
-        OR NOT (stSettings.Jerk > 0.0 AND stSettings.Jerk <= 1.0E12) THEN RETURN;
+        OR NOT (stSettings.Jerk > 0.0 AND stSettings.Jerk <= 1.0E12) THEN
+// Rejection 17201: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17201;
+stDiagnostic.sMessage := 'Beckhoff target/dynamics violate finite commissioned encoding range';
+END_IF
+RETURN;
     END_IF
 END_IF
 stEncoded.fVelocity     := stSettings.Velocity;
@@ -80,6 +105,8 @@ ELSIF stError.eSource = E_ErrorSource.Drive THEN
 ELSIF stError.eSource = E_ErrorSource.Encoder THEN
     CategorizeError.sDescription := 'Beckhoff encoder fault; verify reference and feedback';
 END_IF
+// Vendor/transport text is the root cause; classification must not replace it.
+IF LEN(stError.sDescription) > 0 THEN CategorizeError.sDescription := stError.sDescription; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000085}">

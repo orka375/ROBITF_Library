@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_1_Cell" Id="{921a6b59-05d9-4c14-9460-12ebee67844a}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_1_Cell EXTENDS FB_0_Component
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_1_Cell EXTENDS FB_0_Component
 VAR_INPUT
     SET_CELL : POINTER TO ST_Settings_Cell;
     // Map current aggregate motion evidence in the application. Not safety-rated.
@@ -50,8 +51,22 @@ VAR
     _previousRequiredError : BOOL;
     _previousProcessError : BOOL;
 END_VAR
+VAR
+    _cellRequests : FB_U_RequestManager;
+    _cellRequestCounter : UDINT;
+    _lastCellRequestId : UDINT;
+    _cellRequestElapsed : TIME;
+END_VAR
+VAR
+    _cellRequestExecutionId : ULINT;
+    _cellObservedExecution : ST_ExecutionControlStatus;
+    _cellLastHmiCommand : ST_HMI_CELL_C;
+    _cellLastHmiAccepted : BOOL;
+    _cellLastHmiError : ST_ExecutionError;
+    _cellLastHmiReceipt : ST_RequestReceipt;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Call Cyclic explicitly from the application cycle owner.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Configuration" Id="{99f58a6a-e701-441d-a333-e1de1a60cc9e}" />
     <Folder Name="02_Registration" Id="{2a188847-a223-496e-9992-250981788b29}" />
@@ -78,16 +93,38 @@ VAR
     i : UINT;
     id : ST_ComponentIdentity;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RegisterDevice := FALSE;
-IF _sealed OR (ipDevice = 0) OR (_deviceCount >= GVL_CELL.cMaxDevices) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+RegisterDevice := FALSE;
+IF _sealed OR (ipDevice = 0) OR (_deviceCount >= GVL_CELL.cMaxDevices) THEN
+    // 7101: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7101;
+    stError.sMessage := 'RegisterDevice: Registration is sealed, device binding missing or device capacity exhausted'; RETURN; END_IF
 id := ipDevice.GetIdentity();
-IF id.nComponentId = 0 THEN RETURN; END_IF
+IF id.nComponentId = 0 THEN
+    // 7102: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7102;
+    stError.sMessage := 'RegisterDevice: Device component ID must be nonzero'; RETURN; END_IF
 FOR i := 1 TO _deviceCount DO
-    IF (_devices[i].ipDevice = ipDevice) OR (_devices[i].nComponentId = id.nComponentId) THEN RETURN; END_IF
+    IF (_devices[i].ipDevice = ipDevice) OR (_devices[i].nComponentId = id.nComponentId) THEN
+    // 7103: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7103;
+    stError.sMessage := 'RegisterDevice: Device pointer or component ID already registered'; RETURN; END_IF
 END_FOR
 FOR i := 1 TO _processCount DO
-    IF _processes[i].nComponentId = id.nComponentId THEN RETURN; END_IF
+    IF _processes[i].nComponentId = id.nComponentId THEN
+    // 7104: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7104;
+    stError.sMessage := 'RegisterDevice: Device component ID is already registered as a process'; RETURN; END_IF
 END_FOR
 _deviceCount := _deviceCount + 1;
 _devices[_deviceCount].ipDevice := ipDevice;
@@ -106,16 +143,38 @@ VAR
     i : UINT;
     id : ST_ComponentIdentity;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RegisterProcess := FALSE;
-IF _sealed OR (pProcess = 0) OR (_processCount >= GVL_CELL.cMaxProcesses) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+RegisterProcess := FALSE;
+IF _sealed OR (pProcess = 0) OR (_processCount >= GVL_CELL.cMaxProcesses) THEN
+    // 7111: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7111;
+    stError.sMessage := 'RegisterProcess: Registration is sealed, process binding missing or process capacity exhausted'; RETURN; END_IF
 id := pProcess^.GetIdentity();
-IF id.nComponentId = 0 THEN RETURN; END_IF
+IF id.nComponentId = 0 THEN
+    // 7112: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7112;
+    stError.sMessage := 'RegisterProcess: Process component ID must be nonzero'; RETURN; END_IF
 FOR i := 1 TO _processCount DO
-    IF (_processes[i].pProcess = pProcess) OR (_processes[i].nComponentId = id.nComponentId) THEN RETURN; END_IF
+    IF (_processes[i].pProcess = pProcess) OR (_processes[i].nComponentId = id.nComponentId) THEN
+    // 7113: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7113;
+    stError.sMessage := 'RegisterProcess: Process pointer or component ID already registered'; RETURN; END_IF
 END_FOR
 FOR i := 1 TO _deviceCount DO
-    IF _devices[i].nComponentId = id.nComponentId THEN RETURN; END_IF
+    IF _devices[i].nComponentId = id.nComponentId THEN
+    // 7114: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7114;
+    stError.sMessage := 'RegisterProcess: Process component ID is already registered as a device'; RETURN; END_IF
 END_FOR
 _processCount := _processCount + 1;
 _processes[_processCount].pProcess := pProcess;
@@ -128,10 +187,20 @@ RegisterProcess := TRUE;
 VAR_INPUT
     nIndex : UINT;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SelectProcess := FALSE;
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+SelectProcess := FALSE;
 PollComponents();
-IF NOT _sealed OR (nIndex > _processCount) OR _anyActive OR (_startPhase <> 0) OR _stopping OR _resetting OR _modePending THEN RETURN; END_IF
+IF NOT _sealed OR (nIndex > _processCount) OR _anyActive OR (_startPhase <> 0) OR _stopping OR _resetting OR _modePending THEN
+    // 7121: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7121;
+    stError.sMessage := 'SelectProcess: Selection requires sealed registration, valid index and quiescent cell'; RETURN; END_IF
 _selected := nIndex; // 0 clears the selection.
 SelectProcess := TRUE;
 ]]></ST></Implementation>
@@ -141,16 +210,35 @@ SelectProcess := TRUE;
 VAR_INPUT
     eMode : E_CellMode;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SetMode := FALSE;
-IF NOT _sealed OR (SET_CELL = 0) OR _modePending OR _resetting THEN RETURN; END_IF
-IF (eMode <> E_CellMode.None) AND (eMode <> E_CellMode.Manual) AND (eMode <> E_CellMode.Automatic) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+SetMode := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) OR _modePending OR _resetting THEN
+    // 7131: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7131;
+    stError.sMessage := 'SetMode: Mode change requires sealed registration, settings and no pending mode change or reset'; RETURN; END_IF
+IF (eMode <> E_CellMode.None) AND (eMode <> E_CellMode.Manual) AND (eMode <> E_CellMode.Automatic) THEN
+    // 7132: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7132;
+    stError.sMessage := 'SetMode: Unsupported cell mode; expected None, Manual or Automatic'; RETURN; END_IF
 IF eMode = eModeActive THEN SetMode := TRUE; RETURN; END_IF
 PollComponents();
 IF _anyActive OR (_startPhase <> 0) OR _stopping OR NOT bMotionFeedbackValid OR bMotionActive THEN
     _requestedMode := eMode;
     _modePending := TRUE;
-    RequestStop();
+    IF NOT RequestStop(stReceipt => stReceipt) THEN
+// Physical stop intent remains latched; report failure to track the mode-change prerequisite.
+stError.eCode := E_ExecutionError.INVALID_REQUEST; stError.nDeviceCode := stReceipt.nDiagnosticId; stError.sMessage := stReceipt.sReason; RETURN; END_IF
 ELSE eModeActive := eMode;
 END_IF
 SetMode := TRUE;
@@ -161,10 +249,24 @@ SetMode := TRUE;
 VAR_INPUT
     lrValue : LREAL;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SetSpeedOverride := FALSE;
-IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
-IF NOT ((lrValue >= 0.0) AND (lrValue <= 100.0)) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+SetSpeedOverride := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) THEN
+    // 7141: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7141;
+    stError.sMessage := 'SetSpeedOverride: Speed override requires sealed registration and settings'; RETURN; END_IF
+IF NOT ((lrValue >= 0.0) AND (lrValue <= 100.0)) THEN
+    // 7142: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7142;
+    stError.sMessage := 'SetSpeedOverride: Speed override must be finite and within 0..100 percent'; RETURN; END_IF
 lrSpeedOverride := lrValue;
 SetSpeedOverride := TRUE;
 ]]></ST></Implementation>
@@ -176,34 +278,77 @@ VAR_INPUT
     lrExecutionOverride : LREAL := 100.0;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetEffectiveSpeedOverride := 0.0;
-IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetEffectiveSpeedOverride := 0.0;
+IF NOT _sealed OR (SET_CELL = 0) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 IF NOT ((lrDeviceOverride >= 0.0) AND (lrDeviceOverride <= 100.0) AND
-        (lrExecutionOverride >= 0.0) AND (lrExecutionOverride <= 100.0)) THEN RETURN; END_IF
+        (lrExecutionOverride >= 0.0) AND (lrExecutionOverride <= 100.0)) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 GetEffectiveSpeedOverride := MIN(lrSpeedOverride, MIN(lrDeviceOverride, lrExecutionOverride));
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanStart" Id="{e4c5820c-8d7a-47c8-a6ce-3bdce782ae70}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PRIVATE CanStart : BOOL
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanStart := FALSE;
-IF NOT _sealed OR (SET_CELL = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+CanStart := FALSE;
+IF NOT _sealed OR (SET_CELL = 0) THEN
+    // 7171: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7171;
+    stError.sMessage := 'CanStart: Start requires sealed registration and settings'; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 IF NOT SET_CELL^.bEnabled OR (GetState() <> E_ComponentState.READY) OR
     (eModeActive <> E_CellMode.Automatic) OR (_selected = 0) OR _anyActive OR (_startPhase <> 0)
     OR _stopping OR _stopLatched OR _resetting OR _modePending OR _requiredError OR _processError
-    OR NOT _requiredReady OR NOT bMotionFeedbackValid OR bMotionActive THEN RETURN; END_IF
+    OR NOT _requiredReady OR NOT bMotionFeedbackValid OR bMotionActive THEN
+    // 7172: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7172;
+    stError.sMessage := 'CanStart: Start requires enabled READY cell, Automatic mode, selected process, ready devices, valid stationary feedback and no conflicting operation'; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 CanStart := HMI_CELL_S.aProcesses[_selected].bReady AND
     ((_processes[_selected].pProcess^.GetState() = E_ComponentState.READY) OR
      (_processes[_selected].pProcess^.GetState() = E_ComponentState.EXECUTING));
+IF NOT CanStart THEN
+    stError.eCode := E_ExecutionError.NOT_READY;
+    stError.nDeviceCode := 7173;
+    stError.sMessage := 'Selected process is not ready or in a startable lifecycle state';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="RequestStart" Id="{b2266279-4fd8-4397-aa83-f8beddc82354}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PUBLIC RequestStart : BOOL
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[PollComponents();
-RequestStart := CanStart();
-IF RequestStart THEN _startPhase := 1;
-ELSE MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'CELL', sMessage := 'Process start rejected'); END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+PollComponents();
+RequestStart := CanStart(stError => stError);
+IF RequestStart THEN
+    stReceipt := BeginCellRequest(E_RequestType.Start);
+    IF NOT stReceipt.bAccepted THEN
+        RequestStart := FALSE;
+        stError.eCode := E_ExecutionError.INVALID_REQUEST;
+        stError.nDeviceCode := stReceipt.nDiagnosticId;
+        stError.sMessage := stReceipt.sReason;
+    END_IF
+END_IF
+IF RequestStart THEN _startPhase := 1; END_IF
+// A rejected polling attempt returns a reason without creating a log on every scan.
 ]]></ST></Implementation>
     </Method>
     <Method Name="RequestStop" Id="{9f1c7c61-17b8-4a1b-9cee-5aa065a0b478}" FolderPath="03_Control\">
@@ -211,8 +356,12 @@ ELSE MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'CELL', 
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RequestStop := TRUE;
+      <Implementation><ST><![CDATA[stReceipt := BeginCellRequest(E_RequestType.Stop);
+RequestStop := TRUE;
 _startPhase := 0;
 _pause := FALSE;
 _resume := FALSE;
@@ -225,6 +374,9 @@ IF NOT _stopping OR _stopRejected THEN
 END_IF
 _stopping := TRUE;
 _stopLatched := TRUE;
+// Functional stop intent is retained even if diagnostic ticket capacity is exhausted.
+// FALSE then reports tracking failure; it never claims that stopping was confirmed.
+IF NOT stReceipt.bAccepted THEN RequestStop := FALSE; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="RequestPause" Id="{5bb8d111-14d2-4abe-9790-eab8cfad837b}" FolderPath="03_Control\">
@@ -232,11 +384,34 @@ _stopLatched := TRUE;
 VAR
     ex : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RequestPause := FALSE;
-IF (_activeProcess = 0) OR _stopping OR _stopLatched THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+RequestPause := FALSE;
+IF (_activeProcess = 0) OR _stopping OR _stopLatched THEN
+    // 7151: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7151;
+    stError.sMessage := 'RequestPause: Pause requires an active process and no pending or latched stop'; RETURN; END_IF
 ex := ReadProcessExecution(_activeProcess);
-IF NOT ExecutionIsActive(ex) OR NOT ex.bCanPause THEN RETURN; END_IF
+IF NOT ExecutionIsActive(ex) OR NOT ex.bCanPause THEN
+    // 7152: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7152;
+    stError.sMessage := 'RequestPause: Active execution does not permit pause'; RETURN; END_IF
+stReceipt := BeginCellRequest(E_RequestType.Pause);
+IF NOT stReceipt.bAccepted THEN
+    stError.eCode := E_ExecutionError.INVALID_REQUEST;
+    stError.nDeviceCode := stReceipt.nDiagnosticId;
+    stError.sMessage := stReceipt.sReason; RETURN;
+END_IF
 _pause := TRUE; _resume := FALSE;
 RequestPause := TRUE;
 ]]></ST></Implementation>
@@ -246,24 +421,75 @@ RequestPause := TRUE;
 VAR
     ex : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RequestContinue := FALSE;
-IF (_activeProcess = 0) OR _stopping OR _stopLatched OR _modePending THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+RequestContinue := FALSE;
+IF (_activeProcess = 0) OR _stopping OR _stopLatched OR _modePending THEN
+    // 7161: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7161;
+    stError.sMessage := 'RequestContinue: Continue requires an active process and no pending stop or mode change'; RETURN; END_IF
 PollComponents();
-IF (_activeProcess = 0) OR NOT _requiredReady OR _requiredError OR NOT bMotionFeedbackValid OR (eModeActive <> E_CellMode.Automatic) THEN RETURN; END_IF
+IF (_activeProcess = 0) OR NOT _requiredReady OR _requiredError OR NOT bMotionFeedbackValid OR (eModeActive <> E_CellMode.Automatic) THEN
+    // 7162: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7162;
+    stError.sMessage := 'RequestContinue: Continue requires ready devices, valid motion feedback and Automatic mode'; RETURN; END_IF
 ex := ReadProcessExecution(_activeProcess);
-IF NOT ExecutionIsActive(ex) OR NOT ex.bCanResume THEN RETURN; END_IF
+IF NOT ExecutionIsActive(ex) OR NOT ex.bCanResume THEN
+    // 7163: violated admission prerequisite is returned to this invocation.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7163;
+    stError.sMessage := 'RequestContinue: Active execution does not permit resume'; RETURN; END_IF
+stReceipt := BeginCellRequest(E_RequestType.Resume);
+IF NOT stReceipt.bAccepted THEN
+    stError.eCode := E_ExecutionError.INVALID_REQUEST;
+    stError.nDeviceCode := stReceipt.nDiagnosticId;
+    stError.sMessage := stReceipt.sReason; RETURN;
+END_IF
 _resume := TRUE;
 RequestContinue := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="RequestReset" Id="{4617cff9-8fd7-40ca-9588-9c757fbd2c2c}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PUBLIC RequestReset : BOOL
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Synchronous invocation result; inspect when BOOL is FALSE.
+END_VAR
+VAR_OUTPUT
+    stReceipt : ST_RequestReceipt; // Ticket for GetCellRequestResult; acceptance is not completion.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[PollComponents();
+      <Implementation><ST><![CDATA[stError.eCode := E_ExecutionError.NONE;
+stError.nDeviceCode := 0;
+stError.sMessage := '';
+PollComponents();
 RequestReset := NOT _stopping AND NOT _resetting AND NOT _modePending AND NOT _anyActive AND
                 (_startPhase = 0) AND bMotionFeedbackValid AND NOT bMotionActive;
+IF RequestReset THEN
+    stReceipt := BeginCellRequest(E_RequestType.Reset);
+    IF NOT stReceipt.bAccepted THEN
+        RequestReset := FALSE;
+        stError.eCode := E_ExecutionError.INVALID_REQUEST;
+        stError.nDeviceCode := stReceipt.nDiagnosticId;
+        stError.sMessage := stReceipt.sReason;
+    END_IF
+END_IF
 IF RequestReset THEN _resetting := TRUE; _resetSent := FALSE; END_IF
+IF NOT RequestReset THEN
+    // Reset admission does not establish physical stopping or change recovery permissions.
+    stError.eCode := E_ExecutionError.INVALID_STATE;
+    stError.nDeviceCode := 7181;
+    stError.sMessage := 'Reset requires no pending operation, no active component and valid stationary motion feedback';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="NewRequest" Id="{c790add6-010e-4725-9ace-2ff0860da459}" FolderPath="04_Execution\">
@@ -296,7 +522,8 @@ END_VAR
       <Implementation><ST><![CDATA[IF _startPhase = 0 THEN RETURN; END_IF
 IF (SET_CELL = 0) OR NOT _requiredReady OR _requiredError OR _processError OR _anyActive OR
     _stopLatched OR _modePending OR NOT bMotionFeedbackValid OR bMotionActive OR (eModeActive <> E_CellMode.Automatic) THEN
-    _startPhase := 0; RETURN;
+    _startPhase := 0;
+    CellRequestFailed(37003, 'Cell start prerequisites were lost before process dispatch'); RETURN;
 END_IF
 CASE _startPhase OF
     1:
@@ -305,28 +532,32 @@ CASE _startPhase OF
             _startPhase := 3;
         ELSE
             req := NewRequest();
-            IF req.nRequestId = 0 THEN _startPhase := 0; RETURN; END_IF
+            IF req.nRequestId = 0 THEN _startPhase := 0; CellRequestFailed(37004, 'Cell child lifecycle request ID unavailable'); RETURN; END_IF
             lifecycleReceipt := _processes[_selected].pProcess^.Start(req);
             HMI_CELL_S.stLastLifecycleReceipt := lifecycleReceipt;
             IF lifecycleReceipt.bAccepted THEN _enableRequest := req.nRequestId; _startPhase := 2;
-            ELSE _startPhase := 0; END_IF
+            ELSE _startPhase := 0; CellRequestFailed(lifecycleReceipt.nDiagnosticId, lifecycleReceipt.sReason); END_IF
         END_IF
     2:
         result := _processes[_selected].pProcess^.GetRequestResult(_enableRequest);
-        IF NOT result.bValid THEN _startPhase := 0; RETURN; END_IF
+        IF NOT result.bValid THEN _startPhase := 0; CellRequestFailed(37005, CONCAT('Child lifecycle start result unavailable; request ', UDINT_TO_STRING(_enableRequest))); RETURN; END_IF
         IF result.eState = E_RequestState.Pending THEN RETURN; END_IF
         IF (result.eState = E_RequestState.Completed) AND (result.eResult = E_Result.SUCCESS) THEN _startPhase := 3;
-        ELSE _startPhase := 0; END_IF
+        ELSE _startPhase := 0; CellRequestFailed(result.nDiagnosticId, result.sReason); END_IF
     3:
         _startPhase := 0;
         executionRequest := NewExecutionRequest();
-        IF executionRequest.nRequestId = 0 THEN RETURN; END_IF
+        IF executionRequest.nRequestId = 0 THEN CellRequestFailed(37006, 'Cell child execution request ID unavailable'); RETURN; END_IF
         receipt := _processes[_selected].pProcess^.StartExecution(executionRequest);
         HMI_CELL_S.stLastReceipt := receipt;
         IF receipt.bAccepted AND (receipt.nExecutionId <> 0) THEN
             _activeProcess := _selected;
             _executionId := receipt.nExecutionId;
-        END_IF
+            _cellRequestExecutionId := receipt.nExecutionId;
+        ELSE FailCellRequest(receipt.stError); END_IF
+ELSE
+// Unknown start phase cannot dispatch or confirm a process.
+_startPhase := 0; CellRequestFailed(37021, 'Unknown cell start-dispatch phase');
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -342,11 +573,13 @@ END_VAR
     IF ExecutionIsActive(ex) AND (ex.nExecutionId = _executionId) THEN
         IF _pause AND ex.bCanPause THEN
             req := NewExecutionControl(ex.nExecutionId, E_ExecutionControl.PAUSE);
-            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); END_IF
+            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); IF NOT HMI_CELL_S.stLastReceipt.bAccepted THEN FailCellRequest(HMI_CELL_S.stLastReceipt.stError); END_IF
+            ELSE CellRequestFailed(37007, 'Cell pause request ID unavailable'); END_IF
         ELSIF _resume AND ex.bCanResume AND _requiredReady AND NOT _requiredError
               AND bMotionFeedbackValid AND (eModeActive = E_CellMode.Automatic) THEN
             req := NewExecutionControl(ex.nExecutionId, E_ExecutionControl.RESUME);
-            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); END_IF
+            IF req.nRequestId <> 0 THEN HMI_CELL_S.stLastReceipt := _processes[_activeProcess].pProcess^.Control(req); IF NOT HMI_CELL_S.stLastReceipt.bAccepted THEN FailCellRequest(HMI_CELL_S.stLastReceipt.stError); END_IF
+            ELSE CellRequestFailed(37008, 'Cell resume request ID unavailable'); END_IF
         END_IF
     END_IF
 END_IF
@@ -388,8 +621,8 @@ FOR i := 1 TO _processCount DO
                     rec := _processes[i].pProcess^.Stop(req);
                     HMI_CELL_S.stLastLifecycleReceipt := rec;
                     _processes[i].nStopRequestId := UDINT_TO_ULINT(req.nRequestId);
-                    IF NOT rec.bAccepted THEN _stopRejected := TRUE; END_IF
-                ELSE _stopRejected := TRUE; END_IF
+                    IF NOT rec.bAccepted THEN _stopRejected := TRUE; CellRequestFailed(rec.nDiagnosticId, rec.sReason); END_IF
+                ELSE _stopRejected := TRUE; CellRequestFailed(37009, 'Cell stop child request ID unavailable'); END_IF
             END_IF
         END_IF
     END_IF
@@ -404,8 +637,8 @@ FOR i := 1 TO _deviceCount DO
             IF req.nRequestId <> 0 THEN
                 rec := _devices[i].ipDevice.Stop(req);
                 _devices[i].nStopRequestId := req.nRequestId;
-                IF NOT rec.bAccepted THEN _stopRejected := TRUE; END_IF
-            ELSE _stopRejected := TRUE; END_IF
+                IF NOT rec.bAccepted THEN _stopRejected := TRUE; CellRequestFailed(rec.nDiagnosticId, rec.sReason); END_IF
+            ELSE _stopRejected := TRUE; CellRequestFailed(37009, 'Cell stop child request ID unavailable'); END_IF
         END_IF
     END_IF
 END_FOR
@@ -437,8 +670,8 @@ END_VAR
             IF req.nRequestId <> 0 THEN
                 rec := _devices[i].ipDevice.Reset(req);
                 IF rec.bAccepted THEN _devices[i].nResetRequestId := req.nRequestId;
-                ELSE _resetRejected := TRUE; END_IF
-            ELSE _resetRejected := TRUE; END_IF
+                ELSE _resetRejected := TRUE; CellRequestFailed(rec.nDiagnosticId, rec.sReason); END_IF
+            ELSE _resetRejected := TRUE; CellRequestFailed(37012, 'Cell device reset request ID unavailable'); END_IF
         END_IF
     END_FOR
     FOR i := 1 TO _processCount DO
@@ -449,8 +682,8 @@ END_VAR
             IF req.nRequestId <> 0 THEN
                 rec := _processes[i].pProcess^.Reset(req);
                 IF rec.bAccepted THEN _processes[i].nResetRequestId := req.nRequestId;
-                ELSE _resetRejected := TRUE; END_IF
-            ELSE _resetRejected := TRUE; END_IF
+                ELSE _resetRejected := TRUE; CellRequestFailed(rec.nDiagnosticId, rec.sReason); END_IF
+            ELSE _resetRejected := TRUE; CellRequestFailed(37013, 'Cell process reset request ID unavailable'); END_IF
         END_IF
     END_FOR
     RETURN;
@@ -460,14 +693,14 @@ FOR i := 1 TO _deviceCount DO
     IF _devices[i].nResetRequestId <> 0 THEN
         result := _devices[i].ipDevice.GetRequestResult(_devices[i].nResetRequestId);
         IF result.bValid AND (result.eState = E_RequestState.Pending) THEN pending := TRUE;
-        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; END_IF
+        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; CellRequestFailed(result.nDiagnosticId, result.sReason); END_IF
     END_IF
 END_FOR
 FOR i := 1 TO _processCount DO
     IF _processes[i].nResetRequestId <> 0 THEN
         result := _processes[i].pProcess^.GetRequestResult(_processes[i].nResetRequestId);
         IF result.bValid AND (result.eState = E_RequestState.Pending) THEN pending := TRUE;
-        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; END_IF
+        ELSIF NOT result.bValid OR (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN _resetRejected := TRUE; CellRequestFailed(result.nDiagnosticId, result.sReason); END_IF
     END_IF
 END_FOR
 IF NOT pending THEN
@@ -483,22 +716,22 @@ VAR_INPUT
     bRequired : BOOL;
 END_VAR
 VAR
-    st : ST_ComponentStatus;
+    componentStatus : ST_ComponentStatus;
     diag : ST_DiagnosticEntry;
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[st := ip.GetStatus();
-ReadEntry.nID := st.stIdentity.nComponentId;
-ReadEntry.sName := st.stIdentity.sName;
+      <Implementation><ST><![CDATA[componentStatus := ip.GetStatus();
+ReadEntry.nID := componentStatus.stIdentity.nComponentId;
+ReadEntry.sName := componentStatus.stIdentity.sName;
 ReadEntry.bRequired := bRequired;
-ReadEntry.bReady := st.bSetupValid AND st.bConfigValid AND NOT st.bRecoveryPending AND
-    ((st.eState = E_ComponentState.READY) OR (st.eState = E_ComponentState.EXECUTING));
-ReadEntry.bActive := (st.eState = E_ComponentState.STARTING) OR (st.eState = E_ComponentState.EXECUTING) OR
-    (st.eState = E_ComponentState.PAUSING) OR (st.eState = E_ComponentState.PAUSED) OR (st.eState = E_ComponentState.STOPPING);
-ReadEntry.bError := st.bRecoveryPending OR (st.eState = E_ComponentState.FAULTED);
+ReadEntry.bReady := componentStatus.bSetupValid AND componentStatus.bConfigValid AND NOT componentStatus.bRecoveryPending AND
+    ((componentStatus.eState = E_ComponentState.READY) OR (componentStatus.eState = E_ComponentState.EXECUTING));
+ReadEntry.bActive := (componentStatus.eState = E_ComponentState.STARTING) OR (componentStatus.eState = E_ComponentState.EXECUTING) OR
+    (componentStatus.eState = E_ComponentState.PAUSING) OR (componentStatus.eState = E_ComponentState.PAUSED) OR (componentStatus.eState = E_ComponentState.STOPPING);
+ReadEntry.bError := componentStatus.bRecoveryPending OR (componentStatus.eState = E_ComponentState.FAULTED);
 ReadEntry.bWarning := FALSE;
-FOR i := 1 TO st.nDiagnosticCount DO
+FOR i := 1 TO componentStatus.nDiagnosticCount DO
     diag := ip.GetDiagnostic(i);
     IF diag.bValid AND diag.bActive THEN
         IF diag.eSeverity = COMMON.E_Severity.Warning THEN ReadEntry.bWarning := TRUE; END_IF
@@ -541,6 +774,7 @@ FOR i := 1 TO _processCount DO
     ip := _processes[i].pProcess^;
     entry := ReadEntry(ip, i = _selected);
     ex := ReadProcessExecution(i);
+    IF (i = _activeProcess) AND ex.bValid AND (ex.nExecutionId = _cellRequestExecutionId) THEN _cellObservedExecution := ex; END_IF
     // Invalid correlated evidence must not release the active process lock.
     entry.bActive := ExecutionIsActive(ex) OR ((i = _activeProcess) AND NOT ex.bValid);
     entry.bError := entry.bError OR (ex.bValid AND (ex.eState = E_ExecutionState.FAILING));
@@ -604,6 +838,8 @@ IF NOT HMI_CELL_S.bStartPermitted THEN
     ELSIF NOT _requiredReady THEN HMI_CELL_S.sInhibitReason := 'Required device unavailable';
     ELSE HMI_CELL_S.sInhibitReason := 'Process or cell not ready'; END_IF
 END_IF
+HMI_CELL_S.nCellRequestId := _lastCellRequestId;
+HMI_CELL_S.stCellRequestResult := _cellRequests.GetResult(_lastCellRequestId);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReadCellHMI" Id="{93c689e0-8d4f-407b-89c5-63b5c41f526f}" FolderPath="06_HMI\">
@@ -611,6 +847,7 @@ END_IF
 VAR
     c : ST_HMI_CELL_C;
     accepted : BOOL;
+    error : ST_ExecutionError;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_CELL_C;
@@ -622,18 +859,53 @@ HMI_CELL_C.bReset := FALSE;
 HMI_CELL_C.bApplyMode := FALSE;
 HMI_CELL_C.bApplySpeed := FALSE;
 HMI_CELL_C.bSelectProcess := FALSE;
-IF NOT HMI_ControlPermitted() OR (c.nRequestId = 0) OR (c.nRequestId <= HMI_CELL_S.nLastHmiRequestId) THEN RETURN; END_IF
+IF NOT (c.bStart OR c.bStop OR c.bPause OR c.bContinue OR c.bReset OR c.bApplyMode OR c.bApplySpeed OR c.bSelectProcess) THEN RETURN; END_IF // Normal poll: no new command.
+HMI_CELL_S.nLastHmiAttemptId := c.nRequestId;
+IF NOT HMI_ControlPermitted() THEN
+// Rejection 37014: first violated prerequisite; returned through HMI_CELL_S.stLastHmiError.
+HMI_CELL_S.stLastHmiError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+HMI_CELL_S.stLastHmiError.nDeviceCode := 37014;
+HMI_CELL_S.stLastHmiError.sMessage := 'Cell HMI control is disabled or caller ownership is not authorized';
+    HMI_CELL_S.bLastHmiAccepted := FALSE;
+    HMI_RecordRejection(c.nRequestId, 'Cell control', HMI_CELL_S.stLastHmiError); RETURN; END_IF
+IF (c.nRequestId = HMI_CELL_S.nLastHmiRequestId) AND (c.nRequestId <> 0) AND ((c.bStart = _cellLastHmiCommand.bStart) AND (c.bStop = _cellLastHmiCommand.bStop) AND (c.bPause = _cellLastHmiCommand.bPause) AND (c.bContinue = _cellLastHmiCommand.bContinue) AND (c.bReset = _cellLastHmiCommand.bReset) AND (c.bApplyMode = _cellLastHmiCommand.bApplyMode) AND (c.bApplySpeed = _cellLastHmiCommand.bApplySpeed) AND (c.bSelectProcess = _cellLastHmiCommand.bSelectProcess) AND (c.eModeRequest = _cellLastHmiCommand.eModeRequest) AND (c.nProcessSelection = _cellLastHmiCommand.nProcessSelection) AND ((c.lrSpeedOverride = _cellLastHmiCommand.lrSpeedOverride) OR ((c.lrSpeedOverride <> c.lrSpeedOverride) AND (_cellLastHmiCommand.lrSpeedOverride <> _cellLastHmiCommand.lrSpeedOverride)))) THEN
+    // Exact duplicate returns cached admission and ticket without executing or logging again.
+    HMI_CELL_S.bLastHmiAccepted := _cellLastHmiAccepted;
+    HMI_CELL_S.stLastHmiError := _cellLastHmiError;
+    HMI_CELL_S.stLastCellReceipt := _cellLastHmiReceipt; RETURN; END_IF
+IF (c.nRequestId = 0) OR (c.nRequestId <= HMI_CELL_S.nLastHmiRequestId) THEN
+// Rejection 37015: first violated prerequisite; returned through HMI_CELL_S.stLastHmiError.
+HMI_CELL_S.stLastHmiError.eCode := E_ExecutionError.INVALID_REQUEST;
+HMI_CELL_S.stLastHmiError.nDeviceCode := 37015;
+HMI_CELL_S.stLastHmiError.sMessage := 'Cell HMI request ID is zero, stale or collides with a different payload';
+    HMI_CELL_S.bLastHmiAccepted := FALSE;
+    HMI_RecordRejection(c.nRequestId, 'Cell control', HMI_CELL_S.stLastHmiError); RETURN; END_IF
+_cellLastHmiCommand := c;
 HMI_CELL_S.nLastHmiRequestId := c.nRequestId;
 accepted := FALSE;
-IF c.bStop THEN accepted := RequestStop();
-ELSIF c.bReset THEN accepted := RequestReset();
-ELSIF c.bApplyMode THEN accepted := SetMode(c.eModeRequest);
-ELSIF c.bSelectProcess THEN accepted := SelectProcess(c.nProcessSelection);
-ELSIF c.bApplySpeed THEN accepted := SetSpeedOverride(c.lrSpeedOverride);
-ELSIF c.bPause THEN accepted := RequestPause();
-ELSIF c.bContinue THEN accepted := RequestContinue();
-ELSIF c.bStart THEN accepted := RequestStart(); END_IF
+IF c.bStop THEN accepted := RequestStop(stReceipt => HMI_CELL_S.stLastCellReceipt);
+ELSIF c.bReset THEN accepted := RequestReset(stError => error, stReceipt => HMI_CELL_S.stLastCellReceipt);
+ELSIF c.bApplyMode THEN accepted := SetMode(c.eModeRequest, stError => error, stReceipt => HMI_CELL_S.stLastCellReceipt);
+ELSIF c.bSelectProcess THEN accepted := SelectProcess(c.nProcessSelection, stError => error);
+ELSIF c.bApplySpeed THEN accepted := SetSpeedOverride(c.lrSpeedOverride, stError => error);
+ELSIF c.bPause THEN accepted := RequestPause(stError => error, stReceipt => HMI_CELL_S.stLastCellReceipt);
+ELSIF c.bContinue THEN accepted := RequestContinue(stError => error, stReceipt => HMI_CELL_S.stLastCellReceipt);
+ELSIF c.bStart THEN accepted := RequestStart(stError => error, stReceipt => HMI_CELL_S.stLastCellReceipt); END_IF
+IF NOT accepted AND (error.eCode = E_ExecutionError.NONE) AND (LEN(HMI_CELL_S.stLastCellReceipt.sReason) > 0) THEN
+    error.eCode := E_ExecutionError.INVALID_REQUEST;
+    error.nDeviceCode := HMI_CELL_S.stLastCellReceipt.nDiagnosticId;
+    error.sMessage := HMI_CELL_S.stLastCellReceipt.sReason;
+END_IF
 HMI_CELL_S.bLastHmiAccepted := accepted;
+HMI_CELL_S.stLastHmiError := error;
+IF NOT accepted AND (error.eCode <> E_ExecutionError.NONE) THEN
+    // Only a fresh HMI request reaches this point; stale IDs are ignored above.
+    MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'CELL',
+        sMessage := CONCAT(CONCAT(CONCAT('HMI request ', UDINT_TO_STRING(c.nRequestId)), ': '), error.sMessage));
+END_IF
+_cellLastHmiAccepted := HMI_CELL_S.bLastHmiAccepted;
+_cellLastHmiError := HMI_CELL_S.stLastHmiError;
+_cellLastHmiReceipt := HMI_CELL_S.stLastCellReceipt;
 ]]></ST></Implementation>
     </Method>
     <Method Name="Cyclic" Id="{a77ab8d4-a25f-4d6b-80dc-9ef278d62404}" FolderPath="07_Lifecycle\">
@@ -681,13 +953,24 @@ ELSIF NOT _stopLatched THEN
     DrivePauseContinue();
 END_IF
 PollComponents();
+PollCellRequest(stContext.tCycleTime);
 UpdateCellStatus();
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{265b966b-08ce-4354-8d9a-c8961af557ff}" FolderPath="06_HMI\">
       <Declaration><![CDATA[METHOD PROTECTED HMI_ReadControl : BOOL
+VAR
+    unsupportedControl : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Component-level lifecycle buttons are not cell process controls.
+      <Implementation><ST><![CDATA[IF HMI_COMPONENT_C.bStart OR HMI_COMPONENT_C.bStop OR HMI_COMPONENT_C.bReset OR HMI_COMPONENT_C.bRecover THEN
+// Rejection 37016: first violated prerequisite; returned through unsupportedControl.
+unsupportedControl.eCode := E_ExecutionError.NOT_SUPPORTED;
+unsupportedControl.nDeviceCode := 37016;
+unsupportedControl.sMessage := 'Cell process control uses the Cell mailbox; component lifecycle buttons are not supported for Cell';
+HMI_RecordRejection(HMI_COMPONENT_C.nRequestId, 'Cell component control', unsupportedControl);
+END_IF
+// Component-level lifecycle buttons are not cell process controls.
 HMI_COMPONENT_C.bStart := FALSE;
 HMI_COMPONENT_C.bStop := FALSE;
 HMI_COMPONENT_C.bReset := FALSE;
@@ -773,6 +1056,155 @@ NewExecutionControl.nCallerExecutionId := req.nCallerExecutionId;
 NewExecutionControl.nContextId := req.nContextId;
 NewExecutionControl.nExecutionId := nId;
 NewExecutionControl.eControl := eControl;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="BeginCellRequest" Id="{0a2aceff-55d9-4628-8ef8-037ee659ed31}"><Declaration><![CDATA[METHOD PRIVATE BeginCellRequest : ST_RequestReceipt
+VAR_INPUT
+    eType : E_RequestType;
+END_VAR
+VAR
+    active : ST_RequestResult;
+    req : ST_Request;
+    identity : ST_ComponentIdentity;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[active := _cellRequests.Active();
+IF active.bValid AND (active.eType = eType) THEN
+    // Repeated intent while pending returns the same ticket, not another execution or log.
+    BeginCellRequest.bAccepted := TRUE;
+    BeginCellRequest.nRequestId := active.nRequestId; RETURN;
+END_IF
+IF _cellRequestCounter = 16#FFFFFFFF THEN
+    BeginCellRequest.nDiagnosticId := 37001;
+    BeginCellRequest.sReason := 'Cell operation request ID space exhausted'; RETURN;
+END_IF
+identity := GetIdentity();
+_cellRequestCounter := _cellRequestCounter + 1;
+req.nRequestId := _cellRequestCounter;
+req.nCallerId := identity.nComponentId;
+BeginCellRequest := _cellRequests.Submit(req, eType);
+IF BeginCellRequest.bAccepted THEN
+    _lastCellRequestId := req.nRequestId;
+    _cellRequestElapsed := T#0S;
+    _cellRequestExecutionId := _executionId;
+    _cellObservedExecution.bValid := FALSE;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="FailCellRequest" Id="{b1bc6002-74ac-46c4-9f73-82d4bb66f29d}"><Declaration><![CDATA[METHOD PRIVATE FailCellRequest
+VAR_INPUT
+    error : ST_ExecutionError;
+END_VAR
+VAR
+    active : ST_RequestResult;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[active := _cellRequests.Active();
+IF NOT active.bValid THEN RETURN; END_IF // No pending operation: preserve the retained first result.
+IF error.eCode = E_ExecutionError.NONE THEN
+    error.eCode := E_ExecutionError.EXECUTION_ERROR;
+    error.nDeviceCode := 37002;
+    error.sMessage := 'Cell operation failed; subordinate interface supplied no detail';
+END_IF
+IF error.nDeviceCode = 0 THEN error.nDeviceCode := 37002; END_IF
+IF LEN(error.sMessage) = 0 THEN error.sMessage := 'Cell child operation failed; child supplied no detail'; END_IF
+_cellRequests.CompleteWithFailure(E_RequestState.Failed, E_Result.ERROR, error.nDeviceCode, error.sMessage, error);
+MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'CELL',
+    sMessage := CONCAT(CONCAT(CONCAT('Cell request ', UDINT_TO_STRING(active.nRequestId)), ': '), error.sMessage));
+]]></ST></Implementation></Method>
+    <Method Name="CellRequestFailed" Id="{68b4c543-3664-4d31-a6c0-1af0e89dcf1a}"><Declaration><![CDATA[METHOD PRIVATE CellRequestFailed
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+VAR
+    error : ST_ExecutionError;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[error.eCode := E_ExecutionError.EXECUTION_ERROR;
+IF nCode = 37011 THEN error.eCode := E_ExecutionError.TIMEOUT; END_IF
+error.nDeviceCode := nCode;
+error.sMessage := sReason;
+FailCellRequest(error);
+]]></ST></Implementation></Method>
+    <Method Name="GetCellRequestResult" Id="{d47f1650-1779-48df-9419-5c5074adbe26}"><Declaration><![CDATA[METHOD PUBLIC GetCellRequestResult : ST_RequestResult
+VAR_INPUT
+    nRequestId : UDINT;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Read-only ticket lookup; invalid means unknown/expired, never completed.
+GetCellRequestResult := _cellRequests.GetResult(nRequestId);
+]]></ST></Implementation></Method>
+    <Method Name="PollCellRequest" Id="{777914a5-ab6f-45a3-b949-fa8cb28dc394}"><Declaration><![CDATA[METHOD PRIVATE PollCellRequest
+VAR_INPUT
+    tCycleTime : TIME;
+END_VAR
+VAR
+    active : ST_RequestResult;
+    ex : ST_ExecutionControlStatus;
+    done : BOOL;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[active := _cellRequests.Active();
+IF NOT active.bValid THEN RETURN; END_IF // No operation pending; no diagnostic/event.
+IF _cellRequestElapsed < T#24D THEN _cellRequestElapsed := _cellRequestElapsed + tCycleTime; END_IF
+CASE active.eType OF
+    E_RequestType.Start, E_RequestType.Pause, E_RequestType.Resume:
+        ex := _cellObservedExecution;
+        IF _activeProcess <> 0 THEN ex := ReadProcessExecution(_activeProcess); END_IF
+        IF ex.bValid THEN
+            IF ex.bValid AND (ex.nExecutionId = _cellRequestExecutionId) THEN
+                IF (ex.eState = E_ExecutionState.FAILED) OR (ex.eState = E_ExecutionState.REJECTED) OR (ex.eState = E_ExecutionState.ABORTED) THEN
+                    FailCellRequest(ex.stError); RETURN;
+                END_IF
+                IF active.eType = E_RequestType.Pause THEN done := ex.eState = E_ExecutionState.PAUSED;
+                ELSE done := (ex.eState = E_ExecutionState.EXECUTING) OR (ex.eState = E_ExecutionState.COMPLETED); END_IF
+            END_IF
+        END_IF
+    E_RequestType.Stop:
+        done := NOT _stopping AND bMotionFeedbackValid AND NOT bMotionActive;
+    E_RequestType.Reset:
+        done := NOT _resetting AND NOT _resetRejected;
+ELSE
+    CellRequestFailed(37010, 'Unknown cell operation type'); RETURN;
+END_CASE
+IF done THEN
+    // This is control-operation completion, not an inferred process/motion completion.
+    _cellRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
+ELSIF SET_CELL <> 0 THEN
+    IF (SET_CELL^.tOperationTimeout > T#0S) AND (_cellRequestElapsed >= SET_CELL^.tOperationTimeout) THEN
+    // Only the diagnostic ticket terminates; physical stop/recovery supervision continues unchanged.
+    CellRequestFailed(37011, CONCAT('Cell operation confirmation timeout after ', TIME_TO_STRING(SET_CELL^.tOperationTimeout)));
+    END_IF
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="CheckConfig" Id="{9426c257-09bc-4f8d-a09d-d485a67032a1}"><Declaration><![CDATA[METHOD PUBLIC CheckConfig : ST_CheckReport
+VAR_INPUT
+    stConfig : ST_Settings_Base;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[CheckConfig := SUPER^.CheckConfig(stConfig);
+IF NOT CheckConfig.bPassed THEN RETURN; END_IF
+IF SET_CELL = 0 THEN
+    CheckConfig.bPassed := FALSE; CheckConfig.nDiagnosticId := 37017;
+    CheckConfig.sReason := 'Cell settings binding is required'; RETURN;
+END_IF
+IF (SET_CELL^.eDefaultMode <> E_CellMode.None) AND (SET_CELL^.eDefaultMode <> E_CellMode.Manual) AND (SET_CELL^.eDefaultMode <> E_CellMode.Automatic) THEN
+    CheckConfig.bPassed := FALSE; CheckConfig.nDiagnosticId := 37018;
+    CheckConfig.sReason := 'Cell default mode must be None, Manual or Automatic'; RETURN;
+END_IF
+IF NOT F_IsFinite(SET_CELL^.lrDefaultSpeedOverride) THEN
+    CheckConfig.bPassed := FALSE; CheckConfig.nDiagnosticId := 37019;
+    CheckConfig.sReason := 'Cell default speed override must be finite'; RETURN;
+END_IF
+IF SET_CELL^.tOperationTimeout <= T#0S THEN
+    CheckConfig.bPassed := FALSE; CheckConfig.nDiagnosticId := 37020;
+    CheckConfig.sReason := 'Cell operation confirmation timeout must be positive'; RETURN;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="GetHmiCategory" Id="{fb23692c-07f5-4527-a0b0-12a3480bb1c6}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'CELL';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{bb88ba36-3451-422a-827f-4cc122d06661}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'CELL';
 ]]></ST></Implementation>
     </Method>
   </POU>

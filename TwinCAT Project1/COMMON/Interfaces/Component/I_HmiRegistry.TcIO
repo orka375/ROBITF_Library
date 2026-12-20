@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <Itf Name="I_HmiRegistry" Id="{30661eed-7692-457b-b054-42b55ce7a0a3}">
+    <Declaration><![CDATA[INTERFACE I_HmiRegistry
+]]></Declaration>
+
+    <Method Name="Register" Id="{0e887170-fc64-401b-9019-e8dc53a33265}">
+      <Declaration><![CDATA[METHOD Register : BOOL
+VAR_INPUT
+    stDescriptor : ST_HMI_ComponentDescriptor;
+END_VAR
+]]></Declaration>
+    </Method>
+    <Method Name="Relate" Id="{cedfa7fe-54a9-4a2b-8e68-95825532d524}">
+      <Declaration><![CDATA[METHOD Relate : BOOL
+VAR_INPUT
+    nSourceId : UDINT;
+    nTargetId : UDINT;
+    sKind : STRING(24);
+END_VAR
+]]></Declaration>
+    </Method>
+  </Itf>
+</TcPlcObject>

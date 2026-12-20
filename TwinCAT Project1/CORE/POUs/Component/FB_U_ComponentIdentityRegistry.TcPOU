@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <POU Name="FB_U_ComponentIdentityRegistry" Id="{38c02ec6-57e6-4640-a61d-bdb5f5db3efe}">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_U_ComponentIdentityRegistry
+VAR_OUTPUT
+    nCount : UINT;
+    aEntries : ARRAY[1..1024] OF ST_ComponentIdentityEntry;
+    sDiagnostic : STRING(255);
+END_VAR
+VAR _nextAutoId : UDINT := 16#40000000; END_VAR
+]]></Declaration>
+<Implementation><ST><![CDATA[// Passive identity table; never schedules or invokes components.
+]]></ST></Implementation>
+    <Method Name="Acquire" Id="{f533ca42-0796-438d-8473-c0c6e5c8d0e3}">
+      <Declaration><![CDATA[METHOD PUBLIC Acquire : UDINT
+VAR_INPUT
+    sInstancePath : STRING(511);
+    nRequestedId : UDINT;
+    bAllowOverride : BOOL;
+END_VAR
+VAR i, slot, attempt : UINT; candidate : UDINT; used : BOOL; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[sDiagnostic := '';
+IF (sInstancePath = '') OR (LEN(sInstancePath) >= 511) THEN
+    sDiagnostic := 'Component instance path is unavailable or truncated'; RETURN;
+END_IF
+FOR i := 1 TO nCount DO
+    IF aEntries[i].sInstancePath = sInstancePath THEN slot := i;
+    ELSIF (nRequestedId <> 0) AND (aEntries[i].nComponentId = nRequestedId) THEN
+        sDiagnostic := 'Component ID is already reserved by another instance'; RETURN;
+    END_IF
+END_FOR
+IF slot <> 0 THEN
+    IF (nRequestedId = 0) OR (aEntries[slot].nComponentId = nRequestedId) THEN
+        Acquire := aEntries[slot].nComponentId; RETURN;
+    END_IF
+    IF NOT bAllowOverride THEN sDiagnostic := 'Configured component identity cannot be rebound'; RETURN; END_IF
+    aEntries[slot].nComponentId := nRequestedId;
+    Acquire := nRequestedId; RETURN;
+END_IF
+IF nCount >= 1024 THEN sDiagnostic := 'Component identity registry capacity exceeded (1024)'; RETURN; END_IF
+candidate := nRequestedId;
+IF candidate = 0 THEN
+    // Start above the legacy application ID range. Explicit IDs are checked and skipped.
+    FOR attempt := 1 TO 1025 DO
+        candidate := _nextAutoId;
+        IF candidate = 16#FFFFFFFF THEN _nextAutoId := 16#40000000;
+        ELSE _nextAutoId := candidate + 1; END_IF
+        used := FALSE;
+        FOR i := 1 TO nCount DO
+            IF aEntries[i].nComponentId = candidate THEN used := TRUE; EXIT; END_IF
+        END_FOR
+        IF NOT used THEN EXIT; END_IF
+    END_FOR
+    IF used THEN sDiagnostic := 'No automatic component ID available'; RETURN; END_IF
+END_IF
+nCount := nCount + 1;
+aEntries[nCount].nComponentId := candidate;
+aEntries[nCount].sInstancePath := sInstancePath;
+Acquire := candidate;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

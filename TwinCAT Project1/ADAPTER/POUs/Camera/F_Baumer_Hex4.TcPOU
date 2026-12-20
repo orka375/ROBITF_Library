@@ -11,9 +11,23 @@ VAR
     idx, pos : INT;
     ch       : STRING(1);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[F_Baumer_Hex4 := 16#FFFFFFFF;
-IF LEN(sHex) <> 4 THEN RETURN;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+F_Baumer_Hex4 := 16#FFFFFFFF;
+IF LEN(sHex) <> 4 THEN
+// Rejection 29420: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29420;
+stDiagnostic.sMessage := 'Hexadecimal Baumer field must contain exactly four characters';
+END_IF
+RETURN;
 END_IF
 F_Baumer_Hex4 := 0;
 FOR idx       := 1 TO 4 DO
@@ -22,6 +36,13 @@ FOR idx       := 1 TO 4 DO
     IF pos = 0 THEN pos := FIND('0123456789abcdef', ch);
     END_IF
     IF pos = 0 THEN F_Baumer_Hex4 := 16#FFFFFFFF;
+// Rejection 29421: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29421;
+stDiagnostic.sMessage := CONCAT('Baumer field contains a non-hexadecimal character: ', sHex);
+END_IF
+
         RETURN;
     END_IF
     F_Baumer_Hex4 := F_Baumer_Hex4 * 16 + INT_TO_UDINT(pos - 1);

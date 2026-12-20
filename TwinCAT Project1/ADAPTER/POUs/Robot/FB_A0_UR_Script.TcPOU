@@ -208,6 +208,10 @@ CASE nState OF
         bCloseExecute := TRUE;
         bCloseStarted := FALSE;
         nState        := 30;
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+bError := TRUE; nErrorID := 16#E2FF; sErrorText := 'Unknown URScript transport state'; bSendRequest := FALSE; IF bConnected THEN bCloseExecute := TRUE; bCloseStarted := FALSE; nState := 30; ELSE bBusy := FALSE; nState := 0; END_IF
 END_CASE
 ]]></ST>
     </Implementation>
@@ -225,11 +229,24 @@ VAR
     n : UDINT;
     i : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[AppendLine := FALSE;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+AppendLine := FALSE;
 IF (nState <> 0) OR bSendRequest THEN
-    RETURN;
+// Rejection 25101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.BUSY;
+stDiagnostic.nDeviceCode := 25101;
+stDiagnostic.sMessage := 'Script buffer cannot be edited while connect/send/close or a send request is pending';
+END_IF
+RETURN;
 END_IF
 
 p := ADR(sLine);
@@ -243,6 +260,13 @@ IF (nScriptLen + n + 1) > SIZEOF(aScript) THEN
     bError     := TRUE;
     nErrorID   := 16#E202;
     sErrorText := 'URScript buffer overflow';
+// Rejection 25102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 25102;
+stDiagnostic.sMessage := 'Appending this script line exceeds fixed script buffer capacity';
+END_IF
+
     RETURN;
 END_IF
 IF n > 0 THEN
@@ -273,36 +297,74 @@ END_VAR
     </Property>
     <Method Name="ClearScript" Id="{c87b349a-5123-44a0-aac0-000000000bbf}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC ClearScript : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (nState = 0) AND NOT bSendRequest THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (nState = 0) AND NOT bSendRequest AND NOT bBusy THEN
+    // Reset must succeed before the accepted clear mutates the buffer.
+    IF NOT ResetError(stDiagnostic => stDiagnostic) THEN RETURN; END_IF
     nScriptLen := 0;
-    ResetError();
     ClearScript := TRUE;
 ELSE
     ClearScript := FALSE;
+END_IF
+IF NOT ClearScript THEN
+// Rejection 25103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 25103;
+stDiagnostic.sMessage := 'Script buffer cannot be cleared while transport/send is pending';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="ResetError" Id="{c87b349a-5123-44a0-aac0-000000000bc0}" FolderPath="03_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ResetError : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ResetError := (nState = 0) AND NOT bSendRequest AND NOT bBusy;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+ResetError := (nState = 0) AND NOT bSendRequest AND NOT bBusy;
 IF ResetError THEN
     bError     := FALSE;
     nErrorID   := 0;
     sErrorText := '';
+END_IF
+IF NOT ResetError THEN
+// Rejection 25104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 25104;
+stDiagnostic.sMessage := 'Script error reset requires idle transport and no queued or active send';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="SendBuffered" Id="{c87b349a-5123-44a0-aac0-000000000bc1}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SendBuffered : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bEnable
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bEnable
     AND (nState = 0)
     AND NOT bSendRequest
     AND NOT bError
@@ -311,6 +373,14 @@ END_IF
     SendBuffered := TRUE;
 ELSE
     SendBuffered := FALSE;
+END_IF
+IF NOT SendBuffered THEN
+// Rejection 25105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 25105;
+stDiagnostic.sMessage := 'Script send requires enabled idle transport, no queued send/error and a nonempty script buffer';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>

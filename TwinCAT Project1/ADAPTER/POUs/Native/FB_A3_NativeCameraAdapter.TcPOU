@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A3_NativeCameraAdapter" Id="{af64b3c9-82d1-4e95-a731-000000000016}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A3_NativeCameraAdapter EXTENDS FB_F2_Communication
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A3_NativeCameraAdapter EXTENDS FB_F2_Communication
 
 VAR_INPUT
     bTransportBound : BOOL;
@@ -23,7 +24,7 @@ VAR
     _sequence : UDINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="02_Lifecycle" Id="{c6f02612-1412-4000-8000-0000000002bd}" />
     <Folder Name="03_Commands" Id="{c6f02612-1412-4000-8000-0000000002be}" />
@@ -46,6 +47,11 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadFeedback : ST_CommFeedback
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadFeedback := _snapshot.stFeedback;
+// Do not expose an unrelated earlier native rejection as this operation's cause.
+IF (_snapshot.nRejectedSequence <> 0) AND (_snapshot.nRejectedSequence = stNativeOut.nSequence) THEN
+    HW_ReadFeedback.nOperationSequence := _snapshot.nRejectedSequence;
+    HW_ReadFeedback.stOperationError := _snapshot.stRejection;
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_ReadControllerStatus" Id="{af64b3c9-82d1-4e95-a731-000000000019}" FolderPath="04_Status\">
@@ -58,6 +64,15 @@ END_IF
       <Declaration><![CDATA[METHOD PUBLIC HW_ReadCommandStatus : ST_CommandStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[HW_ReadCommandStatus := _snapshot.stCommand;
+IF (_snapshot.nRejectedSequence <> 0) AND (_snapshot.nRejectedSequence = stNativeOut.nSequence)
+    AND (stNativeOut.eAction = E_NativeAction.Command) AND (_snapshot.stRejection.eCode <> E_ExecutionError.NONE) THEN
+    // Rejected publication never proves native execution or successful completion.
+    HW_ReadCommandStatus.nCommandID := stNativeOut.nCommandId;
+    HW_ReadCommandStatus.bValid := _snapshot.stController.bConnected;
+    HW_ReadCommandStatus.eState := E_NativeCommandState.eFailed;
+    HW_ReadCommandStatus.nErrorId := _snapshot.stRejection.nDeviceCode;
+    HW_ReadCommandStatus.sReason := _snapshot.stRejection.sMessage;
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="PublishNative" Id="{af64b3c9-82d1-4e95-a731-00000000001b}" FolderPath="07_Internal\">
@@ -65,13 +80,34 @@ END_IF
 VAR_INPUT
     stRequest : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bTransportBound OR (_sequence = 16#FFFFFFFF) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bTransportBound OR (_sequence = 16#FFFFFFFF) THEN
+// Rejection 17101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.BUSY;
+stDiagnostic.nDeviceCode := 17101;
+stDiagnostic.sMessage := 'Native transport binding is missing or publication sequence exhausted';
+END_IF
+RETURN;
 END_IF
 // Stop/abort may supersede ordinary unaccepted requests. Never overwrite a pending stop with normal work.
 IF (_sequence <> 0) AND (_snapshot.nAcceptedSequence <> _sequence) THEN
     IF (stNativeOut.eAction = E_NativeAction.Stop) OR ((stRequest.eAction <> E_NativeAction.Stop)
-        AND (stRequest.eAction <> E_NativeAction.Abort)) THEN RETURN;
+        AND (stRequest.eAction <> E_NativeAction.Abort)) THEN
+// Rejection 17102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.BUSY;
+stDiagnostic.nDeviceCode := 17102;
+stDiagnostic.sMessage := 'Unaccepted native stop/request owns the publication slot';
+END_IF
+RETURN;
     END_IF
 END_IF
 _sequence             := _sequence + 1;
@@ -87,10 +123,13 @@ MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'ADAPTER',
 VAR
     req : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[req.eAction                           := E_NativeAction.Connect;
 HW_Connect                            := E_Result.FAILURE;
-IF PublishNative(req) THEN HW_Connect := E_Result.SUCCESS;
+IF PublishNative(req, stDiagnostic => stDiagnostic) THEN HW_Connect := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -99,10 +138,13 @@ END_IF
 VAR
     req : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[req.eAction                              := E_NativeAction.Disconnect;
 HW_Disconnect                            := E_Result.FAILURE;
-IF PublishNative(req) THEN HW_Disconnect := E_Result.SUCCESS;
+IF PublishNative(req, stDiagnostic => stDiagnostic) THEN HW_Disconnect := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -111,10 +153,15 @@ END_IF
 VAR
     req : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[req.eAction                                      := E_NativeAction.Reset;
+      <Implementation><ST><![CDATA[req.eRecoveryAction := E_ErrorRecovery.ResetError;
+req.nRecoveryActionSequence := _sequence + 1;
+req.eAction                                      := E_NativeAction.Reset;
 HW_ResetCommunication                            := E_Result.FAILURE;
-IF PublishNative(req) THEN HW_ResetCommunication := E_Result.SUCCESS;
+IF PublishNative(req, stDiagnostic => stDiagnostic) THEN HW_ResetCommunication := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -129,14 +176,42 @@ END_VAR
 VAR
     empty : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_PrepareCommand := E_Result.FAILURE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_PrepareCommand := E_Result.FAILURE;
 _prepared         := empty;
-IF NOT bTransportBound OR (CmdID = 0) OR (Settings.ID <> CmdID) OR NOT HW_SupportsCommand(Cmd) THEN RETURN;
+IF NOT bTransportBound OR (CmdID = 0) OR (Settings.ID <> CmdID) OR NOT HW_SupportsCommand(Cmd) THEN
+// Rejection 17103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17103;
+stDiagnostic.sMessage := 'Native prepare requires bound transport, nonzero matching IDs and a supported command';
 END_IF
-IF _snapshot.stCommand.bValid AND (_snapshot.stCommand.nCommandID = CmdID) THEN RETURN;
+RETURN;
 END_IF
-IF NOT Encode(Cmd, Settings, _prepared) THEN RETURN;
+IF _snapshot.stCommand.bValid AND (_snapshot.stCommand.nCommandID = CmdID) THEN
+// Rejection 17104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17104;
+stDiagnostic.sMessage := 'Native command ID was already reported by the transport';
+END_IF
+RETURN;
+END_IF
+IF NOT Encode(Cmd, Settings, _prepared, stDiagnostic => stDiagnostic) THEN
+// Rejection 17105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17105;
+stDiagnostic.sMessage := 'Native encoder rejected command parameters';
+END_IF
+RETURN;
 END_IF
 _prepared.nCommandId := CmdID;
 _prepared.eAction    := E_NativeAction.Command;
@@ -148,11 +223,25 @@ HW_PrepareCommand    := E_Result.SUCCESS;
 VAR_INPUT
     CmdID : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_StartCommand := E_Result.FAILURE;
-IF (CmdID = 0) OR (_prepared.nCommandId <> CmdID) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_StartCommand := E_Result.FAILURE;
+IF (CmdID = 0) OR (_prepared.nCommandId <> CmdID) THEN
+// Rejection 17108: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 17108;
+stDiagnostic.sMessage := 'Native start ID must be nonzero and match the prepared command';
 END_IF
-IF PublishNative(_prepared) THEN _prepared.nCommandId := 0;
+RETURN;
+END_IF
+IF PublishNative(_prepared, stDiagnostic => stDiagnostic) THEN _prepared.nCommandId := 0;
     HW_StartCommand := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
@@ -166,11 +255,14 @@ END_VAR
 VAR
     req : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[req.eAction                                := E_NativeAction.Abort;
 req.nCommandId                             := CmdID;
 HW_AbortCommand                            := E_Result.FAILURE;
-IF PublishNative(req) THEN HW_AbortCommand := E_Result.SUCCESS;
+IF PublishNative(req, stDiagnostic => stDiagnostic) THEN HW_AbortCommand := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -184,14 +276,28 @@ END_VAR
 VAR_IN_OUT
     stEncoded : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Encode := FALSE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+Encode := FALSE;
+// Rejection 17109: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17109;
+stDiagnostic.sMessage := 'Native adapter has no command encoder implementation';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetNativeCameraResponse" Id="{af64b3c9-82d1-4e95-a731-000000000023}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetNativeCameraResponse : ST_CameraResponse
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF bTransportBound THEN GetNativeCameraResponse := _snapshot.stCamera;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF bTransportBound THEN GetNativeCameraResponse := _snapshot.stCamera;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -205,22 +311,50 @@ END_VAR
 VAR
     req : ST_NativeRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_RequestRecoveryAction := E_Result.FAILURE;
-IF (nActionSequence = 0) OR NOT SupportsRecoveryAction(eAction) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_RequestRecoveryAction := E_Result.FAILURE;
+IF (nActionSequence = 0) OR NOT SupportsRecoveryAction(eAction) THEN
+// Rejection 17110: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 17110;
+stDiagnostic.sMessage := 'Native recovery requires a nonzero action sequence and supported action';
+END_IF
+RETURN;
 END_IF
 CASE eAction OF
     E_ErrorRecovery.ResetError : req.eAction := E_NativeAction.Reset;
     E_ErrorRecovery.UnlockProtectiveStop, E_ErrorRecovery.RestartSafety:
-        IF NOT HW_ExternalConditionConfirmed(eAction) THEN RETURN;
+        IF NOT HW_ExternalConditionConfirmed(eAction) THEN
+// Rejection 17111: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 17111;
+stDiagnostic.sMessage := 'Recovery requires independently confirmed external conditions';
+END_IF
+RETURN;
         END_IF
         req.eAction := E_NativeAction.Recovery;
 
-    ELSE RETURN;
+    ELSE
+// Rejection 17112: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17112;
+stDiagnostic.sMessage := 'Unsupported native recovery action';
+END_IF
+RETURN;
 END_CASE
 req.eRecoveryAction                                 := eAction;
 req.nRecoveryActionSequence                         := nActionSequence;
-IF PublishNative(req) THEN HW_RequestRecoveryAction := E_Result.SUCCESS;
+IF PublishNative(req, stDiagnostic => stDiagnostic) THEN HW_RequestRecoveryAction := E_Result.SUCCESS;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -230,8 +364,10 @@ VAR_INPUT
     eAction : E_ErrorRecovery;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SupportsRecoveryAction := FALSE;
-IF NOT bTransportBound THEN RETURN;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+SupportsRecoveryAction := FALSE;
+IF NOT bTransportBound THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 CASE eAction OF
     E_ErrorRecovery.ResetError         : SupportsRecoveryAction := bNativeResetSupported;

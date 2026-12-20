@@ -16,7 +16,7 @@ STRUCT
     bValue : BOOL;
     fValue : LREAL;
     nValue : DINT;
-    bUseJoints : BOOL;
+    bUseJoints : BOOL; // Deprecated: TRUE is explicitly rejected. Use stTarget.eJointMode + its own stJoints/bJointsValid.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

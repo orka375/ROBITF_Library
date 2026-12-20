@@ -14,6 +14,7 @@ STRUCT
     bFeedbackValid      : BOOL; // Native stop feedback is trustworthy
     bStandstillVerified : BOOL; // Independent, current device standstill evidence
     nErrorId            : UDINT;
+    sReason : STRING(255); // Stop-generation-correlated failure detail.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

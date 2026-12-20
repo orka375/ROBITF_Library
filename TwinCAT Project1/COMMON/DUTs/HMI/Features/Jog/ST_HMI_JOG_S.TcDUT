@@ -4,6 +4,13 @@
     <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
 TYPE ST_HMI_JOG_S :
 STRUCT
+    bEmergencyStop : BOOL;
+    bInCollision : BOOL;
+    stJointMin : ST_Joint6;
+    stJointMax : ST_Joint6;
+    bJointLimitsValid : BOOL;
+    stDisplayPose : ST_Pose;
+    bDisplayPoseValid : BOOL;
     bOperational : BOOL;
     bMoving : BOOL;
     bMotionOwned : BOOL;
@@ -16,9 +23,15 @@ STRUCT
     stActiveFramePose : ST_Pose;
     bActiveFrameValid : BOOL;
     nActiveDirection : UINT;
-    sLastReject : STRING(80);
+    sLastReject : STRING(255);
+    nFailedCommandId : UINT;
+    nCommandErrorId : UDINT;
     bHmiWatchdogValid : BOOL;
     bLastAccepted : BOOL;
+    nLastControlRequestId : UDINT;
+    stControlDiagnostic : ST_ExecutionError; // Correlated by nLastControlRequestId.
+    nLastCustomFrameRequestId : UDINT; // Correlation for the asynchronous host confirmation.
+    stCustomFrameDiagnostic : ST_ExecutionError;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <GVL Name="GVL_COMPONENTS" Id="{c900c46e-9e41-4941-9101-0ee79361e9a6}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL
+    // No component pointers: Online Change cannot leave stale object references here.
+    IdentityRegistry : FB_U_ComponentIdentityRegistry;
+    {attribute 'hide'}
+    aTaskCycles : ARRAY[1..256] OF ST_ComponentTaskCycle;
+END_VAR
+]]></Declaration>
+
+  </GVL>
+</TcPlcObject>

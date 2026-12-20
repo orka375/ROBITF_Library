@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Comm_Baumer" Id="{af64b3c9-82d1-4e95-a731-00000000002f}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Comm_Baumer EXTENDS FB_A3_NativeCameraAdapter
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A4_Comm_Baumer EXTENDS FB_A3_NativeCameraAdapter
 VAR_INPUT
     SET_BAUMER : POINTER TO ST_Settings_Comm_Baumer;
 END_VAR
@@ -10,7 +11,7 @@ VAR_INPUT
     sTxTerminator : STRING(8) := '$R$L';
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000006}" />
     <Folder Name="05_Protocol" Id="{7eec2abd-72f5-4f17-8925-000000000007}" />
@@ -42,12 +43,26 @@ VAR
     digit, i : INT;
     hex      : STRING(4);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eCommand OF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+CASE eCommand OF
     E_Commands.Measure : stEncoded.sTelegram := CONCAT('TR', ReadTxTerminator());
     E_Commands.SwitchScene:
         // Scene number independent of command correlation ID.
-        IF (stSettings.nValue < 1) OR (stSettings.nValue > 255) THEN RETURN;
+        IF (stSettings.nValue < 1) OR (stSettings.nValue > 255) THEN
+// Rejection 17210: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17210;
+stDiagnostic.sMessage := 'Baumer scene ID must be 1..255';
+END_IF
+RETURN;
         END_IF
         job   := INT_TO_UDINT(stSettings.nValue);
         FOR i := 1 TO 4 DO
@@ -57,7 +72,14 @@ END_VAR
         END_FOR
         stEncoded.sTelegram := CONCAT(CONCAT('SJ', hex), ReadTxTerminator());
 
-    ELSE RETURN;
+    ELSE
+// Rejection 17211: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17211;
+stDiagnostic.sMessage := 'Baumer supports Measure and SwitchScene commands only';
+END_IF
+RETURN;
 END_CASE
 Encode := TRUE;
 ]]></ST></Implementation>
@@ -76,6 +98,8 @@ IF stError.eSource = E_ErrorSource.Communication THEN
     CategorizeError.aRecovery[3]   := E_ErrorRecovery.ResetError;
     CategorizeError.nRecoverySteps := 3;
 END_IF
+// Vendor/transport text is the root cause; classification must not replace it.
+IF LEN(stError.sDescription) > 0 THEN CategorizeError.sDescription := stError.sDescription; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000091}">

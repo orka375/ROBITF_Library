@@ -9,6 +9,9 @@ VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="MoveRelative" Id="{d2d34f01-2c80-4bea-ae42-000000000068}">
@@ -16,6 +19,9 @@ END_VAR
 VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

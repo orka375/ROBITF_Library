@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_Communication" Id="{b77b901e-415b-43ea-b5c0-000000000001}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_Communication EXTENDS FB_F1_Feature IMPLEMENTS I_Communication
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_Communication EXTENDS FB_F1_Feature IMPLEMENTS I_Communication
 VAR_INPUT
     SET_C : POINTER TO ST_Settings_Comm;
 END_VAR
@@ -66,8 +67,7 @@ VAR
     _effectiveContinuation : E_ContinuationPolicy;
     _manualConfirmed       : BOOL;
     _multipleFaults        : BOOL;
-    _autoAttempts          : UINT;
-    _autoDelay             : TIME;
+    _autoRecoverySubmitted : BOOL;
     _autoRequestId         : UDINT       := 16#A0000000;
 END_VAR
 
@@ -84,7 +84,7 @@ VAR_OUTPUT
     HMI_COMMUNICATION_C : ST_HMI_COMMUNICATION_C;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000008e}" />
     <Folder Name="02_Connection" Id="{7eec2abd-72f5-4f17-8925-00000000008f}" />
@@ -107,7 +107,9 @@ END_VAR
                                  AND (stConfig.tCommandStartTimeout > T#0S) AND (stConfig.tCommandExecutionTimeout >= T#0S)
                                  AND (stConfig.tFeedbackTimeout > T#0S) AND (stConfig.tSynchronizationTimeout > T#0S)
                                  AND (stConfig.tRecoveryTimeout > T#0S) AND (stConfig.tControllerResetTimeout > T#0S);
-IF NOT CheckConnectionConfig.bPassed THEN CheckConnectionConfig.sReason := 'Invalid communication timeout';
+IF NOT CheckConnectionConfig.bPassed THEN // Check rejection 28019: stable condition code accompanies the explicit reason.
+CheckConnectionConfig.nDiagnosticId := 28019;
+CheckConnectionConfig.sReason := 'Invalid communication timeout';
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -119,7 +121,7 @@ VAR_INPUT
 END_VAR
 
 VAR
-    check : ST_CheckReport;
+    checkReport : ST_CheckReport;
     base  : ST_Settings_Base;
     effective : ST_Settings_Comm;
 END_VAR
@@ -127,15 +129,17 @@ END_VAR
       <Implementation><ST><![CDATA[ConfigConnection.nRequestId := stRequest.nRequestId;
 effective := stConfig;
 IF SET_C <> 0 THEN effective := SET_C^; END_IF
-check := CheckConnectionConfig(effective);
-IF NOT check.bPassed OR _commandActive OR _unresolved OR (_connection <> E_CommState.eDisconnected)
+checkReport := CheckConnectionConfig(effective);
+IF NOT checkReport.bPassed OR _commandActive OR _unresolved OR (_connection <> E_CommState.eDisconnected)
     OR (_configRequestId <> 0) OR _wantConnected THEN
-    ConfigConnection.sReason := 'Communication must be disconnected and reconciled';
+    // 10012: request prerequisite violated; receipt retains ID and reason for the caller.
+ConfigConnection.nDiagnosticId := 10012;
+// Check rejection 28020: stable condition code accompanies the explicit reason.
+ConfigConnection.nDiagnosticId := 28020;
+ConfigConnection.sReason := 'Communication must be disconnected and reconciled';
     RETURN;
 END_IF
-base.bAutoConfigure                               := effective.bAutoConfigure;
-base.nMaxAutoRecoveryAttempts                     := effective.nMaxAutoRecoveryAttempts;
-base.tAutoRecoveryRetryDelay                      := effective.tAutoRecoveryRetryDelay;
+base := GetBaseSettings();
 ConfigConnection                                  := SUPER^.Config(stRequest, base);
 IF ConfigConnection.bAccepted THEN _candidateComm := effective;
     _configRequestId := stRequest.nRequestId;
@@ -189,43 +193,66 @@ VAR
     status : ST_RequestResult;
     known  : BOOL;
 END_VAR
+VAR
+    planDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[QueueLink.nRequestId                    := stRequest.nRequestId;
 status                                  := SUPER^.GetRequestResult(stRequest.nRequestId);
-IF status.bValid THEN QueueLink.sReason := 'Request ID already used by lifecycle';
+IF status.bValid THEN // 10013: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10013;
+QueueLink.sReason := 'Request ID already used by lifecycle';
     RETURN;
 END_IF
 IF NOT _commConfigured OR (_commandActive AND (eType <> E_RequestType.Recover)) OR (_unresolved AND (eType
     = E_RequestType.Disconnect)) THEN
-    QueueLink.sReason := 'Communication not configured or command unresolved';
+    // 10014: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10014;
+QueueLink.sReason := 'Communication not configured or command unresolved';
     RETURN;
 END_IF
 IF (eType <> E_RequestType.Recover)
-    AND NOT LinkChangeAllowed() THEN QueueLink.sReason := 'Device termination not reconciled';
+    AND NOT LinkChangeAllowed() THEN // 10015: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10015;
+QueueLink.sReason := 'Device termination not reconciled';
     RETURN;
 END_IF
 IF (eType = E_RequestType.Recover) AND (GetState()
-    = E_ComponentState.EXECUTING) THEN QueueLink.sReason := 'Stop or fault before recovery';
+    = E_ComponentState.EXECUTING) THEN // 10016: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10016;
+QueueLink.sReason := 'Stop or fault before recovery';
     RETURN;
 END_IF
-IF (eType = E_RequestType.Recover) AND _planOverflow THEN QueueLink.sReason := 'Error plan capacity exceeded';
+IF (eType = E_RequestType.Recover) AND _planOverflow THEN // 10017: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10017;
+QueueLink.sReason := 'Error plan capacity exceeded';
     RETURN;
 END_IF
 IF (eType = E_RequestType.Recover) AND _errorPending
-    AND NOT ValidateRecoveryPlans() THEN QueueLink.sReason := 'Unsupported recovery action';
+    AND NOT ValidateRecoveryPlans(stDiagnostic => planDiagnostic) THEN // 10018: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := planDiagnostic.nDeviceCode;
+QueueLink.sReason := planDiagnostic.sMessage;
+IF QueueLink.nDiagnosticId = 0 THEN QueueLink.nDiagnosticId := 10018; END_IF
+IF LEN(QueueLink.sReason) = 0 THEN QueueLink.sReason := 'Recovery plan validation failed; validator supplied no detail'; END_IF
     RETURN;
 END_IF
 IF (eType = E_RequestType.Recover) AND _errorPending AND (_errorState
     <> E_ErrorProcessingState.WaitAuthorization) AND (_errorState
-    <> E_ErrorProcessingState.Failed) THEN QueueLink.sReason := 'Reaction not confirmed';
+    <> E_ErrorProcessingState.Failed) THEN // 10019: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10019;
+QueueLink.sReason := 'Reaction not confirmed';
     RETURN;
 END_IF
 IF (eType = E_RequestType.Recover) AND _errorPending AND (_errorPolicy.eRecoveryMode
     = E_RecoveryMode.ManualActionRequired)
-    AND NOT _manualConfirmed THEN QueueLink.sReason := 'Manual intervention confirmation required';
+    AND NOT _manualConfirmed THEN // 10020: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10020;
+QueueLink.sReason := 'Manual intervention confirmation required';
     RETURN;
 END_IF
-IF _errorPending AND (eType = E_RequestType.Disconnect) THEN QueueLink.sReason := 'Error recovery pending';
+IF _errorPending AND (eType = E_RequestType.Disconnect) THEN // 10021: request prerequisite violated; receipt retains ID and reason for the caller.
+QueueLink.nDiagnosticId := 10021;
+QueueLink.sReason := 'Error recovery pending';
     RETURN;
 END_IF
 known                                                := _linkRequests.IsKnown(stRequest.nRequestId);
@@ -242,7 +269,8 @@ VAR_INPUT
     nRequestId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetRequestResult                                     := _linkRequests.GetResult(nRequestId);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetRequestResult                                     := _linkRequests.GetResult(nRequestId);
 IF NOT GetRequestResult.bValid THEN GetRequestResult := SUPER^.GetRequestResult(nRequestId);
 END_IF
 ]]></ST></Implementation>
@@ -250,13 +278,15 @@ END_IF
     <Method Name="GetConnectionState" Id="{b77b901e-415b-43ea-b5c0-00000000000a}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC GetConnectionState : E_CommState
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetConnectionState := _connection;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetConnectionState := _connection;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetControllerStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000b}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetControllerStatus : ST_ControllerStatus
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetControllerStatus                                         := _controller;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetControllerStatus                                         := _controller;
 IF NOT _feedbackFresh THEN GetControllerStatus.bOperational := FALSE;
     GetControllerStatus.bControllerReady := FALSE;
 END_IF
@@ -265,7 +295,8 @@ END_IF
     <Method Name="GetCommandStatus" Id="{b77b901e-415b-43ea-b5c0-00000000000c}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCommandStatus : ST_CommandStatus
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetCommandStatus := _native;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetCommandStatus := _native;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetCommandResult" Id="{b77b901e-415b-43ea-b5c0-00000000000d}" FolderPath="04_Status\">
@@ -274,7 +305,8 @@ VAR_INPUT
     nCommandId : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _result.bValid AND (_result.nCommandId = nCommandId) THEN GetCommandResult := _result;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _result.bValid AND (_result.nCommandId = nCommandId) THEN GetCommandResult := _result;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -299,10 +331,24 @@ END_VAR
 
 VAR
     empty : ST_CommandResult;
+    blankError : ST_ExecutionError;
+END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Per-invocation result; capture when FALSE.
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SubmitCommand := FALSE;
-IF NOT CanAcceptCommand(stCommand) THEN RETURN;
+stError := blankError;
+// Preserve virtual admission checks, including unit-specific motion authorization.
+IF NOT CanAcceptCommand(stCommand) THEN
+    stError := CheckCommandAdmission(stCommand);
+    IF stError.eCode = E_ExecutionError.NONE THEN
+        stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+        stError.nDeviceCode := 2212;
+        stError.sMessage := 'Derived communication admission rejected; derived validator supplied no detail';
+    END_IF
+    // No native work was queued; synchronous output belongs to this call and command.
+    RETURN;
 END_IF
 _interrupted.bAuthorized := FALSE;
 _command                 := stCommand;
@@ -360,11 +406,21 @@ ProcessFeedbackFreshness(stContext.tCycleTime);
 _native                                                                 := HW_ReadCommandStatus();
 IF NOT _controller.bConnected OR NOT _feedbackFresh THEN _native.bValid := FALSE;
 END_IF
+// Retain matching native failure before error reactions/lifecycle consequences run.
+// This only captures diagnostic evidence and does not assert termination or stop.
+IF _commandActive AND _startIssued AND _native.bValid AND (_native.nCommandID = _command.stSettings.ID)
+    AND ((_native.eState = E_NativeCommandState.eFailed) OR (_native.eState = E_NativeCommandState.eError))
+    AND NOT NativeInterruptionExpected(_native.nErrorId, _native.sReason)
+    AND (LEN(_result.sReason) = 0) THEN
+    _result.nErrorId := _native.nErrorId;
+    _result.sReason := _native.sReason;
+    IF LEN(_result.sReason) = 0 THEN _result.sReason := 'Native command failed; transport supplied no detail'; END_IF
+END_IF
 UpdateInterruptedOutcome();
 ProcessDeviceFeedback(stContext.tCycleTime);
 ProcessErrors();
 ProcessReaction(stContext.tCycleTime);
-ProcessAutomaticRecovery(stContext.tCycleTime);
+ProcessAutomaticRecovery();
 previousConnection := _connection;
 ProcessLink(stContext.tCycleTime);
 IF _connection <> previousConnection THEN
@@ -415,9 +471,16 @@ END_VAR
 VAR
     cfgLive : ST_Settings_Comm;
 END_VAR
+VAR
+    nativeDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
 reqres := _linkRequests.Active();
+IF reqres.bValid AND (_linkPhase <> 0) AND (_feedback.stOperationError.eCode <> E_ExecutionError.NONE) THEN
+    // Correlation was verified by the native adapter before exposing this request error.
+    FailLink(_feedback.stOperationError.sMessage, _feedback.stOperationError.nDeviceCode); RETURN;
+END_IF
 IF _connection = E_CommState.eConnected AND NOT _controller.bConnected THEN
     _interrupted.bAuthorized := FALSE;
     _connection              := E_CommState.eDisconnected;
@@ -438,7 +501,7 @@ IF NOT reqres.bValid THEN
         IF _retryDelay >= cfgLive.tReconnectDelay THEN
             _retryDelay                                         := T#0S;
             _retryCount                                         := _retryCount + 1;
-            IF HW_Connect() = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
+            IF HW_Connect(stDiagnostic => nativeDiagnostic) = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
                 _linkElapsed := T#0S;
             END_IF
         END_IF
@@ -461,12 +524,12 @@ IF _linkPhase = 0 THEN
                 _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
                 RETURN;
             END_IF
-            e           := HW_Connect();
+            e           := HW_Connect(stDiagnostic => nativeDiagnostic);
             _connection := E_CommState.eConnecting;
             _linkPhase  := 1;
         E_RequestType.Disconnect, E_RequestType.Reconnect:
             _wantConnected := FALSE;
-            e              := HW_Disconnect();
+            e              := HW_Disconnect(stDiagnostic => nativeDiagnostic);
             _connection    := E_CommState.eDisconnecting;
             _linkPhase     := 2;
         E_RequestType.Recover:
@@ -487,7 +550,7 @@ IF _linkPhase = 0 THEN
 
         ELSE e := E_Result.FAILURE;
     END_CASE
-    IF e <> E_Result.SUCCESS THEN FailLink();
+    IF e <> E_Result.SUCCESS THEN FailLink(nativeDiagnostic.sMessage, nativeDiagnostic.nDeviceCode);
         RETURN;
     END_IF
 END_IF
@@ -500,7 +563,7 @@ CASE _linkPhase OF
             _retryCount := 0;
             _linkPhase  := 0;
             _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
-        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN FailLink();
+        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN FailLink(CONCAT('Connect timeout: operational feedback missing after ', TIME_TO_STRING(cfgLive.tConnectTimeout)), 21501);
         END_IF
     2:
         IF NOT _controller.bConnected THEN
@@ -508,27 +571,33 @@ CASE _linkPhase OF
             IF reqres.eType = E_RequestType.Reconnect THEN
                 _wantConnected                                      := TRUE;
                 _linkElapsed                                        := T#0S;
-                IF HW_Connect() = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
+                IF HW_Connect(stDiagnostic => nativeDiagnostic) = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
                     _linkPhase := 1;
-                ELSE FailLink();
+                ELSE FailLink(nativeDiagnostic.sMessage, nativeDiagnostic.nDeviceCode);
                 END_IF
             ELSE _linkPhase := 0;
                 _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
             END_IF
-        ELSIF _linkElapsed >= cfgLive.tDisconnectTimeout THEN FailLink();
+        ELSIF _linkElapsed >= cfgLive.tDisconnectTimeout THEN FailLink(CONCAT('Disconnect timeout: disconnected feedback missing after ', TIME_TO_STRING(cfgLive.tDisconnectTimeout)), 21502);
         END_IF
 END_CASE
 ]]></ST></Implementation>
     </Method>
     <Method Name="FailLink" Id="{b77b901e-415b-43ea-b5c0-000000000012}" FolderPath="02_Connection\">
       <Declaration><![CDATA[METHOD PROTECTED FailLink
+VAR_INPUT
+    sReason : STRING(255) := 'Native link operation failed; adapter supplied no detail';
+    nCode : UDINT := 212;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_wantConnected := FALSE;
+      <Implementation><ST><![CDATA[IF nCode = 0 THEN nCode := 212; END_IF
+IF LEN(sReason) = 0 THEN sReason := 'Native link operation failed; adapter supplied no detail'; END_IF
+_wantConnected := FALSE;
 _linkPhase     := 0;
-_linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR);
+_linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR, nCode, sReason);
 IF NOT _controller.bConnected THEN _connection := E_CommState.eDisconnected;
 END_IF
-ReportFault(212, 'Native connection request failed or timed out');
+ReportFault(212, sReason);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ProcessCommand" Id="{b77b901e-415b-43ea-b5c0-000000000013}" FolderPath="03_Commands\">
@@ -544,8 +613,19 @@ END_VAR
 VAR
     cfgLive : ST_Settings_Comm;
 END_VAR
+VAR
+    nativeDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+// Capture matching native rejection before a resulting readiness loss hides its cause.
+// This consumes failure evidence only; all completion/stop checks remain below.
+IF _startIssued AND _native.bValid AND (_native.nCommandID = _command.stSettings.ID)
+    AND ((_native.eState = E_NativeCommandState.eFailed) OR (_native.eState = E_NativeCommandState.eError)) THEN
+    IF LEN(_native.sReason) > 0 THEN FailCommand(_native.nErrorId, _native.sReason);
+    ELSE FailCommand(_native.nErrorId, 'Native command failed; transport supplied no detail'); END_IF
+    RETURN;
+END_IF
 IF NOT _controller.bConnected OR NOT _controller.bOperational OR NOT DispatchPermitted()
     OR NOT CommandDispatchAllowed() THEN
     FailCommand(213, 'Command authorization or connection lost');
@@ -554,14 +634,16 @@ END_IF
 IF NOT _startIssued THEN
     IF HW_PrepareCommand(_command.stSettings.ID,
                          _command.eCommand,
-                         _command.stSettings) <> E_Result.SUCCESS THEN
-        FailCommand(214, 'Native prepare rejected');
+                         _command.stSettings, stDiagnostic => nativeDiagnostic) <> E_Result.SUCCESS THEN
+        IF LEN(nativeDiagnostic.sMessage) = 0 THEN nativeDiagnostic.sMessage := 'Native prepare rejected; adapter supplied no detail'; END_IF
+        FailCommand(nativeDiagnostic.nDeviceCode, nativeDiagnostic.sMessage);
         RETURN;
     END_IF
     // Mark issued before calling the adapter. Never retry implicitly.
     _startIssued := TRUE;
-    IF HW_StartCommand(_command.stSettings.ID) <> E_Result.SUCCESS THEN
-        FailCommand(215, 'Native start rejected or uncertain');
+    IF HW_StartCommand(_command.stSettings.ID, stDiagnostic => nativeDiagnostic) <> E_Result.SUCCESS THEN
+        IF LEN(nativeDiagnostic.sMessage) = 0 THEN nativeDiagnostic.sMessage := 'Native start rejected or uncertain; adapter supplied no detail'; END_IF
+        FailCommand(nativeDiagnostic.nDeviceCode, nativeDiagnostic.sMessage);
         RETURN;
     END_IF
     RETURN;
@@ -587,8 +669,15 @@ IF _native.bValid AND (_native.nCommandID = _command.stSettings.ID) THEN
                 RETURN;
             END_IF
         E_NativeCommandState.eFailed, E_NativeCommandState.eError:
-            FailCommand(_native.nErrorId, 'Native command failed');
+            // Preserve transport detail; absence is explicitly unknown, never guessed.
+            IF LEN(_native.sReason) > 0 THEN FailCommand(_native.nErrorId, _native.sReason);
+            ELSE FailCommand(_native.nErrorId, 'Native command failed; transport supplied no detail'); END_IF
             RETURN;
+        E_NativeCommandState.eNone:
+            // No new native acknowledgement: wait under the existing timeout.
+        ELSE
+            // Unsupported protocol state cannot prove completion.
+            FailCommand(217, 'Unknown native command state; completion unconfirmed'); RETURN;
     END_CASE
 END_IF
 CASE _result.eProgress OF
@@ -612,7 +701,9 @@ VAR
     ignored : E_Result;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CaptureInterrupted();
+      <Implementation><ST><![CDATA[IF nErrorId = 0 THEN nErrorId := 216; END_IF
+IF LEN(sReason) = 0 THEN sReason := 'Native command failed; adapter supplied no detail'; END_IF
+CaptureInterrupted();
 IF _startIssued THEN
     _unresolved                           := TRUE;
     IF NOT _abortIssued THEN _abortIssued := TRUE;
@@ -621,9 +712,15 @@ IF _startIssued THEN
 END_IF
 _result.eProgress := E_Progress.ABORTED;
 _result.eResult   := E_Result.ERROR;
-_result.nErrorId  := nErrorId;
+// First observed failure wins; abort/timeout consequences do not replace it.
+IF LEN(_result.sReason) = 0 THEN
+    _result.nErrorId := nErrorId;
+    _result.sReason := sReason;
+END_IF
 _commandActive    := FALSE;
-RegisterError(GenericError(E_MessageCategories.HardwareFailure, sReason), 216);
+// Keep root cause in result; logger context carries the correlated command ID.
+RegisterError(GenericError(E_MessageCategories.HardwareFailure,
+    CONCAT(CONCAT(CONCAT('Command ', UINT_TO_STRING(_command.stSettings.ID)), ': '), _result.sReason)), 216);
 _sync := E_SynchronizationState.Inconsistent;
 ]]></ST></Implementation>
     </Method>
@@ -669,19 +766,22 @@ END_VAR
     <Method Name="OnReadyCheck" Id="{b77b901e-415b-43ea-b5c0-00000000001b}" FolderPath="05_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnReadyCheck := _commConfigured;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := _commConfigured;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmStopped" Id="{b77b901e-415b-43ea-b5c0-00000000001c}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := NOT _commandActive AND NOT _unresolved;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := NOT _commandActive AND NOT _unresolved;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecovered" Id="{b77b901e-415b-43ea-b5c0-00000000001d}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmRecovered := NOT _errorPending AND NOT _unresolved AND _controller.bOperational AND (_sync
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := NOT _errorPending AND NOT _unresolved AND _controller.bOperational AND (_sync
     = E_SynchronizationState.Synchronized) AND _feedbackFresh AND NOT _feedback.bFaultActive AND (_recovery
     = E_CommRecoveryState.eIdle);
 ]]></ST></Implementation>
@@ -703,20 +803,59 @@ END_IF
     </Method>
     <Method Name="HW_Connect" Id="{b77b901e-415b-43ea-b5c0-00000000001f}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_Connect : E_Result
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_Connect := E_Result.FAILURE; // Native adapter required.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_Connect := E_Result.FAILURE; // Native adapter required.
+// Rejection 17300: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17300;
+stDiagnostic.sMessage := 'HW_Connect is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_Disconnect" Id="{b77b901e-415b-43ea-b5c0-000000000020}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_Disconnect : E_Result
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_Disconnect := E_Result.FAILURE; // Native adapter required.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_Disconnect := E_Result.FAILURE; // Native adapter required.
+// Rejection 17301: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17301;
+stDiagnostic.sMessage := 'HW_Disconnect is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_ResetCommunication" Id="{b77b901e-415b-43ea-b5c0-000000000021}" FolderPath="06_Hardware\">
       <Declaration><![CDATA[METHOD PUBLIC HW_ResetCommunication : E_Result
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_ResetCommunication := E_Result.FAILURE; // Native adapter required.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_ResetCommunication := E_Result.FAILURE; // Native adapter required.
+// Rejection 17302: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17302;
+stDiagnostic.sMessage := 'HW_ResetCommunication is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_StartCommand" Id="{b77b901e-415b-43ea-b5c0-000000000022}" FolderPath="06_Hardware\">
@@ -724,8 +863,21 @@ END_IF
 VAR_INPUT
     CmdID : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_StartCommand := E_Result.FAILURE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_StartCommand := E_Result.FAILURE;
+// Rejection 17304: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17304;
+stDiagnostic.sMessage := 'HW_StartCommand is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_AbortCommand" Id="{b77b901e-415b-43ea-b5c0-000000000023}" FolderPath="06_Hardware\">
@@ -733,8 +885,21 @@ END_VAR
 VAR_INPUT
     CmdID : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_AbortCommand := E_Result.FAILURE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_AbortCommand := E_Result.FAILURE;
+// Rejection 17305: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17305;
+stDiagnostic.sMessage := 'HW_AbortCommand is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_PrepareCommand" Id="{b77b901e-415b-43ea-b5c0-000000000024}" FolderPath="06_Hardware\">
@@ -744,8 +909,21 @@ VAR_INPUT
     Cmd      : E_Commands;
     Settings : ST_Command_Settings;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_PrepareCommand := E_Result.FAILURE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_PrepareCommand := E_Result.FAILURE;
+// Rejection 17303: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17303;
+stDiagnostic.sMessage := 'HW_PrepareCommand is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_ReadControllerStatus" Id="{b77b901e-415b-43ea-b5c0-000000000025}" FolderPath="06_Hardware\">
@@ -785,6 +963,11 @@ END_VAR
 IF NOT _commandActive THEN RETURN;
 END_IF
 CaptureInterrupted();
+IF LEN(_result.sReason) = 0 THEN
+    // Expected cancellation is a result, not a component fault or per-cycle log.
+    _result.nErrorId := 218;
+    _result.sReason := 'Command interrupted by lifecycle stop before successful completion';
+END_IF
 IF NOT _startIssued THEN
     _result.eProgress := E_Progress.ABORTED;
     _result.eResult   := E_Result.FAILURE;
@@ -839,6 +1022,8 @@ GetCommunicationStatus.bErrorPlanOverflow             := _planOverflow;
 GetCommunicationStatus.stInterrupted                  := _interrupted;
 GetCommunicationStatus.bRecoveryAuthorizationRequired := _errorPending AND (_errorState
     = E_ErrorProcessingState.WaitAuthorization);
+GetCommunicationStatus.nOperationSequence := _feedback.nOperationSequence;
+GetCommunicationStatus.stOperationError := _feedback.stOperationError;
 ]]></ST></Implementation>
     </Method>
     <Method Name="SupportsCommand" Id="{c129fce7-2d84-4a09-8b63-000000000066}" FolderPath="03_Commands\">
@@ -1023,6 +1208,9 @@ END_VAR
 VAR
     cfgLive : ST_Settings_Comm;
 END_VAR
+VAR
+    recoveryDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
 IF _recoveryElapsed < cfgLive.tRecoveryTimeout THEN _recoveryElapsed := _recoveryElapsed + dtt;
@@ -1030,13 +1218,14 @@ END_IF
 IF _planOverflow OR (_recoveryElapsed
     >= cfgLive.tRecoveryTimeout) THEN _recovery := E_CommRecoveryState.eFailed;
     _errorState                                     := E_ErrorProcessingState.Failed;
-    FailLink();
+    IF _planOverflow THEN FailLink('Recovery plan capacity 8 exceeded', 29508);
+    ELSE FailLink(CONCAT('Recovery timeout after ', TIME_TO_STRING(cfgLive.tRecoveryTimeout)), 29509); END_IF
     RETURN;
 END_IF
 CASE _recovery OF
     E_CommRecoveryState.eStopMotion:
-        IF NOT ValidateRecoveryPlans() THEN _errorState := E_ErrorProcessingState.Failed;
-            FailLink();
+        IF NOT ValidateRecoveryPlans(stDiagnostic => recoveryDiagnostic) THEN _errorState := E_ErrorProcessingState.Failed;
+            FailLink(recoveryDiagnostic.sMessage, recoveryDiagnostic.nDeviceCode);
             RETURN;
         END_IF
         IF ConfirmReaction(_errorPolicy.eReaction) THEN
@@ -1068,15 +1257,15 @@ CASE _recovery OF
         END_IF
         IF NOT _stepIssued THEN
             IF _actionSequence = 16#FFFFFFFF THEN _errorState := E_ErrorProcessingState.Failed;
-                FailLink();
+                FailLink('Recovery action sequence ID space exhausted', 29510);
                 RETURN;
             END_IF
             _actionSequence := _actionSequence + 1;
             _stepSequence   := _feedbackSequence;
             IF NOT ExecuteRecoveryAction(_plans[_planIndex].stPolicy.aRecovery[_recoveryStep],
-                                         _actionSequence) THEN _recovery := E_CommRecoveryState.eFailed;
+                                         _actionSequence, stDiagnostic => recoveryDiagnostic) THEN _recovery := E_CommRecoveryState.eFailed;
                 _errorState := E_ErrorProcessingState.Failed;
-                FailLink();
+                FailLink(recoveryDiagnostic.sMessage, recoveryDiagnostic.nDeviceCode);
                 RETURN;
             END_IF
             _stepIssued := TRUE;
@@ -1102,6 +1291,12 @@ CASE _recovery OF
             _linkPhase                 := 0;
             _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
         END_IF
+    E_CommRecoveryState.eIdle, E_CommRecoveryState.eFailed:
+        // Not an active recovery stage; no completion is claimed and no per-cycle error is emitted.
+        _recovery := _recovery;
+    E_CommRecoveryState.eAbortCommand, E_CommRecoveryState.eReconnect:
+        FailLink('Unsupported legacy recovery stage in staged action-plan recovery', 29511);
+ELSE FailLink('Unknown communication recovery state', 29512);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -1118,6 +1313,8 @@ CategorizeError.eRecoveryMode := E_RecoveryMode.ManualActionRequired;
 CategorizeError.aRecovery[1] := E_ErrorRecovery.ManualIntervention;
 CategorizeError.aRecovery[2] := E_ErrorRecovery.ResetError;
 CategorizeError.nRecoverySteps := 2;
+// Vendor/transport text is the root cause; classification must not replace it.
+IF LEN(stError.sDescription) > 0 THEN CategorizeError.sDescription := stError.sDescription; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GenericError" Id="{0b8e21fa-d942-4d72-9e18-000000000007}" FolderPath="07_Diagnostics\">
@@ -1183,8 +1380,7 @@ END_IF
 IF NOT _errorPending THEN
     _errorPolicy    := stPolicy;
     _multipleFaults := FALSE;
-    _autoAttempts   := 0;
-    _autoDelay      := T#0S;
+    _autoRecoverySubmitted := FALSE;
 ELSE
     _multipleFaults            := TRUE;
     _errorPolicy.eContinuation := E_ContinuationPolicy.AbortExecution;
@@ -1197,7 +1393,7 @@ ELSE
     IF TO_INT(_errorPolicy.eReaction)
         < TO_INT(E_ErrorReaction.Stop) THEN _errorPolicy.eReaction := E_ErrorReaction.Stop;
     END_IF
-    IF _linkPhase = 3 THEN _linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR);
+    IF _linkPhase = 3 THEN _linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR, nDiagnosticId, stPolicy.sDescription);
         _linkPhase := 0;
         _recovery  := E_CommRecoveryState.eFailed;
     END_IF
@@ -1296,20 +1492,31 @@ ConfirmReaction := NOT _commandActive;
     </Method>
     <Method Name="ConfirmManualIntervention" Id="{0b8e21fa-d942-4d72-9e18-00000000000c}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC ConfirmManualIntervention : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Operator declaration does not replace live controller or safety evidence.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Operator declaration does not replace live controller or safety evidence.
 IF _errorPending AND ((_errorState = E_ErrorProcessingState.WaitAuthorization) OR (_errorState
     = E_ErrorProcessingState.Failed)) THEN _manualConfirmed := TRUE;
     ConfirmManualIntervention                               := TRUE;
+END_IF
+IF NOT ConfirmManualIntervention THEN
+// Rejection 29501: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 29501;
+stDiagnostic.sMessage := 'Manual intervention acknowledgement requires an error plan waiting for authorization or in failed state';
+END_IF
 END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ProcessAutomaticRecovery" Id="{0b8e21fa-d942-4d72-9e18-00000000000d}" FolderPath="08_Recovery\">
       <Declaration><![CDATA[METHOD PROTECTED ProcessAutomaticRecovery
-VAR_INPUT
-    dtt : TIME;
-END_VAR
-
 VAR
     ident   : ST_ComponentIdentity;
     req     : ST_Request;
@@ -1325,13 +1532,9 @@ IF NOT cfgLive.bEnableAutomaticErrorRecovery OR NOT _errorPending OR (_errorPoli
     <> E_RecoveryMode.Automatic) OR (_errorState <> E_ErrorProcessingState.WaitAuthorization) OR (GetState()
     <> E_ComponentState.FAULTED) OR LinkRequestPending() THEN RETURN;
 END_IF
-IF (_autoAttempts >= cfgLive.nMaxAutoRecoveryAttempts) OR (_autoRequestId = 16#FFFFFFFF) THEN RETURN;
-END_IF
-IF _autoDelay < cfgLive.tAutoRecoveryRetryDelay THEN _autoDelay := _autoDelay + dtt;
-    RETURN;
-END_IF
-_autoDelay     := T#0S;
-_autoAttempts  := _autoAttempts + 1;
+// One automatic attempt per fault event; no implicit retry loop or base retry settings.
+IF _autoRecoverySubmitted OR (_autoRequestId = 16#FFFFFFFF) THEN RETURN; END_IF
+_autoRecoverySubmitted := TRUE;
 _autoRequestId := _autoRequestId + 1;
 ident          := GetIdentity();
 req.nCallerId  := ident.nComponentId;
@@ -1345,8 +1548,22 @@ VAR_INPUT
     eAction         : E_ErrorRecovery;
     nActionSequence : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT SupportsRecoveryAction(eAction) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT SupportsRecoveryAction(eAction) THEN
+// Rejection 29506: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 29506;
+stDiagnostic.sMessage := 'Requested recovery action is unsupported by the connected adapter';
+END_IF
+RETURN;
 END_IF
 CASE eAction OF
     E_ErrorRecovery.None, E_ErrorRecovery.WaitForCondition : ExecuteRecoveryAction := TRUE;
@@ -1355,22 +1572,30 @@ CASE eAction OF
     E_ErrorRecovery.UnlockProtectiveStop, E_ErrorRecovery.RestartSafety:
         IF _manualConfirmed AND _feedbackFresh
             AND HW_ExternalConditionConfirmed(eAction) THEN ExecuteRecoveryAction := HW_RequestRecoveryAction(eAction,
-                                                                                                              nActionSequence)
+                                                                                                              nActionSequence, stDiagnostic => stDiagnostic)
                 = E_Result.SUCCESS;
         END_IF
     E_ErrorRecovery.Reconnect:
-        IF NOT _controller.bConnected THEN ExecuteRecoveryAction := HW_Connect() = E_Result.SUCCESS;
+        IF NOT _controller.bConnected THEN ExecuteRecoveryAction := HW_Connect(stDiagnostic => stDiagnostic) = E_Result.SUCCESS;
         ELSE ExecuteRecoveryAction                               := TRUE;
         END_IF
     E_ErrorRecovery.ResetError:
         IF _controller.bConnected
             AND _feedbackFresh THEN ExecuteRecoveryAction := HW_RequestRecoveryAction(eAction,
-                                                                                      nActionSequence)
+                                                                                      nActionSequence, stDiagnostic => stDiagnostic)
                 = E_Result.SUCCESS;
         END_IF
 
-    ELSE ExecuteRecoveryAction := HW_RequestRecoveryAction(eAction, nActionSequence) = E_Result.SUCCESS;
+    ELSE ExecuteRecoveryAction := HW_RequestRecoveryAction(eAction, nActionSequence, stDiagnostic => stDiagnostic) = E_Result.SUCCESS;
 END_CASE
+IF NOT ExecuteRecoveryAction AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 29507: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 29507;
+stDiagnostic.sMessage := CONCAT('Recovery action prerequisites not confirmed (manual authorization, connection or fresh external feedback); action=', TO_STRING(eAction));
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecoveryAction" Id="{0b8e21fa-d942-4d72-9e18-00000000000f}" FolderPath="08_Recovery\">
@@ -1406,8 +1631,21 @@ VAR_INPUT
     eAction         : E_ErrorRecovery;
     nActionSequence : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HW_RequestRecoveryAction := E_Result.FAILURE; // Native implementation must correlate completion.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_RequestRecoveryAction := E_Result.FAILURE; // Native implementation must correlate completion.
+// Rejection 17306: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 17306;
+stDiagnostic.sMessage := 'HW_RequestRecoveryAction is not implemented by this communication adapter';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="HW_ExternalConditionConfirmed" Id="{0b8e21fa-d942-4d72-9e18-000000000011}" FolderPath="06_Hardware\">
@@ -1490,7 +1728,8 @@ VAR_INPUT
     eReaction : E_ErrorReaction;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eReaction OF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CASE eReaction OF
     E_ErrorReaction.None, E_ErrorReaction.InhibitCommands, E_ErrorReaction.Stop : SupportsReaction := TRUE;
 
 ELSE SupportsReaction := FALSE;
@@ -1503,7 +1742,8 @@ VAR_INPUT
     eAction : E_ErrorRecovery;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eAction OF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CASE eAction OF
     E_ErrorRecovery.None, E_ErrorRecovery.WaitForCondition, E_ErrorRecovery.Reconnect : SupportsRecoveryAction := TRUE;
 
 ELSE SupportsRecoveryAction := FALSE;
@@ -1515,20 +1755,55 @@ END_CASE
 VAR
     i, j : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _planOverflow OR (_planCount = 0) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _planOverflow OR (_planCount = 0) THEN
+// Rejection 29502: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 29502;
+stDiagnostic.sMessage := 'Recovery plan is absent or its fixed capacity overflowed';
+END_IF
+RETURN;
 END_IF
 FOR i := 1 TO _planCount DO
     IF NOT _plans[i].bComplete THEN
-        IF _plans[i].stPolicy.nRecoverySteps > 8 THEN RETURN;
+        IF _plans[i].stPolicy.nRecoverySteps > 8 THEN
+// Rejection 29503: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 29503;
+stDiagnostic.sMessage := 'Recovery plan contains more than 8 action steps';
+END_IF
+RETURN;
         END_IF
         FOR j := 1 TO _plans[i].stPolicy.nRecoverySteps DO
-            IF NOT SupportsRecoveryAction(_plans[i].stPolicy.aRecovery[j]) THEN RETURN;
+            IF NOT SupportsRecoveryAction(_plans[i].stPolicy.aRecovery[j]) THEN
+// Rejection 29504: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 29504;
+stDiagnostic.sMessage := 'Recovery plan requests an action unsupported by the connected adapter';
+END_IF
+RETURN;
             END_IF
             IF ((_plans[i].stPolicy.aRecovery[j] = E_ErrorRecovery.UnlockProtectiveStop)
                 OR (_plans[i].stPolicy.aRecovery[j] = E_ErrorRecovery.RestartSafety)
                 OR (_plans[i].stPolicy.aRecovery[j] = E_ErrorRecovery.ExternalSafetyReset))
-                AND (_errorPolicy.eRecoveryMode <> E_RecoveryMode.ManualActionRequired) THEN RETURN;
+                AND (_errorPolicy.eRecoveryMode <> E_RecoveryMode.ManualActionRequired) THEN
+// Rejection 29505: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 29505;
+stDiagnostic.sMessage := 'External safety reset/unlock/restart requires ManualActionRequired recovery mode';
+END_IF
+RETURN;
             END_IF
         END_FOR
     END_IF
@@ -1542,7 +1817,8 @@ VAR_INPUT
     nIndex : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nIndex > 0) AND (nIndex <= _planCount) THEN GetErrorPlan := _plans[nIndex];
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF (nIndex > 0) AND (nIndex <= _planCount) THEN GetErrorPlan := _plans[nIndex];
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -1583,7 +1859,8 @@ END_IF
     <Method Name="GetInterruptedCommand" Id="{2ca79764-10fb-44be-b5cb-00000000006d}" FolderPath="09_Continuation\">
       <Declaration><![CDATA[METHOD PUBLIC GetInterruptedCommand : ST_InterruptedCommand
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetInterruptedCommand := _interrupted;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetInterruptedCommand := _interrupted;
 ]]></ST></Implementation>
     </Method>
     <Method Name="CheckContinuation" Id="{2ca79764-10fb-44be-b5cb-00000000006e}" FolderPath="09_Continuation\">
@@ -1597,7 +1874,9 @@ END_IF
                              <> E_ContinuationPolicy.AbortExecution)
                              AND (_interrupted.eOutcome <> E_CommandOutcome.Unknown) AND (_interrupted.eOutcome
                              <> E_CommandOutcome.PartiallyExecuted);
-IF NOT CheckContinuation.bPassed THEN CheckContinuation.sReason := 'Continuation not reconciled or lifecycle inactive';
+IF NOT CheckContinuation.bPassed THEN // Check rejection 28021: stable condition code accompanies the explicit reason.
+CheckContinuation.nDiagnosticId := 28021;
+CheckContinuation.sReason := 'Continuation not reconciled or lifecycle inactive';
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -1608,15 +1887,18 @@ VAR_INPUT
 END_VAR
 
 VAR
-    check : ST_CheckReport;
+    checkReport : ST_CheckReport;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[AuthorizeContinuation.nRequestId := stRequest.nRequestId;
 IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) OR (stRequest.nRequestId <= _continuationRequestId)
-    OR (stRequest.nCallerId <> GetOwnerId()) THEN RETURN;
+    OR (stRequest.nCallerId <> GetOwnerId()) THEN
+AuthorizeContinuation.nDiagnosticId := 29513;
+AuthorizeContinuation.sReason := 'Continuation authorization requires nonzero fresh request/caller identity matching the component owner'; RETURN;
 END_IF
-check                                                   := CheckContinuation();
-IF NOT check.bPassed THEN AuthorizeContinuation.sReason := check.sReason;
+checkReport                                                   := CheckContinuation();
+IF NOT checkReport.bPassed THEN AuthorizeContinuation.sReason := checkReport.sReason;
+    AuthorizeContinuation.nDiagnosticId := checkReport.nDiagnosticId;
     RETURN;
 END_IF
 _continuationRequestId          := stRequest.nRequestId;
@@ -1645,23 +1927,33 @@ END_VAR
 
 VAR
     replacement : ST_CommandRequest;
-    check       : ST_CheckReport;
+    checkReport       : ST_CheckReport;
+END_VAR
+VAR
+    resendDiagnostic : ST_ExecutionError;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[ResendInterrupted.nRequestId := stRequest.nRequestId;
-check                        := CheckContinuation();
-IF NOT check.bPassed OR NOT _interrupted.bAuthorized OR (stRequest.nCallerId <> _authorizationCaller)
+checkReport                        := CheckContinuation();
+IF NOT checkReport.bPassed OR NOT _interrupted.bAuthorized OR (stRequest.nCallerId <> _authorizationCaller)
     OR (stRequest.nCallerId <> GetOwnerId()) OR (stRequest.nRequestId <= _continuationRequestId)
     OR (_interrupted.eContinuation <> E_ContinuationPolicy.ResendCommand) OR (_interrupted.eOutcome
-    <> E_CommandOutcome.NotExecuted) THEN RETURN;
+    <> E_CommandOutcome.NotExecuted) THEN
+ResendInterrupted.nDiagnosticId := 29514;
+ResendInterrupted.sReason := 'Resend requires reconciled continuation, explicit owner authorization, fresh request ID and confirmed NotExecuted outcome'; RETURN;
 END_IF
 IF NOT _feedback.bCommandOutcomeValid OR (_feedback.nOutcomeCommandId <> _interrupted.nCommandId)
-    OR (_feedback.eCommandOutcome <> E_CommandOutcome.NotExecuted) THEN RETURN;
+    OR (_feedback.eCommandOutcome <> E_CommandOutcome.NotExecuted) THEN
+ResendInterrupted.nDiagnosticId := 29515;
+ResendInterrupted.sReason := 'Fresh native command outcome must match the interrupted command and prove NotExecuted'; RETURN;
 END_IF
 replacement               := _interrupted.stCommand;
 replacement.stSettings.ID := stReplacement.stSettings.ID;
 replacement.nMotionToken  := stReplacement.nMotionToken;
-IF NOT SubmitCommand(replacement) THEN RETURN;
+IF NOT SubmitCommand(replacement, stError => resendDiagnostic) THEN
+ResendInterrupted.nDiagnosticId := 29516;
+ResendInterrupted.nDiagnosticId := resendDiagnostic.nDeviceCode;
+ResendInterrupted.sReason := resendDiagnostic.sMessage; RETURN;
 END_IF
 _interrupted.nReplacementCommandId := replacement.stSettings.ID;
 _interrupted.bAuthorized           := FALSE;
@@ -1687,6 +1979,10 @@ VAR
     c : ST_HMI_COMMUNICATION_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_COMMUNICATION_C;
 HMI_COMMUNICATION_C.bConnect := FALSE;
@@ -1694,14 +1990,39 @@ HMI_COMMUNICATION_C.bDisconnect := FALSE;
 HMI_COMMUNICATION_C.bReconnect := FALSE;
 HMI_COMMUNICATION_C.bResetCommunication := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bConnect OR c.bDisconnect OR c.bReconnect OR c.bResetCommunication) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_F2_Communication', mailboxDiagnostic);
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_F2_Communication';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
 IF NOT (c.bConnect OR c.bDisconnect OR c.bReconnect OR c.bResetCommunication) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
-IF NOT HMI_NewRequest(c.nRequestId, 0, req => req) THEN RETURN; END_IF
+IF NOT HMI_NewRequest(c.nRequestId, 0, req => req, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN RETURN; END_IF
 IF c.bDisconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Disconnect(req);
 ELSIF c.bResetCommunication THEN HMI_COMMUNICATION_S.stLastReceipt := ResetCommunication(req);
 ELSIF c.bReconnect THEN HMI_COMMUNICATION_S.stLastReceipt := Reconnect(req);
 ELSIF c.bConnect THEN HMI_COMMUNICATION_S.stLastReceipt := Connect(req); END_IF
+// Link methods return a receipt, not a separate stDiagnostic output.
+IF NOT HMI_COMMUNICATION_S.stLastReceipt.bAccepted THEN
+    mailboxDiagnostic.eCode := E_ExecutionError.NOT_READY;
+    mailboxDiagnostic.nDeviceCode := HMI_COMMUNICATION_S.stLastReceipt.nDiagnosticId;
+    mailboxDiagnostic.sMessage := HMI_COMMUNICATION_S.stLastReceipt.sReason;
+    HMI_RecordRejection(c.nRequestId, 'FB_F2_Communication', mailboxDiagnostic);
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000050}">
@@ -1714,8 +2035,54 @@ SUPER^.BindSettings();
     <Method Name="GetCommunicationSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000051}">
       <Declaration><![CDATA[METHOD PUBLIC GetCommunicationSettings : ST_Settings_Comm
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_C <> 0 THEN GetCommunicationSettings := SET_C^;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_C <> 0 THEN GetCommunicationSettings := SET_C^;
 ELSE GetCommunicationSettings := _commConfig; GetCommunicationSettings.bEnableAutomaticErrorRecovery := bEnableAutomaticErrorRecovery; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CheckCommandAdmission" Id="{1e719f78-0ba9-488f-94a5-b1537c4bd672}">
+      <Declaration><![CDATA[METHOD PROTECTED CheckCommandAdmission : ST_ExecutionError
+VAR_INPUT
+    stCommand : ST_CommandRequest;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// A query only: no event logging, ownership changes or native dispatch.
+CheckCommandAdmission.nDeviceCode := 0;
+CheckCommandAdmission.sMessage := '';
+CheckCommandAdmission.eCode := E_ExecutionError.NOT_READY;
+IF NOT _commConfigured THEN CheckCommandAdmission.nDeviceCode := 2201; CheckCommandAdmission.sMessage := 'Communication configuration missing';
+ELSIF GetState() <> E_ComponentState.EXECUTING THEN CheckCommandAdmission.nDeviceCode := 2202; CheckCommandAdmission.sMessage := 'Communication lifecycle is not EXECUTING';
+ELSIF _connection <> E_CommState.eConnected THEN CheckCommandAdmission.nDeviceCode := 2203; CheckCommandAdmission.sMessage := 'Communication link is not connected';
+ELSIF NOT _controller.bOperational THEN CheckCommandAdmission.nDeviceCode := 2204; CheckCommandAdmission.sMessage := 'Controller is not operational';
+ELSIF NOT _controller.bControllerReady THEN CheckCommandAdmission.nDeviceCode := 2205; CheckCommandAdmission.sMessage := 'Controller readiness feedback missing';
+ELSIF NOT DispatchPermitted() THEN CheckCommandAdmission.nDeviceCode := 2206; CheckCommandAdmission.sMessage := 'Command dispatch blocked by feedback, authority, synchronization or error recovery';
+ELSIF NOT SupportsCommand(stCommand.eCommand) THEN CheckCommandAdmission.nDeviceCode := 2207; CheckCommandAdmission.sMessage := CONCAT('Unsupported command ', TO_STRING(stCommand.eCommand));
+ELSIF _commandActive THEN CheckCommandAdmission.nDeviceCode := 2208; CheckCommandAdmission.sMessage := 'Another native command is active';
+ELSIF _unresolved THEN CheckCommandAdmission.nDeviceCode := 2209; CheckCommandAdmission.sMessage := 'Prior command outcome is unresolved';
+ELSIF LinkRequestPending() OR (_linkPhase <> 0) THEN CheckCommandAdmission.nDeviceCode := 2210; CheckCommandAdmission.sMessage := 'Link lifecycle request is pending';
+ELSIF stCommand.stSettings.ID <= _lastCommandId THEN CheckCommandAdmission.nDeviceCode := 2211; CheckCommandAdmission.sMessage := CONCAT('Command ID must exceed last accepted ID ', UINT_TO_STRING(_lastCommandId));
+ELSE CheckCommandAdmission.eCode := E_ExecutionError.NONE;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NativeInterruptionExpected" Id="{9f8506e4-bfe0-443d-b83b-def4e877679d}"><Declaration><![CDATA[METHOD PROTECTED NativeInterruptionExpected : BOOL
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[NativeInterruptionExpected := _abortIssued AND (nCode = 218) AND (sReason = 'Command interrupted by lifecycle stop before successful completion');
+]]></ST></Implementation></Method>
+    <Method Name="GetHmiType" Id="{f4f4475c-2cb1-4eff-9453-642bc8cf1dd7}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'COMMUNICATION';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunDirectCycle" Id="{977d7422-d939-4e5a-820d-0c9ae078b883}">
+      <Declaration><![CDATA[METHOD PROTECTED RunDirectCycle
+VAR_INPUT stContext : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ServiceCycle(stContext);
 ]]></ST></Implementation>
     </Method>
   </POU>

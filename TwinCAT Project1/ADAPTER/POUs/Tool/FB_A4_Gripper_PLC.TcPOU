@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Gripper_PLC" Id="{af64b3c9-82d1-4e95-a731-000000000032}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Gripper_PLC EXTENDS FB_D3_Gripper
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A4_Gripper_PLC EXTENDS FB_D3_Gripper
 
 VAR_INPUT
     bOutputMappingEnabled : BOOL;
@@ -22,7 +23,7 @@ VAR
     _identity         : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000001f}" />
     <Method Name="ServiceCycle" Id="{af64b3c9-82d1-4e95-a731-000000000033}" FolderPath="01_Lifecycle\">
@@ -59,7 +60,17 @@ bPhysicalOutputValid := _initialized AND bOutputMappingEnabled;
       <Method Name="OnReadyCheck" Id="{afbf9130-a858-4e9a-a1d0-000000000001}" FolderPath="01_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnReadyCheck := SUPER^.OnReadyCheck() AND _initialized AND bOutputMappingEnabled;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := SUPER^.OnReadyCheck() AND _initialized AND bOutputMappingEnabled;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ActuationCompletionConfirmed" Id="{43222e45-b926-4a66-a539-68850e257a5a}">
+      <Declaration><![CDATA[METHOD PROTECTED ActuationCompletionConfirmed : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[// ServiceCycle writes the retained physical output after the inherited cycle.
+// Do not complete a sensorless request before that output has actually been applied.
+ActuationCompletionConfirmed := bOutputMappingEnabled AND bPhysicalOutputValid
+    AND (bPhysicalOutput = (bGripTarget = GetAppliedGripLevel()));
 ]]></ST></Implementation>
     </Method>
   </POU>

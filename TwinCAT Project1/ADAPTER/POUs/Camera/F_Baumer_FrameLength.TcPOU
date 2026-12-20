@@ -18,12 +18,26 @@ VAR
     nTerm, nWire, nData, idx, j : UDINT;
     matched                     : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// 0 = incomplete, FFFFFFFF = malformed, otherwise exact wire bytes.
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// 0 = incomplete, FFFFFFFF = malformed, otherwise exact wire bytes.
 // RD payload length is authoritative even when payload contains CR/LF.
 F_Baumer_FrameLength                                                 := 0;
 nTerm                                                                := INT_TO_UDINT(LEN(sTerminator));
 IF (nTerm = 0) OR (nRxCount > SIZEOF(aRx)) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29410: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29410;
+stDiagnostic.sMessage := 'Baumer terminator is empty or receive count exceeds the fixed receive buffer';
+END_IF
+
     RETURN;
 END_IF
 IF nRxCount < 2 THEN RETURN;
@@ -37,7 +51,14 @@ IF (aRx[0] = 82) AND (aRx[1] = 68) THEN
     END_FOR
     pHeader[4]                                                                       := 0;
     nData                                                                            := F_Baumer_Hex4(header);
-    IF (nData = 16#FFFFFFFF) OR (nData > 4095 - 6 - nTerm) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+    IF (nData = 16#FFFFFFFF) OR (nData > UDINT#4095 - UDINT#6 - nTerm) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29411: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29411;
+stDiagnostic.sMessage := 'Baumer RD payload length is malformed or exceeds the 4095-byte frame limit';
+END_IF
+
         RETURN;
     END_IF
     nWire := 6 + nData + nTerm;
@@ -45,6 +66,13 @@ IF (aRx[0] = 82) AND (aRx[1] = 68) THEN
     END_IF
     FOR j := 0 TO nTerm - 1 DO
         IF aRx[6 + nData + j] <> pTerm[j] THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29412: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29412;
+stDiagnostic.sMessage := 'Baumer RD payload terminator does not match configuration';
+END_IF
+
             RETURN;
         END_IF
     END_FOR
@@ -61,14 +89,35 @@ ELSE
     END_FOR
     IF nWire = 0 THEN
         IF nRxCount >= 4095 THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29413: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29413;
+stDiagnostic.sMessage := 'Baumer frame reached 4095 bytes without its configured terminator';
+END_IF
+
         END_IF
         RETURN;
     END_IF
 END_IF
 IF (nWire = 0) OR (nWire > 4095) THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29414: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29414;
+stDiagnostic.sMessage := 'Baumer wire frame length must be within 1..4095 bytes';
+END_IF
+
     RETURN;
 END_IF
 FOR idx := 0 TO nWire - 1 DO IF aRx[idx] = 0 THEN F_Baumer_FrameLength := 16#FFFFFFFF;
+// Rejection 29415: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 29415;
+stDiagnostic.sMessage := 'Baumer wire frame contains a forbidden zero byte';
+END_IF
+
         RETURN;
     END_IF END_FOR
 F_Baumer_FrameLength := nWire;

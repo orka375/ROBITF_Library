@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_A0_Transport_UR" Id="{c87b349a-5123-44a0-aac0-000000001388}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_UR
@@ -48,6 +48,10 @@ VAR
     _remoteWatch : TON;
     _operationWatch : TON;
     _powerOnEdge, _brakeEdge, _powerOffEdge : R_TRIG;
+    _powerOnPending, _brakePending, _powerOffPending : BOOL;
+    _powerCommand : UINT; // 0=idle, 1=power on, 2=brake release, 3=power off.
+    _powerSample : UDINT;
+    _powerWatch : TON;
     _connected, _enabled, _fresh, _sampleSeen, _valid, _finite, _stationary, _idle, _powered, _safetyFault, _emergency, _protective, _fault, _ready : BOOL;
     _lastTimestamp : LREAL;
     _sample, _lastRequest, _startSample, _stopSequence, _stopReplySample, _recoverySequence, _recoveryReplySample : UDINT;
@@ -63,15 +67,33 @@ VAR
     _blankError : ST_NativeError;
     _pose : ST_Pose;
 END_VAR
+VAR
+    _commandFeedbackDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[IF NOT _connected THEN
+      <ST><![CDATA[// A fresh unsupported action is a rejection, never a successful no-op.
+IF (stRequest.nSequence > _lastRequest) AND ((stRequest.eAction <> E_NativeAction.Connect) AND (stRequest.eAction <> E_NativeAction.Disconnect) AND (stRequest.eAction <> E_NativeAction.Command) AND (stRequest.eAction <> E_NativeAction.Stop) AND (stRequest.eAction <> E_NativeAction.Abort) AND (stRequest.eAction <> E_NativeAction.Reset) AND (stRequest.eAction <> E_NativeAction.Recovery)) THEN
+    RejectNativeRequest(23340, CONCAT('Unsupported native action ', TO_STRING(stRequest.eAction)));
+    _lastRequest := stRequest.nSequence;
+    stFeedback.nAcceptedSequence := _lastRequest;
+END_IF
+IF NOT _connected THEN
     IF SET_UR <> 0 THEN _bound_sRobotIP := SET_UR^.sRobotIP; ELSE _bound_sRobotIP := sRobotIP; END_IF
 END_IF
 // Functional control only. A separate safety-rated system owns emergency stopping.
 _powerOnEdge(CLK := bPowerOnRequest);
 _brakeEdge(CLK := bBrakeReleaseRequest);
 _powerOffEdge(CLK := bPowerOffRequest);
+// Retain startup requests until connection/remote/idle prerequisites exist.
+// Power-off cancels queued startup; withdrawing a request also cancels its queue.
+IF _powerOnEdge.Q THEN _powerOnPending := TRUE; END_IF
+IF _brakeEdge.Q THEN _brakePending := TRUE; END_IF
+IF _powerOffEdge.Q THEN _powerOffPending := TRUE; END_IF
+IF NOT bPowerOnRequest THEN _powerOnPending := FALSE; END_IF
+IF NOT bBrakeReleaseRequest THEN _brakePending := FALSE; END_IF
+IF NOT bPowerOffRequest THEN _powerOffPending := FALSE; END_IF
+IF bPowerOffRequest THEN _powerOnPending := FALSE; _brakePending := FALSE; END_IF
 _enabled := bHardwareEnabled AND (LEN(Read_sRobotIP()) > 0);
 IF NOT _enabled THEN
     _connected       := FALSE;
@@ -89,6 +111,13 @@ IF _enabled AND (stRequest.nSequence > _lastRequest) THEN
             _connected   := TRUE;
             _lastRequest := stRequest.nSequence;
         E_NativeAction.Stop, E_NativeAction.Abort:
+// Diagnostic metadata only: this stop/abort is intentional, never evidence of standstill.
+IF (stFeedback.stCommand.nCommandID <> 0) AND (stFeedback.stCommand.eState <> E_NativeCommandState.eCompleted)
+    AND (stFeedback.stCommand.eState <> E_NativeCommandState.eError)
+    AND (stFeedback.stCommand.nErrorId = 0) AND (LEN(stFeedback.stCommand.sReason) = 0) THEN
+    stFeedback.stCommand.nErrorId := 218;
+    stFeedback.stCommand.sReason := 'Command interrupted by lifecycle stop before successful completion';
+END_IF
             IF _connected AND NOT _stopPending THEN
                 _lastRequest                               := stRequest.nSequence;
                 _stopPending                               := TRUE;
@@ -163,6 +192,7 @@ _fault      := _fault OR _script.bError;
 _idle       := _valid AND bExclusiveProgramControl AND (_rtde.nRuntimeState = 1) AND _stationary
                AND NOT _script.bBusy;
 _ready := _valid AND _dashboard.bConnected AND bRemoteConfirmed AND bExclusiveProgramControl AND _powered
+          AND (_rtde.nRobotMode = 7) AND (_powerCommand = 0)
           AND NOT _fault AND bMotionPermitted;
 IF _activeCommand AND (NOT _ready OR ((_active.nOpcode = 19) AND NOT bToolOutputConfigurationPermitted)) THEN
     _activeCommand                             := FALSE;
@@ -179,7 +209,7 @@ _nativeCommandState := F_UR_CommandFeedback(_fresh AND (_sample <> _startSample)
                                             _rtde.nBAExecuteID,
                                             _rtde.nBACommand,
                                             _rtde.nBAStatus,
-                                            _idle);
+                                            _idle, stDiagnostic => _commandFeedbackDiagnostic);
 IF _nativeCommandState <> E_NativeCommandState.eNone THEN
     CASE _nativeCommandState OF
         E_NativeCommandState.eAcknowledged:
@@ -207,6 +237,11 @@ IF _nativeCommandState <> E_NativeCommandState.eNone THEN
             _activeCommand                := FALSE;
             stFeedback.stCommand.eState   := E_NativeCommandState.eError;
             stFeedback.stCommand.nErrorId := 16#E304;
+            stFeedback.stCommand.sReason := _commandFeedbackDiagnostic.sMessage;
+            IF _active.bJointHint AND (_rtde.nBAResult = 8001) THEN
+                stFeedback.stCommand.nErrorId := 8001;
+                stFeedback.stCommand.sReason := 'No inverse kinematics solution for resolved Cartesian target and joint hint';
+            END_IF
             _faultLatched                 := TRUE;
             _faultCode                    := 16#E304;
     END_CASE
@@ -224,6 +259,7 @@ IF _valid AND (stRequest.nSequence > _lastRequest) THEN
                 _lastRequest                               := stRequest.nSequence;
                 stFeedback.stCommand.nCommandID            := stRequest.nCommandId;
                 stFeedback.stCommand.nErrorId              := 0;
+                stFeedback.stCommand.sReason := '';
                 stFeedback.stCommand.bValueValid           := FALSE;
                 stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
                 IF _ready AND _idle AND (stRequest.nCommandId <> 0) AND (stRequest.nSequence <= 16#7FFFFFFF)
@@ -237,7 +273,14 @@ IF _valid AND (stRequest.nSequence > _lastRequest) THEN
                         stFeedback.stCommand.eState := E_NativeCommandState.eNone;
                     ELSE RejectCommand();
                     END_IF
-                ELSE RejectCommand();
+                ELSE
+                    // Admission failure; first violated prerequisite is deterministic.
+                    stFeedback.stCommand.nErrorId := 16#E310;
+                    IF NOT _ready THEN stFeedback.stCommand.sReason := 'UR command rejected: controller readiness or permission missing';
+                    ELSIF NOT _idle THEN stFeedback.stCommand.sReason := 'UR command rejected: verified idle state required';
+                    ELSIF stRequest.nCommandId = 0 THEN stFeedback.stCommand.sReason := 'UR command rejected: command ID is zero';
+                    ELSE stFeedback.stCommand.sReason := 'UR command rejected: wire token exhausted or already reported'; END_IF
+                    RejectCommand();
                 END_IF
             END_IF
         E_NativeAction.Reset, E_NativeAction.Recovery:
@@ -345,13 +388,48 @@ IF _operationWatch.Q OR (Read_tOperationTimeout() <= T#0S) THEN
     _faultCode       := 16#E305;
 END_IF
 _remotePoll(IN := _dashboard.bConnected AND NOT _remoteReply, PT := T#1S);
+// A Dashboard receipt is not proof of power/brake state. Wait for a newer RTDE sample.
+IF _powerCommand <> 0 THEN
+    IF _dashboard.bResponseValid THEN
+        IF ((_powerCommand = 1) AND (_dashboard.sLastCommand = 'power on')
+            AND (FIND(_dashboard.sLastResponse, 'Powering on') <> 1))
+            OR ((_powerCommand = 2) AND (_dashboard.sLastCommand = 'brake release')
+            AND (FIND(_dashboard.sLastResponse, 'Brake releasing') <> 1))
+            OR ((_powerCommand = 3) AND (_dashboard.sLastCommand = 'power off')
+            AND (FIND(_dashboard.sLastResponse, 'Powering off') <> 1)) THEN
+            _faultLatched := TRUE; _faultCode := 16#E306;
+        END_IF
+    END_IF
+    IF _fresh AND (_sample <> _powerSample) THEN
+        IF ((_powerCommand = 1) AND _powered)
+            OR ((_powerCommand = 2) AND (_rtde.nRobotMode = 7))
+            OR ((_powerCommand = 3) AND NOT _powered) THEN _powerCommand := 0; END_IF
+    END_IF
+END_IF
+_powerWatch(IN := _powerCommand <> 0, PT := Read_tOperationTimeout());
+IF _powerWatch.Q THEN _faultLatched := TRUE; _faultCode := 16#E306; END_IF
+IF _fault OR _faultLatched OR NOT bHardwareEnabled THEN
+    _powerOnPending := FALSE; _brakePending := FALSE; _powerOffPending := FALSE;
+    _powerCommand := 0;
+END_IF
 IF NOT _stopPending AND NOT _recoveryPending AND NOT _activeCommand AND _dashboard.bConnected
     AND NOT _dashboard.bBusy THEN
-    IF _powerOffEdge.Q AND _idle AND bRemoteConfirmed THEN _powerQueued := _dashboard.PowerOff();
-    ELSIF _powerOnEdge.Q AND _idle AND bRemoteConfirmed AND NOT _fault
-        AND bMotionPermitted THEN _powerQueued := _dashboard.PowerOn();
-    ELSIF _brakeEdge.Q AND _idle AND bRemoteConfirmed AND NOT _fault
-        AND bMotionPermitted THEN _powerQueued := _dashboard.BrakeRelease();
+    IF _powerOffPending AND (_powerCommand = 0) AND _idle AND bRemoteConfirmed THEN
+        IF _dashboard.PowerOff() THEN
+            _powerOffPending := FALSE; _powerCommand := 3; _powerSample := _sample;
+        END_IF
+    ELSIF _powerOnPending AND (_powerCommand = 0) AND _idle AND bRemoteConfirmed AND NOT _faultLatched
+        AND bMotionPermitted THEN
+        IF _powered THEN _powerOnPending := FALSE;
+        ELSIF _dashboard.PowerOn() THEN
+            _powerOnPending := FALSE; _powerCommand := 1; _powerSample := _sample;
+        END_IF
+    ELSIF _brakePending AND (_powerCommand = 0) AND _idle AND bRemoteConfirmed AND _powered
+        AND NOT _faultLatched AND bMotionPermitted THEN
+        IF _rtde.nRobotMode = 7 THEN _brakePending := FALSE;
+        ELSIF _dashboard.BrakeRelease() THEN
+            _brakePending := FALSE; _powerCommand := 2; _powerSample := _sample;
+        END_IF
     ELSIF _remotePoll.Q OR NOT bRemoteConfirmed THEN _powerQueued := _dashboard.IsInRemoteControl();
     END_IF
 ELSIF _activeCommand AND _dashboard.bConnected AND NOT _dashboard.bBusy AND _remotePoll.Q THEN
@@ -360,7 +438,9 @@ END_IF
 stFeedback.nAcceptedSequence := _lastRequest;
 stFeedback.stController.bConnected := _connected AND _dashboard.bConnected AND _rtde.bConnected;
 stFeedback.stController.bOperational := stFeedback.stController.bConnected AND _valid;
-stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _fault;
+// Publish the same readiness used for native dispatch. HMI/host must not enable
+// motion while power-on or brake release is still awaiting controller feedback.
+stFeedback.stController.bControllerReady := _ready AND NOT _faultLatched;
 stFeedback.stFeedback.bValid := stFeedback.stController.bOperational;
 stFeedback.stFeedback.nSequence := _sample;
 IF bRemoteConfirmed THEN stFeedback.stFeedback.eAuthority := E_ControlAuthority.Remote;
@@ -408,6 +488,9 @@ stFeedback.stMotion.bMotionStopped  := _idle AND NOT _activeCommand;
 stFeedback.stMotion.bMoving         := _valid AND NOT _stationary;
 stFeedback.stMotion.bPaused         := _valid AND (_rtde.nRuntimeState = 4);
 stFeedback.stMotion.eMotionEvidence := stFeedback.stEvidence.eState;
+stFeedback.stMotion.bJointFeedbackValid := _valid AND (F_IsFinite(_rtde.aActualQ[0]) AND F_IsFinite(_rtde.aActualQ[1]) AND F_IsFinite(_rtde.aActualQ[2]) AND F_IsFinite(_rtde.aActualQ[3]) AND F_IsFinite(_rtde.aActualQ[4]) AND F_IsFinite(_rtde.aActualQ[5]));
+stFeedback.stMotion.sJointFeedbackReason := 'Fresh six-axis RTDE feedback required';
+IF stFeedback.stMotion.bJointFeedbackValid THEN stFeedback.stMotion.sJointFeedbackReason := ''; END_IF
 IF _valid THEN
     _pose := RotationToRpy(_rtde.aActualTCPPose[3], _rtde.aActualTCPPose[4], _rtde.aActualTCPPose[5]);
     _pose.x := _rtde.aActualTCPPose[0] * 1000.0;
@@ -435,6 +518,13 @@ IF _valid THEN
 END_IF
 stFeedback.stStop.bFeedbackValid      := _valid AND (_stopSequence <> 0);
 stFeedback.stStop.bStandstillVerified := stFeedback.stStop.bFeedbackValid AND _stopConfirmed AND _idle;
+// Keep publication-level rejection distinct from an older active native command.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE)
+    AND (stFeedback.stCommand.nCommandID = stRequest.nCommandId)
+    AND (stFeedback.stCommand.eState = E_NativeCommandState.eFailed) THEN
+    stFeedback.stCommand.nErrorId := stFeedback.stRejection.nDeviceCode;
+    stFeedback.stCommand.sReason := stFeedback.stRejection.sMessage;
+END_IF
 ]]></ST>
     </Implementation>
     <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000015}" />
@@ -472,49 +562,121 @@ VAR
     ok    : BOOL;
     pinNo : UINT;
 END_VAR
+VAR
+    scriptDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF req.nOpcode = 1 THEN
-    IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity() AND req.fAcceleration > 0.0
-        AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN RETURN;
+        <ST><![CDATA[IF req.bJointHint THEN
+    IF req.nOpcode <> 2 THEN
+        stFeedback.stCommand.nErrorId := 16#E320;
+        stFeedback.stCommand.sReason := 'Joint hint is only supported for Cartesian MoveJ'; RETURN;
     END_IF
-    FOR idx := 1 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 6.283185307179586) THEN RETURN;
+    FOR idx := 1 TO 6 DO
+        IF NOT F_IsFinite(req.aJointHint[idx]) THEN
+            stFeedback.stCommand.nErrorId := 16#E321;
+            stFeedback.stCommand.sReason := 'Non-finite joint hint'; RETURN;
+        END_IF
+    END_FOR
+END_IF
+IF req.nOpcode = 1 THEN
+    IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity()) THEN
+// Invalid prerequisite: E311; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E311;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Joint velocity ', LREAL_TO_STRING(req.fVelocity)), ' rad/s; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxJointVelocity()), ' rad/s (finite)')); RETURN;
+END_IF
+IF NOT (req.fAcceleration > 0.0 AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN
+// Invalid prerequisite: E312; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E312;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Joint acceleration ', LREAL_TO_STRING(req.fAcceleration)), ' rad/s^2; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxJointAcceleration()), ' rad/s^2 (finite)')); RETURN;
+END_IF
+    FOR idx := 1 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 1.0E4) THEN
+// Invalid prerequisite: E315; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E315;
+stFeedback.stCommand.sReason := CONCAT('Joint target outside finite +/-10000 rad; joint ', UINT_TO_STRING(idx)); RETURN;
         END_IF END_FOR
 ELSIF (req.nOpcode = 0) OR (req.nOpcode = 2) OR (req.nOpcode = 15) THEN
-    FOR idx := 1 TO 3 DO IF NOT (ABS(req.aArguments[idx]) <= Read_fMaxCartesianDistance()) THEN RETURN;
+    FOR idx := 1 TO 3 DO IF NOT (ABS(req.aArguments[idx]) <= Read_fMaxCartesianDistance()) THEN
+// Invalid prerequisite: E316; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E316;
+stFeedback.stCommand.sReason := CONCAT(CONCAT('Cartesian coordinate outside configured finite distance (m); axis ', UINT_TO_STRING(idx)), CONCAT('; limit=', LREAL_TO_STRING(Read_fMaxCartesianDistance()))); RETURN;
         END_IF END_FOR
-    FOR idx := 4 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 3.141592653589793) THEN RETURN;
+    FOR idx := 4 TO 6 DO IF NOT (ABS(req.aArguments[idx]) <= 3.141592653589793) THEN
+// Invalid prerequisite: E317; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E317;
+stFeedback.stCommand.sReason := CONCAT('Orientation outside finite +/- pi rad; coordinate ', UINT_TO_STRING(idx)); RETURN;
         END_IF END_FOR
     IF req.nOpcode = 0 THEN
-        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxLinearVelocity() AND req.fAcceleration > 0.0
-            AND req.fAcceleration <= Read_fMaxLinearAcceleration()) THEN RETURN;
-        END_IF
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxLinearVelocity()) THEN
+// Invalid prerequisite: E313; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E313;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Linear velocity ', LREAL_TO_STRING(req.fVelocity)), ' m/s; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxLinearVelocity()), ' m/s (finite)')); RETURN;
+END_IF
+IF NOT (req.fAcceleration > 0.0 AND req.fAcceleration <= Read_fMaxLinearAcceleration()) THEN
+// Invalid prerequisite: E314; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E314;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Linear acceleration ', LREAL_TO_STRING(req.fAcceleration)), ' m/s^2; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxLinearAcceleration()), ' m/s^2 (finite)')); RETURN;
+END_IF
     ELSIF req.nOpcode = 2 THEN
-        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity() AND req.fAcceleration > 0.0
-            AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN RETURN;
-        END_IF
+        IF NOT (req.fVelocity > 0.0 AND req.fVelocity <= Read_fMaxJointVelocity()) THEN
+// Invalid prerequisite: E311; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E311;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Joint velocity ', LREAL_TO_STRING(req.fVelocity)), ' rad/s; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxJointVelocity()), ' rad/s (finite)')); RETURN;
+END_IF
+IF NOT (req.fAcceleration > 0.0 AND req.fAcceleration <= Read_fMaxJointAcceleration()) THEN
+// Invalid prerequisite: E312; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E312;
+stFeedback.stCommand.sReason := CONCAT(CONCAT(CONCAT('Joint acceleration ', LREAL_TO_STRING(req.fAcceleration)), ' rad/s^2; required 0 < value <= '), CONCAT(LREAL_TO_STRING(Read_fMaxJointAcceleration()), ' rad/s^2 (finite)')); RETURN;
+END_IF
     END_IF
 ELSIF (req.nOpcode = 18) OR (req.nOpcode = 19) THEN
-    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 1.0) THEN RETURN;
+    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 1.0) THEN
+// Invalid prerequisite: E318; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E318;
+stFeedback.stCommand.sReason := 'Tool pin must be finite and within 0..1'; RETURN;
     END_IF
     pinNo := LREAL_TO_UINT(req.aArguments[1]);
-    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN RETURN;
+    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN
+// Invalid prerequisite: E318; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E318;
+stFeedback.stCommand.sReason := 'Tool pin must be an integer within 0..1'; RETURN;
     END_IF
-    IF (req.nOpcode = 18) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN RETURN;
+    IF (req.nOpcode = 18) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN
+// Invalid prerequisite: E319; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E319;
+stFeedback.stCommand.sReason := 'Tool output value must be 0 or 1'; RETURN;
     END_IF
-    IF (req.nOpcode = 19) AND NOT bToolOutputConfigurationPermitted THEN RETURN;
+    IF (req.nOpcode = 19) AND NOT bToolOutputConfigurationPermitted THEN
+// Invalid prerequisite: E31A; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E31A;
+stFeedback.stCommand.sReason := 'Tool output electrical configuration permission required'; RETURN;
     END_IF
 ELSIF (req.nOpcode = 4) OR (req.nOpcode = 5) THEN
-    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 7.0) THEN RETURN;
+    IF NOT (req.aArguments[1] >= 0.0 AND req.aArguments[1] <= 7.0) THEN
+// Invalid prerequisite: E318; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E318;
+stFeedback.stCommand.sReason := 'Digital pin must be finite and within 0..7'; RETURN;
     END_IF
     pinNo := LREAL_TO_UINT(req.aArguments[1]);
-    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN RETURN;
+    IF UINT_TO_LREAL(pinNo) <> req.aArguments[1] THEN
+// Invalid prerequisite: E318; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E318;
+stFeedback.stCommand.sReason := 'Digital pin must be an integer within 0..7'; RETURN;
     END_IF
-    IF (req.nOpcode = 4) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN RETURN;
+    IF (req.nOpcode = 4) AND (req.aArguments[2] <> 0.0) AND (req.aArguments[2] <> 1.0) THEN
+// Invalid prerequisite: E319; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E319;
+stFeedback.stCommand.sReason := 'Digital output value must be 0 or 1'; RETURN;
     END_IF
-ELSE RETURN;
+ELSE
+// Invalid prerequisite: E31B; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E31B;
+stFeedback.stCommand.sReason := CONCAT('Unsupported UR opcode ', UDINT_TO_STRING(req.nOpcode)); RETURN;
 END_IF
-IF NOT _script.ClearScript() THEN RETURN;
+IF NOT _script.ClearScript() THEN
+// Invalid prerequisite: E31C; original reason leaves transport via stCommand.
+stFeedback.stCommand.nErrorId := 16#E31C;
+stFeedback.stCommand.sReason := 'UR script buffer cannot be cleared: busy or faulted'; RETURN;
 END_IF
 ok   := _script.AppendLine('def plc_ba():');
 ok   := _script.AppendLine('  write_output_integer_register(26,1)') AND ok;
@@ -527,7 +689,8 @@ ok   := _script.AppendLine('  write_output_integer_register(26,2)') AND ok;
 CASE req.nOpcode OF
     0, 2, 15:
         IF req.nOpcode = 0 THEN line    := '  movel(p[';
-        ELSIF req.nOpcode = 2 THEN line := '  movej(p[';
+        ELSIF req.nOpcode = 2 THEN
+            IF req.bJointHint THEN line := '  target_pose = p['; ELSE line := '  movej(p['; END_IF;
         ELSE line                       := '  set_tcp(p[';
         END_IF
         FOR idx := 1 TO 6 DO
@@ -536,10 +699,27 @@ CASE req.nOpcode OF
             line := CONCAT(line, LREAL_TO_STRING(req.aArguments[idx]));
         END_FOR
         IF req.nOpcode = 15 THEN ok := _script.AppendLine(CONCAT(line, '])')) AND ok;
+        ELSIF req.bJointHint THEN
+            ok := _script.AppendLine(CONCAT(line, ']')) AND ok;
+            line := '  q_near = [';
+            FOR idx := 1 TO 6 DO
+                IF idx > 1 THEN line := CONCAT(line, ','); END_IF
+                line := CONCAT(line, LREAL_TO_STRING(req.aJointHint[idx]));
+            END_FOR
+            ok := _script.AppendLine(CONCAT(line, ']')) AND ok;
+            ok := _script.AppendLine('  if not get_inverse_kin_has_solution(target_pose,qnear=q_near):') AND ok;
+            ok := _script.AppendLine('    write_output_integer_register(27,8001)') AND ok;
+            ok := _script.AppendLine('    write_output_integer_register(26,4)') AND ok;
+            ok := _script.AppendLine('    return') AND ok;
+            ok := _script.AppendLine('  end') AND ok;
+            ok := _script.AppendLine('  q_target = get_inverse_kin(target_pose,qnear=q_near)') AND ok;
+            line := CONCAT('  movej(q_target,a=', LREAL_TO_STRING(req.fAcceleration));
+            line := CONCAT(line, CONCAT(',v=', LREAL_TO_STRING(req.fVelocity)));
+            ok := _script.AppendLine(CONCAT(line, ',r=0)')) AND ok;
         ELSE
             line := CONCAT(line, CONCAT('],a=', LREAL_TO_STRING(req.fAcceleration)));
             line := CONCAT(line, CONCAT(',v=', LREAL_TO_STRING(req.fVelocity)));
-            ok   := _script.AppendLine(CONCAT(line, ',res=0)')) AND ok;
+            ok   := _script.AppendLine(CONCAT(line, ',r=0)')) AND ok;
         END_IF
     1:
         line    := '  movej([';
@@ -550,7 +730,7 @@ CASE req.nOpcode OF
         END_FOR
         line := CONCAT(line, CONCAT('],a=', LREAL_TO_STRING(req.fAcceleration)));
         line := CONCAT(line, CONCAT(',v=', LREAL_TO_STRING(req.fVelocity)));
-        ok   := _script.AppendLine(CONCAT(line, ',res=0)')) AND ok;
+        ok   := _script.AppendLine(CONCAT(line, ',r=0)')) AND ok;
     18:
         line := CONCAT('  set_tool_digital_out(', CONCAT(UINT_TO_STRING(pinNo), ','));
         IF req.aArguments[2] = 1.0 THEN line := CONCAT(line, 'True)');
@@ -577,8 +757,17 @@ CASE req.nOpcode OF
 END_CASE
 ok                     := _script.AppendLine('  write_output_integer_register(26,3)') AND ok;
 ok                     := _script.AppendLine('end') AND ok;
-IF ok THEN BuildScript := _script.SendBuffered();
-ELSE _script.ClearScript();
+IF ok THEN
+    BuildScript := _script.SendBuffered(stDiagnostic => scriptDiagnostic);
+    IF NOT BuildScript THEN
+        stFeedback.stCommand.nErrorId := scriptDiagnostic.nDeviceCode;
+        stFeedback.stCommand.sReason := scriptDiagnostic.sMessage;
+    END_IF
+ELSE
+    // Capture the cause before ClearScript/ResetError performs cleanup.
+    stFeedback.stCommand.nErrorId := _script.nErrorID;
+    stFeedback.stCommand.sReason := _script.sErrorText;
+    _script.ClearScript();
 END_IF
 ]]></ST>
       </Implementation>
@@ -587,10 +776,16 @@ END_IF
       <Declaration><![CDATA[METHOD PRIVATE RejectCommand
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
+        <ST><![CDATA[// Sequence was consumed before this call: repeated scans do not emit another rejection.
+IF stFeedback.stCommand.nErrorId = 0 THEN
+    stFeedback.stCommand.nErrorId := 16#E31F;
+    stFeedback.stCommand.sReason := 'UR script preparation failed; script interface supplied no detail';
+END_IF
+stFeedback.stCommand.eState                := E_NativeCommandState.eFailed;
 stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
 stFeedback.stFeedback.nOutcomeCommandId    := stRequest.nCommandId;
 stFeedback.stFeedback.eCommandOutcome      := E_CommandOutcome.NotExecuted;
+RejectNativeRequest(stFeedback.stCommand.nErrorId, stFeedback.stCommand.sReason);
 ]]></ST>
       </Implementation>
     </Method>
@@ -636,56 +831,78 @@ RotationToRpy := F_TransformToPose(stMatrix);
     <Method Name="Read_sRobotIP" Id="{a9f682c0-74b5-4ba6-b31f-000000000065}">
       <Declaration><![CDATA[METHOD PRIVATE Read_sRobotIP : STRING(15)
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Read_sRobotIP := _bound_sRobotIP;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+Read_sRobotIP := _bound_sRobotIP;
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fMaxJointVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000066}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fMaxJointVelocity : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxJointVelocity := SET_UR^.fMaxJointVelocity; ELSE Read_fMaxJointVelocity := fMaxJointVelocity; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fMaxJointVelocity := SET_UR^.fMaxJointVelocity; ELSE Read_fMaxJointVelocity := fMaxJointVelocity; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fMaxJointAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000067}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fMaxJointAcceleration : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxJointAcceleration := SET_UR^.fMaxJointAcceleration; ELSE Read_fMaxJointAcceleration := fMaxJointAcceleration; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fMaxJointAcceleration := SET_UR^.fMaxJointAcceleration; ELSE Read_fMaxJointAcceleration := fMaxJointAcceleration; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fMaxLinearVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000068}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fMaxLinearVelocity : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxLinearVelocity := SET_UR^.fMaxLinearVelocity; ELSE Read_fMaxLinearVelocity := fMaxLinearVelocity; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fMaxLinearVelocity := SET_UR^.fMaxLinearVelocity; ELSE Read_fMaxLinearVelocity := fMaxLinearVelocity; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fMaxLinearAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000069}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fMaxLinearAcceleration : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxLinearAcceleration := SET_UR^.fMaxLinearAcceleration; ELSE Read_fMaxLinearAcceleration := fMaxLinearAcceleration; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fMaxLinearAcceleration := SET_UR^.fMaxLinearAcceleration; ELSE Read_fMaxLinearAcceleration := fMaxLinearAcceleration; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fMaxCartesianDistance" Id="{a9f682c0-74b5-4ba6-b31f-000000000070}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fMaxCartesianDistance : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fMaxCartesianDistance := SET_UR^.fMaxCartesianDistance; ELSE Read_fMaxCartesianDistance := fMaxCartesianDistance; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fMaxCartesianDistance := SET_UR^.fMaxCartesianDistance; ELSE Read_fMaxCartesianDistance := fMaxCartesianDistance; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000071}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_fStopVelocityTolerance := SET_UR^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_fStopVelocityTolerance := SET_UR^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tFeedbackTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000072}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tFeedbackTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_tFeedbackTimeout := SET_UR^.tFeedbackTimeout; ELSE Read_tFeedbackTimeout := tFeedbackTimeout; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_tFeedbackTimeout := SET_UR^.tFeedbackTimeout; ELSE Read_tFeedbackTimeout := tFeedbackTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tOperationTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000073}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tOperationTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR <> 0 THEN Read_tOperationTimeout := SET_UR^.tOperationTimeout; ELSE Read_tOperationTimeout := tOperationTimeout; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_UR <> 0 THEN Read_tOperationTimeout := SET_UR^.tOperationTimeout; ELSE Read_tOperationTimeout := tOperationTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
+    <Method Name="RejectNativeRequest" Id="{69a3c5d9-86fc-4d9d-80d6-082c1e973cfb}"><Declaration><![CDATA[METHOD PRIVATE RejectNativeRequest
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Diagnostic-only result; never changes command, stop, power or recovery state.
+// A duplicate publication retains its first cause and causes no additional log.
+IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE) THEN RETURN; END_IF
+stFeedback.nRejectedSequence := stRequest.nSequence;
+stFeedback.stRejection.eCode := E_ExecutionError.NOT_READY;
+stFeedback.stRejection.nDeviceCode := nCode;
+stFeedback.stRejection.sMessage := sReason;
+]]></ST></Implementation></Method>
   </POU>
 </TcPlcObject>

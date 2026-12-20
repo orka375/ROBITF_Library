@@ -10,6 +10,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stTarget : ST_Target;
 END_VAR
 
@@ -17,8 +18,19 @@ VAR
     v, rotated : ST_Vector3;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[IF (stBase.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stBase.pose)
-    OR NOT F_IsFinite(fDistance) THEN RETURN;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (stBase.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stBase.pose)
+    OR NOT F_IsFinite(fDistance) THEN
+// Rejection 14031: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14031;
+stDiagnostic.sMessage := 'Tool offset requires a finite BRF base pose and finite distance';
+END_IF
+RETURN;
 END_IF
 CASE eDirection OF
     E_Directions.Xplus  : v.x := fDistance;
@@ -28,14 +40,34 @@ CASE eDirection OF
     E_Directions.Zplus  : v.z := fDistance;
     E_Directions.Zminus : v.z := -fDistance;
 
-ELSE RETURN;
+ELSE
+// Rejection 14032: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14032;
+stDiagnostic.sMessage := 'Tool offset supports only X/Y/Z plus/minus directions';
+END_IF
+RETURN;
 END_CASE
+IF stBase.eJointMode = E_JointTargetMode.ExplicitJoints THEN
+    stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    stDiagnostic.nDeviceCode := 14034;
+    stDiagnostic.sMessage := 'Cartesian offset has no meaning for an explicit joint endpoint'; RETURN;
+END_IF
 rotated            := F_TransformVector(F_PoseToTransform(stBase.pose), v);
 stTarget           := stBase;
 stTarget.pose.x    := stTarget.pose.x + rotated.x;
 stTarget.pose.y    := stTarget.pose.y + rotated.y;
 stTarget.pose.z    := stTarget.pose.z + rotated.z;
 F_OffsetTargetTool := F_IsFinitePose(stTarget.pose);
+IF NOT F_OffsetTargetTool THEN
+// Rejection 14033: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14033;
+stDiagnostic.sMessage := 'Tool offset produced a non-finite target';
+END_IF
+END_IF
 ]]></ST></Implementation>
   </POU>
 </TcPlcObject>

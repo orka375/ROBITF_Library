@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_PickAt" Id="{d945c19c-c4df-4b31-93d2-000000000089}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_PickAt EXTENDS FB_E3_Skill
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E4_PickAt EXTENDS FB_E3_Skill
 VAR_INPUT
     // Bind command, feedback and resource interfaces to the SAME respective device.
     ROBOT : I_MotionCommands;
@@ -29,7 +30,7 @@ VAR
     _requireObjectEvidence : BOOL;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Application work runs through inherited lifecycle hooks.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-000000000048}" />
     <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-000000000049}" />
@@ -62,7 +63,8 @@ VAR_INPUT
     pose : ST_Pose;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ValidPose := F_IsFinitePose(pose) AND (ABS(pose.x) <= 1.0E6) AND (ABS(pose.y) <= 1.0E6)
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ValidPose := F_IsFinitePose(pose) AND (ABS(pose.x) <= 1.0E6) AND (ABS(pose.y) <= 1.0E6)
     AND (ABS(pose.z) <= 1.0E6) AND (ABS(pose.roll) <= 1.0E4)
     AND (ABS(pose.pitch) <= 1.0E4) AND (ABS(pose.yaw) <= 1.0E4);
 ]]></ST></Implementation>
@@ -75,33 +77,89 @@ END_VAR
 VAR
     target, approach : ST_Target;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (p.fFastVelocity > 0.0 AND p.fFastVelocity <= 1.0E6
     AND p.fSlowVelocity > 0.0 AND p.fSlowVelocity <= p.fFastVelocity
     AND p.fAcceleration > 0.0 AND p.fAcceleration <= 1.0E6
     AND p.fApproachDistance >= 0.0 AND p.fApproachDistance <= 1.0E6
     AND p.tStepTimeout > T#0S
     AND p.fApproachJointVelocity >= 0.0 AND p.fApproachJointVelocity <= 1.0E6
-    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN RETURN; END_IF
+    AND p.fApproachJointAcceleration >= 0.0 AND p.fApproachJointAcceleration <= 1.0E6) THEN
+// Rejection 18640: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18640;
+stDiagnostic.sMessage := 'Motion parameters require positive bounded fast/slow velocity and acceleration, nonnegative bounded approach settings and positive step timeout';
+END_IF
+RETURN; END_IF
 
 IF p.bUseExplicitTarget THEN
     target := p.stTarget;
 ELSE
-    IF p.sTargetPoint = '' THEN RETURN; END_IF
-    IF _robotFeedback.LoadSkillPoint(p.sTargetPoint, stTarget => target) <> E_Result.SUCCESS THEN RETURN; END_IF
+    IF p.sTargetPoint = '' THEN
+// Rejection 18641: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18641;
+stDiagnostic.sMessage := 'Target point name is empty';
+END_IF
+RETURN; END_IF
+    IF _robotFeedback.LoadSkillPoint(p.sTargetPoint, stTarget => target, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN
+// Rejection 18642: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18642;
+stDiagnostic.sMessage := 'Target point load failed; point service details are forwarded where available';
+END_IF
+RETURN; END_IF
 END_IF
 // Retain the existing PickAt convention: BRF target plus application offset.
-IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose) OR NOT ValidPose(p.stOffset) THEN RETURN; END_IF
+IF (target.ref_frame <> E_RefFrame.BRF) OR NOT ValidPose(target.pose) OR NOT ValidPose(p.stOffset) THEN
+// Rejection 18643: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18643;
+stDiagnostic.sMessage := 'Target/offset must be finite and resolved in BRF';
+END_IF
+RETURN; END_IF
 target.pose.x := target.pose.x + p.stOffset.x;
 target.pose.y := target.pose.y + p.stOffset.y;
 target.pose.z := target.pose.z + p.stOffset.z;
 target.pose.roll := target.pose.roll + p.stOffset.roll;
 target.pose.pitch := target.pose.pitch + p.stOffset.pitch;
 target.pose.yaw := target.pose.yaw + p.stOffset.yaw;
-IF NOT ValidPose(target.pose) THEN RETURN; END_IF
+IF NOT ValidPose(target.pose) THEN
+// Rejection 18644: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18644;
+stDiagnostic.sMessage := 'Applying the target offset exceeded finite pose bounds';
+END_IF
+RETURN; END_IF
 // Approach direction defines movement FROM approach TO target, in tool axes.
-IF NOT F_OffsetTargetTool(target, p.eApproachDirection, -p.fApproachDistance, stTarget => approach) THEN RETURN; END_IF
-IF NOT ValidPose(approach.pose) THEN RETURN; END_IF
+IF NOT F_OffsetTargetTool(target, p.eApproachDirection, -p.fApproachDistance, stTarget => approach, stDiagnostic => stDiagnostic) THEN
+// Rejection 18645: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18645;
+stDiagnostic.sMessage := 'Tool-relative approach target could not be constructed';
+END_IF
+RETURN; END_IF
+IF NOT ValidPose(approach.pose) THEN
+// Rejection 18646: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18646;
+stDiagnostic.sMessage := 'Approach target exceeded finite pose bounds';
+END_IF
+RETURN; END_IF
 _target := target;
 _approach := approach;
 BuildTargets := TRUE;
@@ -110,7 +168,8 @@ BuildTargets := TRUE;
     <Method Name="GetParameters" Id="{70eb484b-6e9e-4bfc-a5b4-754aca16e252}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetParameters := Param;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetParameters := Param;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnValidateExecution" Id="{05f31e15-bbbd-4893-87a9-b8a07ce99c27}" FolderPath="02_Execution\">
@@ -118,17 +177,93 @@ BuildTargets := TRUE;
 VAR
     feedback : ST_SkillGripperStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT BindingsValid() THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bApplicationPermit THEN
+// Rejection 18600: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18600;
+stDiagnostic.sMessage := 'PickAt: violated prerequisite: NOT bApplicationPermit';
+END_IF
+RETURN;
+END_IF
+IF NOT BindingsValid() THEN
+// Rejection 18601: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18601;
+stDiagnostic.sMessage := 'PickAt: violated prerequisite: NOT BindingsValid()';
+END_IF
+RETURN;
+END_IF
+
 feedback := GRIPPER_FEEDBACK.GetSkillGripperStatus();
-OnValidateExecution := feedback.bValid AND feedback.bReady AND feedback.bStopped
-    AND feedback.bRelease AND NOT feedback.bGrip;
+IF NOT (feedback.bValid) THEN
+// Rejection 18602: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18602;
+stDiagnostic.sMessage := 'PickAt: required condition is false: feedback.bValid';
+END_IF
+RETURN;
+END_IF
+IF NOT (feedback.bReady) THEN
+// Rejection 18603: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18603;
+stDiagnostic.sMessage := 'PickAt: required condition is false: feedback.bReady';
+END_IF
+RETURN;
+END_IF
+IF NOT (feedback.bStopped) THEN
+// Rejection 18604: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18604;
+stDiagnostic.sMessage := 'PickAt: required condition is false: feedback.bStopped';
+END_IF
+RETURN;
+END_IF
+IF GRIPPER_FEEDBACK.HasReleaseFeedback() AND NOT feedback.bRelease THEN
+// Rejection 18605: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18605;
+stDiagnostic.sMessage := 'PickAt: required condition is false: feedback.bRelease';
+END_IF
+RETURN;
+END_IF
+IF GRIPPER_FEEDBACK.HasGripFeedback() AND feedback.bGrip THEN
+// Rejection 18606: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18606;
+stDiagnostic.sMessage := 'PickAt: required condition is false: NOT feedback.bGrip';
+END_IF
+RETURN;
+END_IF
+OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{d47928f8-a0a6-48e6-b477-6c3e8d708b39}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Snapshot all dependencies and parameters before admission; live evidence is not snapshotted.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Snapshot all dependencies and parameters before admission; live evidence is not snapshotted.
 _robot := ROBOT;
 _robotResource := ROBOT_RESOURCE;
 _robotFeedback := ROBOT_FEEDBACK;
@@ -137,7 +272,15 @@ _gripperResource := GRIPPER_RESOURCE;
 _gripperFeedback := GRIPPER_FEEDBACK;
 _runParam := Param;
 _requireObjectEvidence := bRequireObjectFeedback;
-OnAcceptParameters := BuildTargets(_runParam);
+OnAcceptParameters := BuildTargets(_runParam, stDiagnostic => stDiagnostic);
+IF NOT OnAcceptParameters AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18678: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18678;
+stDiagnostic.sMessage := 'FB_E4_PickAt: OnAcceptParameters prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{bd82b8c7-e85b-4020-8cd0-e520db0d2d9b}" FolderPath="02_Execution\">
@@ -153,14 +296,49 @@ RequireResource(_gripperResource);
 VAR
     feedback : ST_SkillGripperStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_motionId := 0;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_motionId := 0;
 _gripId := 0;
-IF NOT bApplicationPermit THEN RETURN; END_IF
+IF NOT bApplicationPermit THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18680: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18680;
+stDiagnostic.sMessage := 'PickAt: violated prerequisite: NOT bApplicationPermit';
+END_IF
+END_IF
+RETURN;
+END_IF
 feedback := _gripperFeedback.GetSkillGripperStatus();
-IF NOT (feedback.bValid AND feedback.bReady AND feedback.bStopped
-    AND feedback.bRelease AND NOT feedback.bGrip) THEN RETURN; END_IF
-OnStart := SetStep(0, 'Approach');
+IF NOT F_GripperStateMatches(feedback, FALSE,
+    _gripperFeedback.HasGripFeedback(), _gripperFeedback.HasReleaseFeedback()) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18681: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18681;
+stDiagnostic.sMessage := 'PickAt: violated prerequisite: NOT (feedback.bValid AND feedback.bReady AND feedback.bStopped AND feedback.bRelease AND NOT feedback.bGrip)';
+END_IF
+END_IF
+RETURN;
+END_IF
+OnStart := SetStep(0, 'Approach', stDiagnostic => stDiagnostic);
+IF NOT OnStart AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18698: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18698;
+stDiagnostic.sMessage := 'FB_E4_PickAt: OnStart prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GripperMatches" Id="{298d2c2f-ba56-4894-aa8b-9df55aec3ac5}" FolderPath="02_Execution\">
@@ -173,16 +351,16 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[feedback := _gripperFeedback.GetSkillGripperStatus();
-GripperMatches := feedback.bValid AND feedback.bReady AND feedback.bStopped
-    AND ((bExpectedGrip AND feedback.bGrip AND NOT feedback.bRelease)
-        OR (NOT bExpectedGrip AND feedback.bRelease AND NOT feedback.bGrip));
+GripperMatches := F_GripperStateMatches(feedback, bExpectedGrip,
+    _gripperFeedback.HasGripFeedback(), _gripperFeedback.HasReleaseFeedback());
 ]]></ST></Implementation>
     </Method>
     <Method Name="ObjectConfirmed" Id="{88d2ee4f-5cac-4235-abc6-b7cb704e8d91}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PRIVATE ObjectConfirmed : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Independent object feedback is optional; grip feedback is always required separately.
-ObjectConfirmed := NOT _requireObjectEvidence OR (bObjectEvidenceValid AND bObjectConfirmed);
+      <Implementation><ST><![CDATA[// An independent object sensor is required only when requested and actually installed.
+ObjectConfirmed := NOT _requireObjectEvidence OR NOT _gripperFeedback.HasPartFeedback()
+    OR (bObjectEvidenceValid AND bObjectConfirmed);
 ]]></ST></Implementation>
     </Method>
     <Method Name="SubmitMove" Id="{93e03cfc-1ebe-4b2c-99e4-ec644204bb85}" FolderPath="02_Execution\">
@@ -197,9 +375,11 @@ VAR
     commandParam : ST_CommandParam;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CanSubmitChild() THEN Fail('PickAt: motion submission unavailable'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT CanSubmitChild() THEN // Failure 31091: first execution cause is retained and logged once.
+Fail('PickAt: motion submission unavailable', nDiagnosticId := 31091); RETURN; END_IF
 request := NewRequest();
-IF request.nRequestId = 0 THEN Fail('PickAt: motion request allocation failed'); RETURN; END_IF
+IF request.nRequestId = 0 THEN // Failure 31092: first execution cause is retained and logged once.
+Fail('PickAt: motion request allocation failed', nDiagnosticId := 31092); RETURN; END_IF
 commandParam.stTarget := stTarget;
 commandParam.fAcceleration := _runParam.fAcceleration;
 IF bJoint THEN
@@ -207,7 +387,9 @@ IF bJoint THEN
     commandParam.fAcceleration := _runParam.fApproachJointAcceleration;
     receipt := _robot.MoveJ(request, commandParam, 0);
 ELSE
+    commandParam.stTarget.eJointMode := E_JointTargetMode.Automatic; // Cartesian linear leg, no posture selection
     commandParam.fVelocity := _runParam.fSlowVelocity;
+    commandParam.stTarget.eJointMode := E_JointTargetMode.Automatic; // Linear leg has no IK posture hint
     receipt := _robot.MoveL(request, commandParam, 0);
 END_IF
 _motionId := receipt.nExecutionId;
@@ -222,9 +404,11 @@ VAR
     receipt : ST_ExecutionReceipt;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CanSubmitChild() THEN Fail('PickAt: gripper submission unavailable'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT CanSubmitChild() THEN // Failure 31093: first execution cause is retained and logged once.
+Fail('PickAt: gripper submission unavailable', nDiagnosticId := 31093); RETURN; END_IF
 request := NewRequest();
-IF request.nRequestId = 0 THEN Fail('PickAt: gripper request allocation failed'); RETURN; END_IF
+IF request.nRequestId = 0 THEN // Failure 31094: first execution cause is retained and logged once.
+Fail('PickAt: gripper request allocation failed', nDiagnosticId := 31094); RETURN; END_IF
 receipt := _gripper.GripCommand(request);
 _gripId := receipt.nExecutionId;
 SubmitGrip := RegisterExecution(_gripper, receipt);
@@ -236,18 +420,22 @@ VAR
     feedback : ST_SkillGripperStatus;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('PickAt: application permission lost'); RETURN; END_IF
-IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('PickAt: step timeout'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN // Failure 31095: first execution cause is retained and logged once.
+Fail('PickAt: application permission lost', nDiagnosticId := 31095); RETURN; END_IF
+IF GetStepTime() >= _runParam.tStepTimeout THEN // Failure 31096: first execution cause is retained and logged once.
+Fail('PickAt: step timeout', nDiagnosticId := 31096); RETURN; END_IF
 CASE GetStep() OF
     0:
-        IF NOT GripperMatches(FALSE) THEN Fail('PickAt: released gripper not confirmed'); RETURN; END_IF
+        IF NOT GripperMatches(FALSE) THEN // Failure 31097: first execution cause is retained and logged once.
+Fail('PickAt: released gripper not confirmed', nDiagnosticId := 31097); RETURN; END_IF
         IF IsFirstScan() THEN
             IF NOT SubmitMove(_approach, TRUE) THEN RETURN; END_IF
             RETURN;
         END_IF
         IF WaitForExecution(_robot, _motionId) THEN SetStep(10, 'Move to target'); END_IF
     10:
-        IF NOT GripperMatches(FALSE) THEN Fail('PickAt: released gripper not confirmed'); RETURN; END_IF
+        IF NOT GripperMatches(FALSE) THEN // Failure 31098: first execution cause is retained and logged once.
+Fail('PickAt: released gripper not confirmed', nDiagnosticId := 31098); RETURN; END_IF
         IF IsFirstScan() THEN
             IF NOT SubmitMove(_target, FALSE) THEN RETURN; END_IF
             RETURN;
@@ -255,32 +443,39 @@ CASE GetStep() OF
         IF WaitForExecution(_robot, _motionId) THEN SetStep(20, 'Grip'); END_IF
     20:
         feedback := _gripperFeedback.GetSkillGripperStatus();
-        IF NOT feedback.bValid OR NOT feedback.bReady THEN Fail('PickAt: gripper feedback or permission lost'); RETURN; END_IF
+        IF NOT feedback.bValid OR NOT feedback.bReady THEN // Failure 31099: first execution cause is retained and logged once.
+Fail('PickAt: gripper feedback or permission lost', nDiagnosticId := 31099); RETURN; END_IF
         IF IsFirstScan() THEN
-            IF NOT GripperMatches(FALSE) THEN Fail('PickAt: gripper not released at grip entry'); RETURN; END_IF
+            IF NOT GripperMatches(FALSE) THEN // Failure 31100: first execution cause is retained and logged once.
+Fail('PickAt: gripper not released at grip entry', nDiagnosticId := 31100); RETURN; END_IF
             IF NOT SubmitGrip() THEN RETURN; END_IF
             RETURN;
         END_IF
         IF WaitForExecution(_gripper, _gripId) THEN
-            IF NOT GripperMatches(TRUE) THEN Fail('PickAt: grip not confirmed'); RETURN; END_IF
+            IF NOT GripperMatches(TRUE) THEN // Failure 31101: first execution cause is retained and logged once.
+Fail('PickAt: grip not confirmed', nDiagnosticId := 31101); RETURN; END_IF
             SetStep(25, 'Verify grip and object');
         END_IF
     25:
-        IF NOT GripperMatches(TRUE) THEN Fail('PickAt: grip lost'); RETURN; END_IF
+        IF NOT GripperMatches(TRUE) THEN // Failure 31102: first execution cause is retained and logged once.
+Fail('PickAt: grip lost', nDiagnosticId := 31102); RETURN; END_IF
         // Optional external object sensor may settle during this step.
         IF ObjectConfirmed() THEN SetStep(30, 'Retract'); END_IF
     30:
-        IF NOT GripperMatches(TRUE) OR NOT ObjectConfirmed() THEN Fail('PickAt: grip or object lost'); RETURN; END_IF
+        IF NOT GripperMatches(TRUE) OR NOT ObjectConfirmed() THEN // Failure 31103: first execution cause is retained and logged once.
+Fail('PickAt: grip or object lost', nDiagnosticId := 31103); RETURN; END_IF
         IF IsFirstScan() THEN
             IF NOT SubmitMove(_approach, FALSE) THEN RETURN; END_IF
             RETURN;
         END_IF
         IF WaitForExecution(_robot, _motionId) THEN SetStep(40, 'Pick complete'); END_IF
     40:
-        IF NOT GripperMatches(TRUE) OR NOT ObjectConfirmed() THEN Fail('PickAt: final grip or object not confirmed'); RETURN; END_IF
+        IF NOT GripperMatches(TRUE) OR NOT ObjectConfirmed() THEN // Failure 31104: first execution cause is retained and logged once.
+Fail('PickAt: final grip or object not confirmed', nDiagnosticId := 31104); RETURN; END_IF
         Complete();
     ELSE
-        Fail('PickAt: unknown step');
+        // Failure 31105: first execution cause is retained and logged once.
+Fail('PickAt: unknown step', nDiagnosticId := 31105);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -323,17 +518,50 @@ VAR
     parent, child : ST_ExecutionControlStatus;
     identity : ST_ComponentIdentity;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Explicit application approval after actual path, part and process validation.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Explicit application approval after actual path, part and process validation.
 // Approval is not a safety reset and does not itself resume the execution.
-IF NOT bApplicationContinuationValidated THEN RETURN; END_IF
+IF NOT bApplicationContinuationValidated THEN
+// Rejection 30260: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30260;
+stDiagnostic.sMessage := 'Application/path/part continuation validation has not been explicitly approved';
+RETURN; END_IF
 parent := GetExecutionContext();
-IF (parent.eState <> E_ExecutionState.PAUSED) OR (_motionId = 0) THEN RETURN; END_IF
-IF OnCheckContinuation() <> E_ContinuationMode.CONTINUE_EXECUTION THEN RETURN; END_IF
+IF (parent.eState <> E_ExecutionState.PAUSED) OR (_motionId = 0) THEN
+// Rejection 30261: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30261;
+stDiagnostic.sMessage := 'Parent is not PAUSED or no motion execution is registered';
+RETURN; END_IF
+IF OnCheckContinuation() <> E_ContinuationMode.CONTINUE_EXECUTION THEN
+// Rejection 30262: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30262;
+stDiagnostic.sMessage := 'Skill continuation mode does not permit continuing this execution';
+RETURN; END_IF
 child := GetRegisteredExecutionStatus(_robot, _motionId);
-IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN RETURN; END_IF
+IF NOT child.bValid OR (child.eState <> E_ExecutionState.PAUSED) THEN
+// Rejection 30263: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30263;
+stDiagnostic.sMessage := 'Child motion execution is unavailable or not PAUSED';
+RETURN; END_IF
 identity := GetIdentity();
-ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId);
+ApprovePausedMotion := _robot.AuthorizeCommandResume(_motionId, identity.nComponentId, child.nNativeCommandId, stDiagnostic => stDiagnostic);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{8b7ed318-f9a6-439f-8e9a-e6418f7da6e1}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := 'PICK_AT';
 ]]></ST></Implementation>
     </Method>
   </POU>

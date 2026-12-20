@@ -10,6 +10,8 @@ STRUCT
     eState        : E_RequestState;
     eResult       : E_Result;
     nDiagnosticId : UDINT;
+    sReason : STRING(255); // Retained with request identity, including asynchronous failure.
+    stError : ST_ExecutionError; // Original typed failure when the completing caller supplies it.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

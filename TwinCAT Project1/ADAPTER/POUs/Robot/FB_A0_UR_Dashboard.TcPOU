@@ -125,6 +125,9 @@ VAR
 
     bWaitingForGreeting : BOOL;
 END_VAR
+VAR_OUTPUT
+    sErrorText : STRING(255);
+END_VAR
 ]]></Declaration>
     <Implementation>
       <ST><![CDATA[(* FB_A0_UR_Dashboard
@@ -314,7 +317,7 @@ CASE nState OF
         fbSend(
             sSrvNetId := '',
             hSocket   := hSocket,
-            cbLen     := LEN(sTx),
+            cbLen     := INT_TO_UDINT(LEN(sTx)),
             pSrc      := ADR(sTx),
             bExecute  := bSendExecute,
             tTimeout  := T#5S
@@ -393,6 +396,10 @@ CASE nState OF
         bCloseExecute := TRUE;
         bCloseStarted := FALSE;
         nState        := 40;
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+Fail(nID := 16#E0FF, sText := 'Unknown Dashboard socket state');
 END_CASE
 ]]></ST>
     </Implementation>
@@ -403,45 +410,72 @@ END_CASE
     <Folder Name="06_Internal" Id="{c87b349a-5123-44a0-aac0-0000000003ed}" />
     <Method Name="BrakeRelease" Id="{c87b349a-5123-44a0-aac0-0000000003ee}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC BrakeRelease : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[BrakeRelease := QueueCommand(
     sCmd  := 'brake release',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="ClearOperationalMode" Id="{c87b349a-5123-44a0-aac0-0000000003ef}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC ClearOperationalMode : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[ClearOperationalMode := QueueCommand(
     sCmd  := 'clear operational mode',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Connect" Id="{c87b349a-5123-44a0-aac0-0000000003f0}" FolderPath="03_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Connect : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bConnected AND (nState = 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bConnected AND (nState = 0) THEN
     bConnect        := TRUE;
     bConnectRequest := TRUE;
     Connect         := TRUE;
 ELSE
     Connect := FALSE;
+// Rejection 25002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 25002;
+stDiagnostic.sMessage := 'Dashboard Connect requires disconnected idle state';
+END_IF
+
 END_IF
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Disconnect" Id="{c87b349a-5123-44a0-aac0-0000000003f1}" FolderPath="03_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Disconnect : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bConnected AND (nState = 20) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bConnected AND (nState = 20) THEN
     bConnect        := FALSE;
     bConnectRequest := FALSE;
     bCommandPending := FALSE;
@@ -452,6 +486,13 @@ END_IF
     Disconnect      := TRUE;
 ELSE
     Disconnect := FALSE;
+// Rejection 25003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 25003;
+stDiagnostic.sMessage := 'Dashboard Disconnect requires connected idle state';
+END_IF
+
 END_IF
 ]]></ST>
       </Implementation>
@@ -460,11 +501,13 @@ END_IF
       <Declaration><![CDATA[METHOD PRIVATE Fail
 VAR_INPUT
     nID : UDINT;
+    sText : STRING(255) := 'Dashboard transport failed; native interface supplied error code only';
 END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[bError          := TRUE;
 nErrorID        := nID;
+sErrorText := sText;
 bResponseValid  := FALSE;
 bConnected      := FALSE;
 bBusy           := TRUE;
@@ -477,45 +520,57 @@ nState          := 40;
     </Method>
     <Method Name="GetLoadedProgram" Id="{c87b349a-5123-44a0-aac0-0000000003f3}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetLoadedProgram : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[GetLoadedProgram := QueueCommand(
     sCmd  := 'get loaded program',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="GetOperationalMode" Id="{c87b349a-5123-44a0-aac0-0000000003f4}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetOperationalMode : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[GetOperationalMode := QueueCommand(
     sCmd  := 'get operational mode',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="IsInRemoteControl" Id="{c87b349a-5123-44a0-aac0-0000000003f5}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC IsInRemoteControl : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IsInRemoteControl := QueueCommand(
     sCmd  := 'is in remote control',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="IsProgramSaved" Id="{c87b349a-5123-44a0-aac0-0000000003f6}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC IsProgramSaved : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IsProgramSaved := QueueCommand(
     sCmd  := 'isProgramSaved',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -552,12 +607,15 @@ END_IF
 VAR_INPUT
     sPath : STRING(255); // - Path input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[LoadInstallation := QueueCommand(
     sCmd  := CONCAT('load installation ', sPath),
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -566,12 +624,15 @@ END_VAR
 VAR_INPUT
     sPath : STRING(255); // - Path input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[LoadProgram := QueueCommand(
     sCmd  := CONCAT('load ', sPath),
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 
 // sProgramPath:= sPath;
 // bLoadProgram:=TRUE;
@@ -580,56 +641,71 @@ END_VAR
     </Method>
     <Method Name="Pause" Id="{c87b349a-5123-44a0-aac0-0000000003fc}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Pause : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Pause := QueueCommand(
     sCmd  := 'pause',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Play" Id="{c87b349a-5123-44a0-aac0-0000000003fd}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Play : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Play := QueueCommand(
     sCmd  := 'play',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="PowerOff" Id="{c87b349a-5123-44a0-aac0-0000000003fe}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC PowerOff : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[PowerOff := QueueCommand(
     sCmd  := 'power off',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="PowerOn" Id="{c87b349a-5123-44a0-aac0-0000000003ff}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC PowerOn : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[PowerOn := QueueCommand(
     sCmd  := 'power on',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="ProgramState" Id="{c87b349a-5123-44a0-aac0-000000000400}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC ProgramState : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[ProgramState := QueueCommand(
     sCmd  := 'programState',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -639,27 +715,43 @@ VAR_INPUT
     sCmd  : STRING(511); // - Cmd input
     tWait : TIME; // - Wait duration
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bConnected AND (nState = 20) AND NOT bCommandPending THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bConnected AND (nState = 20) AND NOT bCommandPending THEN
     sQueuedCommand         := sCmd;
     tQueuedResponseTimeout := tWait;
     bCommandPending        := TRUE;
     QueueCommand           := TRUE;
 ELSE
     QueueCommand := FALSE;
+// Rejection 25001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.BUSY;
+stDiagnostic.nDeviceCode := 25001;
+stDiagnostic.sMessage := 'Dashboard queue requires a connected idle session with no pending command';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Quit" Id="{c87b349a-5123-44a0-aac0-000000000402}" FolderPath="03_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC Quit : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Quit := QueueCommand(
     sCmd  := 'quit',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -719,23 +811,29 @@ nRxState := 0;
     </Method>
     <Method Name="RobotMode" Id="{c87b349a-5123-44a0-aac0-000000000404}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC RobotMode : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[RobotMode := QueueCommand(
     sCmd  := 'robotmode',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Running" Id="{c87b349a-5123-44a0-aac0-000000000405}" FolderPath="02_Status\">
       <Declaration><![CDATA[METHOD PUBLIC Running : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Running := QueueCommand(
     sCmd  := 'running',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -744,58 +842,76 @@ nRxState := 0;
 VAR_INPUT
     sMode : STRING(20); // - Mode input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[SetOperationalMode := QueueCommand(
     sCmd  := CONCAT('set operational mode ', sMode),
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Shutdown" Id="{c87b349a-5123-44a0-aac0-000000000407}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Shutdown : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[Shutdown := QueueCommand(
     sCmd  := 'shutdown',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="Stop" Id="{c87b349a-5123-44a0-aac0-000000000408}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC Stop : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Stop := QueueCommand(sCmd := 'stop', tWait := tResponseTimeout);
+        <ST><![CDATA[Stop := QueueCommand(sCmd := 'stop', tWait := tResponseTimeout, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="StopProgram" Id="{c87b349a-5123-44a0-aac0-000000000409}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC StopProgram : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[StopProgram := QueueCommand(
     sCmd  := 'stop',
     tWait := tResponseTimeout
-);
+, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="RestartSafety" Id="{c87b349a-5123-44a0-aac0-00000000040a}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[// Called only from specifically authorized UR controller-fault recovery.
 METHOD PUBLIC RestartSafety : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[RestartSafety := QueueCommand(sCmd := 'restart safety', tWait := tResponseTimeout);
+        <ST><![CDATA[RestartSafety := QueueCommand(sCmd := 'restart safety', tWait := tResponseTimeout, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="UnlockProtectiveStop" Id="{c87b349a-5123-44a0-aac0-000000000fff}" FolderPath="04_Recovery\">
       <Declaration><![CDATA[METHOD PUBLIC UnlockProtectiveStop : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[UnlockProtectiveStop := QueueCommand('unlock protective stop', tResponseTimeout);
+      <Implementation><ST><![CDATA[UnlockProtectiveStop := QueueCommand('unlock protective stop', tResponseTimeout, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
   </POU>

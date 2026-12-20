@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<TcSmProject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.24">
+<TcSmProject xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.beckhoff.com/schemas/2012/07/TcSmProject" TcSmVersion="1.0" TcVersion="3.1.4026.29">
 	<Project ProjectGUID="{1B3CA6B4-372B-496B-99AD-224F2B27A720}" Target64Bit="true" ShowHideConfigurations="#x6">
 		<System>
 			<TypeSystem>
@@ -8,45 +8,39 @@
 		</System>
 		<Plc>
 			<Project GUID="{4B5AD463-5570-44EB-9C1E-78A17286BE21}" Name="CORE" PrjFilePath="CORE\CORE.plcproj" TmcFilePath="CORE\CORE.tmc" ReloadTmc="true" AmsPort="851" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{2048F657-2133-E192-264F-ECBB0655B7C2}" TmcPath="CORE\CORE.tmc">
+				<Instance Id="#x08502000" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{C2B0A243-B11E-1E43-1FF4-46E04282981A}" TmcPath="CORE\CORE.tmc">
 					<Name>CORE Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 			<Project GUID="{F3C60D4F-6898-45A6-8A0D-19E621D83265}" Name="EXECUTION" PrjFilePath="EXECUTION\EXECUTION.plcproj" TmcFilePath="EXECUTION\EXECUTION.tmc" ReloadTmc="true" AmsPort="852" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502040" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{3618E98E-5C77-BB90-9F6F-38567B8D0940}" TmcPath="EXECUTION\EXECUTION.tmc">
+				<Instance Id="#x08502040" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{11752A1F-BE89-795B-521B-33076D90FBEA}" TmcPath="EXECUTION\EXECUTION.tmc">
 					<Name>EXECUTION Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 			<Project GUID="{0E15CB7A-928B-408C-A872-8133FE17FF0F}" Name="FEATURES" PrjFilePath="FEATURES\FEATURES.plcproj" TmcFilePath="FEATURES\FEATURES.tmc" ReloadTmc="true" AmsPort="853" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502080" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{A6C35CA4-081B-9B6D-F099-0B19ADB320C2}" TmcPath="FEATURES\FEATURES.tmc">
+				<Instance Id="#x08502080" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{269A1323-121B-7D25-7719-A14604B0FB8E}" TmcPath="FEATURES\FEATURES.tmc">
 					<Name>FEATURES Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 			<Project GUID="{F4E793EC-FA34-4561-A1C6-301A061E9DB9}" Name="DEVICES" PrjFilePath="DEVICES\DEVICES.plcproj" TmcFilePath="DEVICES\DEVICES.tmc" ReloadTmc="true" AmsPort="854" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x085020c0" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{4D36F3A5-63FF-7304-7103-0D40CB80AEB8}" TmcPath="DEVICES\DEVICES.tmc">
+				<Instance Id="#x085020c0" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{8CA8FF18-98AE-E6CE-24A3-694F366B59CA}" TmcPath="DEVICES\DEVICES.tmc">
 					<Name>DEVICES Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 			<Project GUID="{40138E5B-65F6-4883-9CF3-07096DCCBBB0}" Name="ADAPTER" PrjFilePath="ADAPTER\ADAPTER.plcproj" TmcFilePath="ADAPTER\ADAPTER.tmc" ReloadTmc="true" AmsPort="855" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502100" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{08EC8EC1-66A8-809F-2BDA-C09F930EFD59}" TmcPath="ADAPTER\ADAPTER.tmc">
+				<Instance Id="#x08502100" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{10DB6828-9DF2-4E9D-9545-A16728CE6E53}" TmcPath="ADAPTER\ADAPTER.tmc">
 					<Name>ADAPTER Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 			<Project GUID="{9D18E09C-16ED-4F96-BCE9-23443457967C}" Name="COMMON" PrjFilePath="COMMON\COMMON.plcproj" TmcFilePath="COMMON\COMMON.tmc" ReloadTmc="true" AmsPort="856" FileArchiveSettings="#x000e" SymbolicMapping="true">
-				<Instance Id="#x08502140" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{A4F73FBA-A38F-3C0C-C969-C9EC8B82E104}" TmcPath="COMMON\COMMON.tmc">
+				<Instance Id="#x08502140" TcSmClass="TComPlcObjDef" KeepUnrestoredLinks="2" TmcHash="{0FBBBC72-784B-D16C-448D-9DDADB17C2BF}" TmcPath="COMMON\COMMON.tmc">
 					<Name>COMMON Instance</Name>
 					<CLSID ClassFactory="TcPlc30">{08500001-0000-0000-F000-000000000064}</CLSID>
-					<JsonDynPous><![CDATA[null]]></JsonDynPous>
 				</Instance>
 			</Project>
 		</Plc>

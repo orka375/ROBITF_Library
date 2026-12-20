@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="E_JointTargetMode" Id="{6a6a8d68-de9f-474f-8161-06e14722ccb6}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+{attribute 'strict'}
+TYPE E_JointTargetMode :
+(
+    Automatic := 0,
+    PreferStored := 1,
+    ExplicitJoints := 2
+);
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

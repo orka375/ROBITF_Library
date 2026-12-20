@@ -41,8 +41,11 @@ END_VAR
       <Implementation><ST><![CDATA[receipt := blank;
 receipt.nRequestId := nRequest;
 receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
-receipt.stError.sMessage := 'Invalid, reused or expired request ID';
+receipt.stError.nDeviceCode := 21001;
+receipt.stError.sMessage := 'Caller ID and request ID must be nonzero';
 IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
+receipt.stError.nDeviceCode := 21004;
+receipt.stError.sMessage := 'Request ID collision: action, target, caller execution or context differs';
 FOR i := 1 TO 64 DO
     IF (_receiptOwners[i] = nCaller) AND (_receiptHistory[i].nRequestId = nRequest) THEN
         IF (_receiptKinds[i] = nKind) AND (_receiptTargets[i] = nTarget)
@@ -56,13 +59,18 @@ FOR i := 1 TO 32 DO
 END_FOR
 IF slot = 0 THEN
     receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-    receipt.stError.sMessage := 'Request caller table full';
+    receipt.stError.nDeviceCode := 21002;
+    receipt.stError.sMessage := 'Request caller table capacity 32 exhausted';
     RETURN;
 END_IF
-IF nRequest <= _requestHigh[slot] THEN RETURN; END_IF
+IF nRequest <= _requestHigh[slot] THEN
+    // Previously consumed IDs remain stale after bounded receipt-history eviction.
+    receipt.stError.nDeviceCode := 21003;
+    receipt.stError.sMessage := CONCAT('Request ID expired; required ID greater than ', ULINT_TO_STRING(_requestHigh[slot])); RETURN; END_IF
 _requestOwners[slot] := nCaller;
 _requestHigh[slot] := nRequest;
 receipt.stError.eCode := E_ExecutionError.NONE;
+receipt.stError.nDeviceCode := 0;
 receipt.stError.sMessage := '';
 BeginCommandRequest := TRUE;
 ]]></ST></Implementation>
@@ -116,8 +124,22 @@ END_VAR
 VAR
     empty : ST_ExecutionControlStatus;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF Active() OR (NextId() = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF Active() OR (NextId() = 0) THEN
+// Rejection 29101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 29101;
+stDiagnostic.sMessage := 'Cannot start atomic execution while another is active or execution ID space is exhausted';
+END_IF
+RETURN; END_IF
 _counter := _counter + 1;
 _status := empty;
 _status.bValid := TRUE;
@@ -147,8 +169,23 @@ END_VAR
 VAR_INPUT
     state : E_ExecutionState;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF Active() AND (_status.eState <> state) THEN
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Inactive callbacks and repeated states are normal no-ops.
+IF NOT Active() THEN RETURN; END_IF
+IF (state <> E_ExecutionState.IDLE) AND (state <> E_ExecutionState.ACCEPTED) AND (state <> E_ExecutionState.EXECUTING) AND (state <> E_ExecutionState.PAUSING) AND (state <> E_ExecutionState.PAUSED) AND (state <> E_ExecutionState.RESUMING) AND (state <> E_ExecutionState.ABORTING) AND (state <> E_ExecutionState.FAILING) AND (state <> E_ExecutionState.RECOVERING) AND (state <> E_ExecutionState.COMPLETED) AND (state <> E_ExecutionState.ABORTED) AND (state <> E_ExecutionState.FAILED) AND (state <> E_ExecutionState.REJECTED) THEN
+// Rejection 29103: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 29103;
+stDiagnostic.sMessage := CONCAT('Unknown execution state requested: ', TO_STRING(state));
+RETURN; END_IF
+IF Active() AND (_status.eState <> state) THEN
     _status.eState := state;
     _status.tState := T#0S;
 END_IF
@@ -159,8 +196,22 @@ END_IF
 VAR_INPUT
     tCycle : TIME;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT Active() THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// No execution means no clock to advance and no failure.
+IF NOT Active() THEN RETURN; END_IF
+IF tCycle <= T#0S THEN
+// Rejection 29104: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 29104;
+stDiagnostic.sMessage := 'Atomic Tick requires a positive cycle duration; execution clocks were not changed';
+RETURN; END_IF
 IF _status.tElapsed < T#24D THEN _status.tElapsed := _status.tElapsed + tCycle; END_IF
 IF _status.tState < T#24D THEN _status.tState := _status.tState + tCycle; END_IF
 IF (_status.eState = E_ExecutionState.EXECUTING) AND (_status.tExecuting < T#24D) THEN
@@ -180,6 +231,7 @@ END_VAR
 IF _status.stError.eCode = E_ExecutionError.NONE THEN
     _status.stError.eCode := code;
     _status.stError.sMessage := message;
+    IF LEN(message) = 0 THEN _status.stError.sMessage := 'Atomic execution failed; caller supplied code without detail'; END_IF
     _status.stError.nDeviceCode := nativeCode;
 END_IF
 ChangeState(E_ExecutionState.FAILING);
@@ -193,9 +245,24 @@ END_VAR
 VAR
     result : ST_ExecutionResult;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT Active() THEN RETURN; END_IF
-IF (state <> E_ExecutionState.COMPLETED) AND (state <> E_ExecutionState.ABORTED) AND (state <> E_ExecutionState.FAILED) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// No live execution: a repeated completion is an intentional no-op.
+IF NOT Active() THEN RETURN; END_IF
+IF (state <> E_ExecutionState.COMPLETED) AND (state <> E_ExecutionState.ABORTED) AND (state <> E_ExecutionState.FAILED) THEN
+// Rejection 29102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 29102;
+stDiagnostic.sMessage := 'Atomic Finish accepts COMPLETED, ABORTED or FAILED states only';
+END_IF
+RETURN; END_IF
 ChangeState(state);
 _cursor := (_cursor MOD 16) + 1;
 _history[_cursor] := _status;
@@ -218,10 +285,14 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
-IF _status.bValid AND (_status.nExecutionId = nExecutionId) THEN GetStatus := _status; RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
+IF _status.bValid AND (_status.nExecutionId = nExecutionId) THEN GetStatus := _status; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
-    IF _history[i].bValid AND (_history[i].nExecutionId = nExecutionId) THEN GetStatus := _history[i]; RETURN; END_IF
+    IF _history[i].bValid AND (_history[i].nExecutionId = nExecutionId) THEN GetStatus := _history[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 END_FOR
 ]]></ST></Implementation>
     </Method>
@@ -234,9 +305,12 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
-    IF _results[i].bValid AND (_results[i].nExecutionId = nExecutionId) THEN GetResult := _results[i]; RETURN; END_IF
+    IF _results[i].bValid AND (_results[i].nExecutionId = nExecutionId) THEN GetResult := _results[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 END_FOR
 ]]></ST></Implementation>
     </Method>

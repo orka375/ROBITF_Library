@@ -6,6 +6,7 @@ TYPE ST_HMI_MANIPULATOR_C :
 STRUCT
     bSelectTool : BOOL;
     bSynchronizeTCP : BOOL;
+    nRequestId : UDINT; // Fresh increasing HMI operation ID, trigger written last.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

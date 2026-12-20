@@ -1,11 +1,12 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D4_Manipulator" Id="{f39b82d1-70a4-4a9e-8d63-000000000022}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D4_Manipulator EXTENDS FB_D3_Robot IMPLEMENTS I_Manipulator
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D4_Manipulator EXTENDS FB_D3_Robot IMPLEMENTS I_Manipulator
 
 VAR_INPUT
     TOOL                   : I_Tool;
-    bPhysicalToolConfirmed : BOOL; // Independent application confirmation of mounted TOOL, including no tool.
+    bPhysicalToolConfirmed : BOOL; // Independent confirmation of mounted TOOL; with TOOL = 0 also confirms the controller flange TCP (zero offset).
 END_VAR
 
 VAR
@@ -30,7 +31,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Motion" Id="{7eec2abd-72f5-4f17-8925-000000000080}" />
@@ -49,12 +50,15 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.MoveL;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-MoveLinear       := SubmitCommand(cmd);
+MoveLinear       := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -68,12 +72,15 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.MoveJ;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-MoveJoint        := SubmitCommand(cmd);
+MoveJoint        := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -87,12 +94,15 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.SetDO;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-SetDO            := SubmitCommand(cmd);
+SetDO            := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -106,30 +116,55 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.ReadDI;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-ReadDI           := SubmitCommand(cmd);
+ReadDI           := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="SelectTool" Id="{f39b82d1-70a4-4a9e-8d63-000000000027}" FolderPath="03_ToolManagement\">
       <Declaration><![CDATA[METHOD PUBLIC SelectTool : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Legacy commissioning path: physical TCP confirmation is provided independently by the tool.
-IF (GetState() <> E_ComponentState.READY) OR NOT ConfirmStopped() OR _tcpPending OR NOT bPhysicalToolConfirmed THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Commissioning acknowledgement: the application confirms the physical mounting and actual controller TCP.
+// TOOL = 0 explicitly selects the bare flange; it never selects a configured tool implicitly.
+IF (GetState() <> E_ComponentState.READY) OR NOT ConfirmStopped() OR _tcpPending OR NOT bPhysicalToolConfirmed THEN
+// Rejection 30101: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30101;
+stDiagnostic.sMessage := 'Tool selection requires READY state, confirmed standstill, no pending TCP operation and physical mounting confirmation';
+RETURN;
 END_IF
-IF TOOL = 0 THEN _activeTool := TOOL;
-    _tcpSynchronized := FALSE;
+IF TOOL = 0 THEN
+    _activeTool := 0;
+    _tcpTool := 0;
+    _tcpCommandId := 0;
+    _tcpSynchronized := TRUE;
     SelectTool       := TRUE;
     RETURN;
 END_IF
-IF NOT TOOL.TCPReady() THEN RETURN;
+IF NOT TOOL.TCPReady() THEN
+// Rejection 30102: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30102;
+stDiagnostic.sMessage := 'Selected tool TCP configuration is not ready';
+RETURN;
 END_IF
 _activeTool      := TOOL;
+_tcpCommandId    := 0; // This acknowledgement supersedes any previous native TCP command.
 _tcpSynchronized := TRUE;
 SelectTool       := TRUE;
 ]]></ST>
@@ -142,7 +177,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _activeTool <> 0 THEN ident := _activeTool.GetIdentity();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _activeTool <> 0 THEN ident := _activeTool.GetIdentity();
     GetActiveToolId := ident.nComponentId;
 END_IF
 ]]></ST>
@@ -153,23 +189,41 @@ END_IF
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF stCommand.eCommand = E_Commands.SetTCP THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF stCommand.eCommand = E_Commands.SetTCP THEN
     // Only a correlated synchronization request may bypass the normal active-tool check.
     IF NOT _tcpPending OR (stCommand.stSettings.ID <> _tcpCommandId) OR NOT bPhysicalToolConfirmed OR (TOOL
-        <> _tcpTool) THEN RETURN;
+        <> _tcpTool) THEN
+// Rejection 20112: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 20112;
+stDiagnostic.sMessage := 'SetTCP requires a correlated pending command, physical confirmation and unchanged selected tool';
+END_IF
+RETURN;
     END_IF
-    ValidateCommand := SUPER^.ValidateCommand(stCommand);
+    ValidateCommand := SUPER^.ValidateCommand(stCommand, stDiagnostic => stDiagnostic);
     RETURN;
 END_IF
-IF _tcpPending OR (TOOL <> _activeTool) THEN RETURN;
+// The confirmed bare-flange state is valid without an I_Tool instance.
+// Missing confirmation or a different configured tool is never a no-tool fallback.
+IF NOT TCPIsSynchronized() THEN
+// Rejection 20113: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 20113;
+stDiagnostic.sMessage := 'Move rejected: TCP synchronization pending or physical tool confirmation missing';
 END_IF
-IF _activeTool <> 0 THEN
-    IF NOT bPhysicalToolConfirmed OR NOT _tcpSynchronized OR NOT _activeTool.TCPReady() THEN RETURN;
-    END_IF
-END_IF
-ValidateCommand := SUPER^.ValidateCommand(stCommand);
+RETURN; END_IF
+ValidateCommand := SUPER^.ValidateCommand(stCommand, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -182,10 +236,13 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings     := stSettings;
 cmd.nMotionToken   := nMotionToken;
 cmd.eCommand       := E_Commands.MoveLRelativ;
-MoveLinearRelative := SubmitCommand(cmd);
+MoveLinearRelative := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveJointRelative" Id="{d421c9a3-376b-4f3a-9f12-000000000016}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelative : BOOL
 VAR_INPUT
@@ -196,10 +253,13 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings    := stSettings;
 cmd.nMotionToken  := nMotionToken;
 cmd.eCommand      := E_Commands.MoveJRelativ;
-MoveJointRelative := SubmitCommand(cmd);
+MoveJointRelative := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveJointAbsolute" Id="{d421c9a3-376b-4f3a-9f12-000000000017}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointAbsolute : BOOL
 VAR_INPUT
@@ -210,11 +270,14 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings        := stSettings;
 cmd.nMotionToken      := nMotionToken;
 cmd.eCommand          := E_Commands.MoveJJoints;
 cmd.stSettings.bValue := FALSE;
-MoveJointAbsolute     := SubmitCommand(cmd);
+MoveJointAbsolute     := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
 <Method Name="MoveJointRelativeJoints" Id="{d421c9a3-376b-4f3a-9f12-000000000018}" FolderPath="01_Motion\"><Declaration><![CDATA[METHOD PUBLIC MoveJointRelativeJoints : BOOL
 VAR_INPUT
@@ -225,11 +288,14 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration><Implementation><ST><![CDATA[cmd.stSettings          := stSettings;
 cmd.nMotionToken        := nMotionToken;
 cmd.eCommand            := E_Commands.MoveJJoints;
 cmd.stSettings.bValue   := TRUE;
-MoveJointRelativeJoints := SubmitCommand(cmd);
+MoveJointRelativeJoints := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST></Implementation></Method>
       <Method Name="RegisterTool" Id="{e42dbeab-9125-4e98-b630-000000000001}" FolderPath="03_ToolManagement\"><Declaration><![CDATA[METHOD PUBLIC RegisterTool : BOOL
 VAR_INPUT
@@ -240,30 +306,61 @@ VAR
     idx  : UINT;
     a, b : ST_ComponentIdentity;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (ipTool = 0) OR (GetState() = E_ComponentState.EXECUTING) OR _tcpPending THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (ipTool = 0) OR (GetState() = E_ComponentState.EXECUTING) OR _tcpPending THEN
+// Rejection 30103: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30103;
+stDiagnostic.sMessage := 'Tool registration requires a non-null binding, no active execution and no pending TCP operation';
+RETURN;
 END_IF
 a := ipTool.GetIdentity();
-IF a.nComponentId = 0 THEN RETURN;
+IF a.nComponentId = 0 THEN
+// Rejection 30104: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30104;
+stDiagnostic.sMessage := 'Registered tool component ID must be nonzero';
+RETURN;
 END_IF
 FOR idx := 1 TO 16 DO
     IF _registeredTools[idx] <> 0 THEN
         b := _registeredTools[idx].GetIdentity();
-        IF b.nComponentId = a.nComponentId THEN RETURN;
+        IF b.nComponentId = a.nComponentId THEN
+// Rejection 30105: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30105;
+stDiagnostic.sMessage := 'Tool component ID is already registered';
+RETURN;
         END_IF
     END_IF
 END_FOR
 FOR idx := 1 TO 16 DO
     IF _registeredTools[idx] = 0 THEN _registeredTools[idx] := ipTool;
+        IF HMI_REGISTRY <> 0 THEN
+            b := GetIdentity();
+            HMI_REGISTRY.Relate(b.nComponentId, a.nComponentId, 'HAS_TOOL');
+        END_IF
         RegisterTool := TRUE;
         RETURN;
     END_IF
 END_FOR
+// Rejection 30108: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 30108;
+stDiagnostic.sMessage := 'Tool registry capacity 16 exhausted';
 ]]></ST></Implementation></Method>
     <Method Name="GetRegisteredTool" Id="{e42dbeab-9125-4e98-b630-000000000002}" FolderPath="03_ToolManagement\"><Declaration><![CDATA[METHOD PUBLIC GetRegisteredTool : I_Tool
 VAR_INPUT
     nIndex : UINT;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (nIndex >= 1) AND (nIndex <= 16) THEN GetRegisteredTool := _registeredTools[nIndex];
+]]></Declaration><Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF (nIndex >= 1) AND (nIndex <= 16) THEN GetRegisteredTool := _registeredTools[nIndex];
 END_IF
 ]]></ST></Implementation></Method>
     <Method Name="SynchronizeTCP" Id="{e42dbeab-9125-4e98-b630-000000000003}" FolderPath="04_TCP\"><Declaration><![CDATA[METHOD PUBLIC SynchronizeTCP : BOOL
@@ -279,21 +376,48 @@ VAR
     registered : BOOL;
     idx        : UINT;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF _tcpPending OR NOT bPhysicalToolConfirmed OR NOT HasMotionLease(nMotionToken) OR (nCommandId
-    = 0) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _tcpPending OR NOT bPhysicalToolConfirmed OR NOT HasMotionLease(nMotionToken) OR (nCommandId
+    = 0) THEN
+// Rejection 30500: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30500;
+stDiagnostic.sMessage := 'TCP synchronization requires no pending TCP command, physical tool confirmation, a valid motion lease and nonzero command ID';
+RETURN;
 END_IF
 IF TOOL <> 0 THEN
     FOR idx := 1 TO 16 DO IF _registeredTools[idx] = TOOL THEN registered := TRUE;
             EXIT;
         END_IF END_FOR
-    IF NOT registered THEN RETURN;
+    IF NOT registered THEN
+// Rejection 30501: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30501;
+stDiagnostic.sMessage := 'TCP synchronization rejected: selected tool is not registered';
+RETURN;
     END_IF
     identity := TOOL.GetIdentity();
-    IF identity.nComponentId = 0 THEN RETURN;
+    IF identity.nComponentId = 0 THEN
+// Rejection 30502: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30502;
+stDiagnostic.sMessage := 'TCP synchronization rejected: selected tool has component ID zero';
+RETURN;
     END_IF
     pose := TOOL.GetTCPOffset();
 END_IF
-IF NOT F_IsFinitePose(pose) THEN RETURN;
+IF NOT F_IsFinitePose(pose) THEN
+// Rejection 30503: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30503;
+stDiagnostic.sMessage := 'TCP offset must contain finite position and orientation values';
+RETURN;
 END_IF
 _tcpSynchronized                       := FALSE;
 _tcpPending                            := TRUE;
@@ -304,7 +428,7 @@ cmd.eCommand                           := E_Commands.SetTCP;
 cmd.stSettings.ID                      := nCommandId;
 cmd.stSettings.Pose                    := pose;
 cmd.nMotionToken                       := nMotionToken;
-SynchronizeTCP                         := SubmitCommand(cmd);
+SynchronizeTCP                         := SubmitCommand(cmd, stError => stDiagnostic);
 IF NOT SynchronizeTCP THEN _tcpPending := FALSE;
 END_IF
 ]]></ST></Implementation></Method>
@@ -377,16 +501,42 @@ VAR
     c : ST_HMI_MANIPULATOR_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_MANIPULATOR_C;
 HMI_MANIPULATOR_C.bSelectTool := FALSE;
 HMI_MANIPULATOR_C.bSynchronizeTCP := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bSelectTool OR c.bSynchronizeTCP) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D4_Manipulator', mailboxDiagnostic);
+HMI_MANIPULATOR_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_MANIPULATOR_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D4_Manipulator';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
 IF c.bSelectTool THEN HMI_MANIPULATOR_S.bLastAccepted := SelectTool();
 ELSIF c.bSynchronizeTCP THEN
     HMI_MANIPULATOR_S.bLastAccepted := FALSE;
-    IF HMI_BeginManualMotion() THEN HMI_MANIPULATOR_S.bLastAccepted := SynchronizeTCP(NextDeviceCommandId(), _hmiMotionToken); END_IF
+    IF HMI_BeginManualMotion(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN HMI_MANIPULATOR_S.bLastAccepted := SynchronizeTCP(NextDeviceCommandId(), _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic); END_IF
 ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
 ]]></ST></Implementation>
@@ -410,9 +560,13 @@ receipt.nRequestId := stRequest.nRequestId;
 IF (nToolId = 0) OR (GetActiveToolId() <> nToolId) OR NOT bPhysicalToolConfirmed
     OR NOT TCPIsSynchronized() THEN
     receipt.stError.eCode := E_ExecutionError.INTERLOCK_ACTIVE;
+// Admission 38722: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38722; END_IF
     receipt.stError.sMessage := 'Gripper is not the confirmed active tool';
 ELSIF (eCommand <> E_Commands.SetDO) AND (eCommand <> E_Commands.SetToolDO) THEN
     receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38723: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38723; END_IF
     receipt.stError.sMessage := 'Only digital gripper outputs are supported';
 ELSE
     param.nPin := nPin;
@@ -433,11 +587,38 @@ END_VAR
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Caller must independently confirm physical mounting and actual controller TCP.
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Caller must independently confirm physical mounting and actual controller TCP.
 // This never sends a native SetTCP command or actuates a changer.
-IF NOT bPhysicalToolConfirmed OR (NewTool = 0) OR _tcpPending
-    OR NOT ExecutionResourceAtStandstill(stGrant) OR NOT NewTool.TCPReady() THEN RETURN; END_IF
+IF NOT bPhysicalToolConfirmed OR _tcpPending
+    OR NOT ExecutionResourceAtStandstill(stGrant) THEN
+// Rejection 30106: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30106;
+stDiagnostic.sMessage := 'Tool confirmation requires physical mounting confirmation, no pending TCP command and matching stationary resource grant';
+RETURN; END_IF
+IF NewTool = 0 THEN
+    TOOL := 0;
+    _activeTool := 0;
+    _tcpTool := 0;
+    _tcpCommandId := 0;
+    _tcpSynchronized := TRUE;
+    ConfirmReservedTool := TRUE;
+    RETURN;
+END_IF
+IF NOT NewTool.TCPReady() THEN
+// Rejection 30107: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 30107;
+stDiagnostic.sMessage := 'New tool TCP configuration is not ready';
+RETURN; END_IF
 FOR i := 1 TO 16 DO
     IF _registeredTools[i] = NewTool THEN
         TOOL := NewTool;
@@ -448,12 +629,17 @@ FOR i := 1 TO 16 DO
         RETURN;
     END_IF
 END_FOR
+// Rejection 30109: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 30109;
+stDiagnostic.sMessage := 'New tool is not present in the registered tool table';
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetActiveTCPOffset" Id="{e4cb565b-c882-4151-ad83-9c838b301544}">
       <Declaration><![CDATA[METHOD PUBLIC GetActiveTCPOffset : ST_Pose
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _activeTool <> 0 THEN GetActiveTCPOffset := _activeTool.GetTCPOffset(); END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _activeTool <> 0 THEN GetActiveTCPOffset := _activeTool.GetTCPOffset(); END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="TCPCommandConfirmedForTool" Id="{8045fdcb-fe4e-4792-a4d2-5205b3d4699b}">
@@ -462,7 +648,8 @@ VAR_INPUT
     nToolId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[TCPCommandConfirmedForTool := (nToolId <> 0) AND (GetActiveToolId() = nToolId)
+      <Implementation><ST><![CDATA[// Tool ID 0 is the bare flange, confirmed by the same correlated SetTCP result.
+TCPCommandConfirmedForTool := (GetActiveToolId() = nToolId)
     AND _tcpSynchronized AND NOT _tcpPending AND bPhysicalToolConfirmed AND (TOOL = _activeTool)
     AND (_tcpCommandId <> 0) AND _tcpResult.bValid AND (_tcpResult.nCommandId = _tcpCommandId)
     AND (_tcpResult.eProgress = E_Progress.FINALIZED) AND (_tcpResult.eResult = E_Result.SUCCESS);
@@ -485,25 +672,61 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SetToolTCPCommand.nRequestId := stRequest.nRequestId;
 SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
-SetToolTCPCommand.stError.sMessage := 'Tool change TCP preconditions not met';
-IF (NewTool = 0) OR _tcpPending OR NOT bPhysicalToolConfirmed OR NOT bApplicationMotionPermit THEN RETURN; END_IF
+
+IF _tcpPending OR NOT bPhysicalToolConfirmed OR NOT bApplicationMotionPermit THEN
+// Rejection 30510: first violated prerequisite; returned through SetToolTCPCommand.stError.
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.nDeviceCode := 30510;
+SetToolTCPCommand.stError.sMessage := 'TCP command requires no pending TCP synchronization, physical tool confirmation and application permission';
+RETURN; END_IF
 reservation := GetReservation();
 grant.nResourceId := reservation.nResourceId; grant.nReservationId := reservation.nReservationId;
 grant.nCallerId := stRequest.nCallerId; grant.nExecutionId := stRequest.nCallerExecutionId; grant.nContextId := stRequest.nContextId;
-IF NOT ExecutionResourceAtStandstill(grant) THEN RETURN; END_IF
-FOR idx := 1 TO 16 DO
-    IF _registeredTools[idx] = NewTool THEN registered := TRUE; EXIT; END_IF
-END_FOR
-toolStatus := NewTool.GetStatus();
-IF NOT registered OR NOT toolStatus.bConfigValid OR (toolStatus.eState = E_ComponentState.FAULTED) THEN RETURN; END_IF
-param.stPose := NewTool.GetTCPOffset();
-IF NOT F_IsFinitePose(param.stPose) THEN RETURN; END_IF
-_tcpCommandId := NextDeviceCommandId();
-IF _tcpCommandId = 0 THEN RETURN; END_IF
+IF NOT ExecutionResourceAtStandstill(grant) THEN
+// Rejection 30511: first violated prerequisite; returned through SetToolTCPCommand.stError.
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.nDeviceCode := 30511;
+SetToolTCPCommand.stError.sMessage := 'TCP command requires the current execution resource grant at verified standstill';
+RETURN; END_IF
+// A null tool requests the flange TCP; the default pose is zero.
+IF NewTool <> 0 THEN
+    FOR idx := 1 TO 16 DO
+        IF _registeredTools[idx] = NewTool THEN registered := TRUE; EXIT; END_IF
+    END_FOR
+    toolStatus := NewTool.GetStatus();
+    IF NOT registered OR NOT toolStatus.bConfigValid OR (toolStatus.eState = E_ComponentState.FAULTED) THEN
+// Rejection 30512: first violated prerequisite; returned through SetToolTCPCommand.stError.
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.nDeviceCode := 30512;
+SetToolTCPCommand.stError.sMessage := 'TCP command requires a registered, configured and nonfaulted tool';
+RETURN; END_IF
+    param.stPose := NewTool.GetTCPOffset();
+END_IF
+IF NOT F_IsFinitePose(param.stPose) THEN
+// Rejection 30513: first violated prerequisite; returned through SetToolTCPCommand.stError.
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.nDeviceCode := 30513;
+SetToolTCPCommand.stError.sMessage := 'TCP offset must contain finite position and orientation values';
+RETURN; END_IF
+_tcpCommandId := NextDeviceCommandId(stDiagnostic => SetToolTCPCommand.stError);
+IF _tcpCommandId = 0 THEN
+IF SetToolTCPCommand.stError.nDeviceCode = 0 THEN
+// Rejection 30514: first violated prerequisite; returned through SetToolTCPCommand.stError.
+SetToolTCPCommand.stError.eCode := E_ExecutionError.NOT_READY;
+SetToolTCPCommand.stError.nDeviceCode := 30514;
+SetToolTCPCommand.stError.sMessage := 'TCP command ID allocation failed; inspect command-ID diagnostic';
+END_IF
+RETURN; END_IF
 TOOL := NewTool; _tcpTool := NewTool; _tcpPose := param.stPose;
 _tcpPending := TRUE; _tcpSynchronized := FALSE;
 SetToolTCPCommand := SubmitExecutionCommand(E_Commands.SetTCP, stRequest, param, 0);
 IF NOT SetToolTCPCommand.bAccepted THEN _tcpPending := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{06a10a8b-a3ff-41fd-bf0d-c9c4ccf2abf7}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'MANIPULATOR';
 ]]></ST></Implementation>
     </Method>
   </POU>

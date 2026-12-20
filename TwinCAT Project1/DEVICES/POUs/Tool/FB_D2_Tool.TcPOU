@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Tool" Id="{f39b82d1-70a4-4a9e-8d63-000000000097}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Tool EXTENDS FB_D1_Device IMPLEMENTS I_Tool
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D2_Tool EXTENDS FB_D1_Device IMPLEMENTS I_Tool
 VAR
     _legacyToolSettings : ST_Settings_Tool;
     _autoToolConfigSubmitted : BOOL;
@@ -31,7 +32,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000008a}" />
@@ -51,17 +52,22 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[desired := GetToolSettings();
+        <ST><![CDATA[ConfigTool.nRequestId := stRequest.nRequestId;
+desired := GetToolSettings();
 ConfigTool.nRequestId := stRequest.nRequestId;
 IF (_toolConfigId <> 0) OR (desired.tTimeoutFailure <= T#0S) OR (desired.tTCPCommandTimeout <= T#0S)
-    OR (desired.tRobotReadyTimeout <= T#0S) THEN RETURN;
+    OR (desired.tRobotReadyTimeout <= T#0S) THEN
+// Rejection 22201: no work queued; receipt retains request identity.
+ConfigTool.nDiagnosticId := 22201;
+ConfigTool.sReason := 'Tool configuration already pending or tool timeouts are not positive'; RETURN;
 END_IF
-IF NOT ValidPose(desired.TCPOffset) THEN RETURN;
+IF NOT ValidPose(desired.TCPOffset) THEN
+// Rejection 22202: no work queued; receipt retains request identity.
+ConfigTool.nDiagnosticId := 22202;
+ConfigTool.sReason := 'Configured TCP offset must be finite and within supported pose range'; RETURN;
 END_IF
-cfg.bAutoConfigure                          := desired.bAutoConfigure;
-cfg.nMaxAutoRecoveryAttempts                := desired.nMaxAutoRecoveryAttempts;
-cfg.tAutoRecoveryRetryDelay                 := desired.tAutoRecoveryRetryDelay;
-ConfigTool                                  := SUPER^.Config(stRequest, cfg);
+cfg := GetBaseSettings();
+ConfigTool := SUPER^.Config(stRequest, cfg);
 IF ConfigTool.bAccepted THEN _candidateTool := desired;
     _toolConfigId := stRequest.nRequestId;
 END_IF
@@ -75,7 +81,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ValidPose := (ABS(p.x) <= 1.0E9) AND (ABS(p.y) <= 1.0E9) AND (ABS(p.z) <= 1.0E9) AND (ABS(p.roll) <= 1.0E6)
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ValidPose := (ABS(p.x) <= 1.0E9) AND (ABS(p.y) <= 1.0E9) AND (ABS(p.z) <= 1.0E9) AND (ABS(p.roll) <= 1.0E6)
              AND (ABS(p.pitch) <= 1.0E6) AND (ABS(p.yaw) <= 1.0E6);
 ]]></ST>
       </Implementation>
@@ -84,7 +91,8 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC GetTCPOffset : ST_Pose
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetTCPOffset := _tcp;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetTCPOffset := _tcp;
 ]]></ST>
       </Implementation>
     </Method>
@@ -92,7 +100,8 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC TCPReady : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[TCPReady := _toolConfigValid AND DeviceEnabled() AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+TCPReady := _toolConfigValid AND DeviceEnabled() AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
             AND ((GetState() = E_ComponentState.READY) OR (GetState() = E_ComponentState.EXECUTING) OR (GetState()
             = E_ComponentState.NOT_READY) OR (GetState() = E_ComponentState.STARTING) OR (GetState()
             = E_ComponentState.RECOVERING));
@@ -135,7 +144,7 @@ END_VAR
 END_IF
 IF SET_T <> 0 AND NOT _autoToolConfigSubmitted AND NOT _toolConfigValid AND (_toolConfigId = 0) THEN
     desired := GetToolSettings();
-    IF desired.bAutoConfigure AND (GetState() = E_ComponentState.NOT_READY) THEN
+    IF (GetState() = E_ComponentState.NOT_READY) THEN
         autoRequest.nRequestId := 16#B0000001;
         autoRequest.nCallerId := stContext.nHostId;
         autoReceipt := ConfigTool(autoRequest);
@@ -154,7 +163,8 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := SUPER^.OnReadyCheck() AND TCPReady();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := SUPER^.OnReadyCheck() AND TCPReady();
 ]]></ST>
       </Implementation>
     </Method>
@@ -162,7 +172,8 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmStopped := bToolFeedbackValid; // Passive tool only; actuated subclasses override.
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := bToolFeedbackValid; // Passive tool only; actuated subclasses override.
 ]]></ST>
       </Implementation>
     </Method>
@@ -170,7 +181,8 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmRecovered := TCPReady() AND ConfirmStopped();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := TCPReady() AND ConfirmStopped();
 ]]></ST>
       </Implementation>
     </Method>
@@ -178,14 +190,16 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED GetGripTimeout : TIME
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetGripTimeout := _appliedTool.tTimeoutFailure;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetGripTimeout := _appliedTool.tTimeoutFailure;
 ]]></ST>
       </Implementation>
     </Method>
       <Method Name="GetAppliedGripLevel" Id="{afbf9130-a858-4e9a-a1d0-000000000003}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetAppliedGripLevel : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetAppliedGripLevel := _appliedTool.bGripLevel;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetAppliedGripLevel := _appliedTool.bGripLevel;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{d8f8c7c4-eb0c-416c-9aa4-5896692b1b9f}" FolderPath="HMI\">
@@ -205,13 +219,35 @@ VAR
     req : ST_Request;
     oldSettings : ST_Settings_Tool;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_TOOL_C;
 HMI_TOOL_C.bConfigure := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bConfigure) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D2_Tool', mailboxDiagnostic);
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D2_Tool';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT c.bConfigure THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
-IF HMI_NewRequest(c.nRequestId, 0, req => req) THEN
+IF HMI_NewRequest(c.nRequestId, 0, req => req, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN
     oldSettings := GetToolSettings();
     IF SET_T <> 0 THEN SET_T^ := c.stSettings; ELSE _legacyToolSettings := c.stSettings; END_IF
     HMI_TOOL_S.stLastReceipt := ConfigTool(req);
@@ -231,8 +267,38 @@ SUPER^.BindSettings();
     <Method Name="GetToolSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000061}">
       <Declaration><![CDATA[METHOD PUBLIC GetToolSettings : ST_Settings_Tool
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_T <> 0 THEN GetToolSettings := SET_T^;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_T <> 0 THEN GetToolSettings := SET_T^;
 ELSE GetToolSettings := _legacyToolSettings; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HasGripFeedback" Id="{2f5e07f2-8deb-47cc-a720-c5316c191a66}">
+      <Declaration><![CDATA[METHOD PUBLIC HasGripFeedback : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[HasGripFeedback := _appliedTool.bHasGripFeedback;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HasReleaseFeedback" Id="{0f450cc4-b775-4640-9b0d-fbc6fb0cad19}">
+      <Declaration><![CDATA[METHOD PUBLIC HasReleaseFeedback : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[HasReleaseFeedback := _appliedTool.bHasReleaseFeedback;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiCategory" Id="{0a80ef37-0f3b-499f-ab17-4cfaf3357325}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'TOOL';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{c0317dd1-d273-434d-940a-6c4cc49f12de}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'TOOL';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HasPartFeedback" Id="{38b5c81a-8206-43ce-a76b-a38850e913e8}">
+      <Declaration><![CDATA[METHOD PUBLIC HasPartFeedback : BOOL
+]]></Declaration><Implementation><ST><![CDATA[HasPartFeedback := _appliedTool.bHasPartFeedback;
 ]]></ST></Implementation>
     </Method>
   </POU>

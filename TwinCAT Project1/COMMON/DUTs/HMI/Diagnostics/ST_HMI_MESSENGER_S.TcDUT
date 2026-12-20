@@ -21,6 +21,11 @@ STRUCT
     nLastAckRequestId : UDINT;
     bLastAckAccepted : BOOL;
     aDiagnostics : ARRAY[1..16] OF ST_DiagnosticEntry;
+    nLastAckAttemptId : UDINT;
+    bLastAckAttemptAccepted : BOOL;
+    stAckDiagnostic : ST_ExecutionError;
+    nRegistryFailureCode : UDINT;
+    sRegistryFailureReason : STRING(255);
 END_STRUCT
 END_TYPE
 ]]></Declaration>

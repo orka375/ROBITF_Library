@@ -22,6 +22,8 @@ STRUCT
     bCommandOutcomeValid     : BOOL;
     nOutcomeCommandId        : UINT;
     eCommandOutcome          : E_CommandOutcome;
+    nOperationSequence : UDINT;
+    stOperationError : ST_ExecutionError; // Native adapter validates sequence before exposing.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

@@ -31,5 +31,14 @@ END_VAR
       <Declaration><![CDATA[METHOD SafetyStopReported : BOOL
 ]]></Declaration>
     </Method>
+    <Method Name="GetStopStatusByRequest" Id="{10a57865-70e8-4a04-bef8-8737c615b826}">
+      <Declaration><![CDATA[METHOD GetStopStatusByRequest : ST_StopStatus
+VAR_INPUT
+    nRequestId : UDINT;
+END_VAR
+]]></Declaration>
+    </Method>
+<Method Name="SupportsJointHint" Id="{ae3c8a00-3bfb-4629-8308-2bdf4b9d6b72}"><Declaration><![CDATA[METHOD SupportsJointHint : BOOL
+]]></Declaration></Method>
   </Itf>
 </TcPlcObject>

@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_ChangeTool" Id="{4370e66a-f008-4d84-a6e7-3c15c29609fe}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_ChangeTool EXTENDS FB_E3_Skill
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E4_ChangeTool EXTENDS FB_E3_Skill
 VAR_INPUT
-    ROBOT, AXIS : I_MotionCommands;
-    ROBOT_FEEDBACK, AXIS_FEEDBACK : I_OperationMotion;
-    ROBOT_RESOURCE, AXIS_RESOURCE : I_Resource;
+    ROBOT : I_MotionCommands;
+    ROBOT_FEEDBACK : I_OperationMotion;
+    ROBOT_RESOURCE : I_Resource;
     MANIPULATOR : I_Manipulator;
     TOOL_A, TOOL_B : I_Tool;
     sSafePoint : STRING(80) := 'SAFE';
     sApproachPoint : STRING(80) := 'APPROACH_CHANGER';
     sChangePoint : STRING(80) := 'CHANGER';
-    sAxisPoint : STRING(80);
     nTargetToolId : UDINT;
-    fRobotVelocity, fRobotAcceleration, fAxisVelocity, fAxisAcceleration : LREAL;
+    fRobotVelocity, fRobotAcceleration : LREAL;
     tStepTimeout : TIME := T#60S;
-    bApplicationPermit, bRobotMotionPermit, bAxisMotionPermit : BOOL;
+    bApplicationPermit, bRobotMotionPermit : BOOL;
     bOldToolConfirmed, bNewToolMounted, bNewToolConfirmed : BOOL;
 END_VAR
 VAR_OUTPUT
     bExchangeRequested : BOOL;
-    bRobotZoneRequested, bAxisZoneRequested : BOOL; // Process requests only; external interlock grants access.
+    bRobotZoneRequested : BOOL; // Process requests only; external interlock grants access.
     nExchangeExecutionId, nExchangeContextId : ULINT;
     nRequestedToolId : UDINT;
 END_VAR
 VAR
-    _robot, _axis : I_MotionCommands;
-    _rf, _af : I_OperationMotion;
-    _rr, _ar : I_Resource;
+    _robot : I_MotionCommands;
+    _rf : I_OperationMotion;
+    _rr : I_Resource;
     _manipulator : I_Manipulator;
-    _safe, _approach, _change, _axisMove : ST_CommandParam;
+    _safe, _approach, _change : ST_CommandParam;
     _oldTool, _targetTool : UDINT;
     _oldToolRef, _newToolRef : I_Tool;
     _nextLifecycle : UDINT := 16#50000000;
@@ -39,24 +39,170 @@ VAR
     _id : ULINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit inherited cycle.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Method Name="OnValidateExecution" Id="{bc1b443c-7435-46ae-ad8b-157ed11eec99}">
       <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
 VAR
-    robotIdentity, axisIdentity, rf, af : ST_ComponentIdentity;
-    rr,ar : ST_ResourceReservation;
+    robotIdentity, rf : ST_ComponentIdentity;
+    rr : ST_ResourceReservation;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bOldToolConfirmed OR (ROBOT = 0) OR (AXIS = 0) OR (MANIPULATOR = 0)
-    OR (TOOL_A = 0) OR (TOOL_B = 0) OR (ROBOT_RESOURCE = 0) OR (AXIS_RESOURCE = 0) OR (ROBOT_FEEDBACK = 0) OR (AXIS_FEEDBACK = 0) THEN RETURN; END_IF
-robotIdentity := ROBOT.GetIdentity(); axisIdentity := AXIS.GetIdentity(); rf := ROBOT_FEEDBACK.GetIdentity(); af := AXIS_FEEDBACK.GetIdentity();
-rr := ROBOT_RESOURCE.GetReservation(); ar := AXIS_RESOURCE.GetReservation();
-OnValidateExecution := (robotIdentity.nComponentId <> 0) AND (axisIdentity.nComponentId <> 0) AND (robotIdentity.nComponentId <> axisIdentity.nComponentId)
-    AND (robotIdentity.nComponentId = rf.nComponentId) AND (axisIdentity.nComponentId = af.nComponentId)
-    AND (robotIdentity.nComponentId = rr.nResourceId) AND (axisIdentity.nComponentId = ar.nResourceId)
-    AND (nTargetToolId <> 0) AND (fRobotVelocity > 0.0) AND (fRobotAcceleration > 0.0)
-    AND (fAxisVelocity > 0.0) AND (fAxisAcceleration > 0.0) AND (tStepTimeout > T#0S);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bApplicationPermit THEN
+// Rejection 18100: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18100;
+stDiagnostic.sMessage := 'ChangeTool: violated prerequisite: NOT bApplicationPermit';
+END_IF
+RETURN;
+END_IF
+IF NOT bOldToolConfirmed THEN
+// Rejection 18101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18101;
+stDiagnostic.sMessage := 'ChangeTool: violated prerequisite: NOT bOldToolConfirmed';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT = 0) THEN
+// Rejection 18102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18102;
+stDiagnostic.sMessage := 'ChangeTool: required binding ROBOT is missing';
+END_IF
+RETURN;
+END_IF
+
+IF (MANIPULATOR = 0) THEN
+// Rejection 18104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18104;
+stDiagnostic.sMessage := 'ChangeTool: required binding MANIPULATOR is missing';
+END_IF
+RETURN;
+END_IF
+IF (TOOL_A = 0) THEN
+// Rejection 18105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18105;
+stDiagnostic.sMessage := 'ChangeTool: required binding TOOL_A is missing';
+END_IF
+RETURN;
+END_IF
+IF (TOOL_B = 0) THEN
+// Rejection 18106: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18106;
+stDiagnostic.sMessage := 'ChangeTool: required binding TOOL_B is missing';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT_RESOURCE = 0) THEN
+// Rejection 18107: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18107;
+stDiagnostic.sMessage := 'ChangeTool: required binding ROBOT_RESOURCE is missing';
+END_IF
+RETURN;
+END_IF
+
+IF (ROBOT_FEEDBACK = 0) THEN
+// Rejection 18109: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18109;
+stDiagnostic.sMessage := 'ChangeTool: required binding ROBOT_FEEDBACK is missing';
+END_IF
+RETURN;
+END_IF
+
+
+robotIdentity := ROBOT.GetIdentity(); rf := ROBOT_FEEDBACK.GetIdentity();
+rr := ROBOT_RESOURCE.GetReservation();
+IF NOT ((robotIdentity.nComponentId <> 0)) THEN
+// Rejection 18111: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18111;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (robotIdentity.nComponentId <> 0); actual=', TO_STRING(robotIdentity.nComponentId));
+END_IF
+RETURN;
+END_IF
+
+
+IF NOT ((robotIdentity.nComponentId = rf.nComponentId)) THEN
+// Rejection 18114: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18114;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (robotIdentity.nComponentId = rf.nComponentId); actual=', TO_STRING(robotIdentity.nComponentId));
+END_IF
+RETURN;
+END_IF
+
+IF NOT ((robotIdentity.nComponentId = rr.nResourceId)) THEN
+// Rejection 18116: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18116;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (robotIdentity.nComponentId = rr.nResourceId); actual=', TO_STRING(robotIdentity.nComponentId));
+END_IF
+RETURN;
+END_IF
+
+IF NOT ((nTargetToolId <> 0)) THEN
+// Rejection 18118: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18118;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (nTargetToolId <> 0); actual=', TO_STRING(nTargetToolId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fRobotVelocity > 0.0)) THEN
+// Rejection 18119: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18119;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (fRobotVelocity > 0.0); actual=', TO_STRING(fRobotVelocity));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fRobotAcceleration > 0.0)) THEN
+// Rejection 18120: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18120;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (fRobotAcceleration > 0.0); actual=', TO_STRING(fRobotAcceleration));
+END_IF
+RETURN;
+END_IF
+
+
+IF NOT ((tStepTimeout > T#0S)) THEN
+// Rejection 18123: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18123;
+stDiagnostic.sMessage := CONCAT('ChangeTool: required (tStepTimeout > T#0S); actual=', TO_STRING(tStepTimeout));
+END_IF
+RETURN;
+END_IF
+OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{6f77a254-e894-44e5-a49a-01b8b7e9a482}">
@@ -64,36 +210,98 @@ OnValidateExecution := (robotIdentity.nComponentId <> 0) AND (axisIdentity.nComp
 VAR
     toolAId, toolBId : ST_ComponentIdentity;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_robot := ROBOT; _axis := AXIS; _rr := ROBOT_RESOURCE; _ar := AXIS_RESOURCE;
-_rf := ROBOT_FEEDBACK; _af := AXIS_FEEDBACK; _manipulator := MANIPULATOR; _targetTool := nTargetToolId;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_robot := ROBOT; _rr := ROBOT_RESOURCE;
+_rf := ROBOT_FEEDBACK; _manipulator := MANIPULATOR; _targetTool := nTargetToolId;
 _oldTool := MANIPULATOR.GetActiveToolId(); _timeout := tStepTimeout;
 toolAId := TOOL_A.GetIdentity(); toolBId := TOOL_B.GetIdentity();
-IF (toolAId.nComponentId = 0) OR (toolBId.nComponentId = 0) OR (toolAId.nComponentId = toolBId.nComponentId) THEN RETURN; END_IF
+IF (toolAId.nComponentId = 0) OR (toolBId.nComponentId = 0) OR (toolAId.nComponentId = toolBId.nComponentId) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18160: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18160;
+stDiagnostic.sMessage := CONCAT('ChangeTool: rejected condition (toolAId.nComponentId = 0) OR (toolBId.nComponentId = 0) OR (toolAId.nComponentId = toolBId.nComponentId); actual=', TO_STRING(toolAId.nComponentId));
+END_IF
+END_IF
+RETURN;
+END_IF
 IF _oldTool = toolAId.nComponentId THEN _oldToolRef := TOOL_A;
-ELSIF _oldTool = toolBId.nComponentId THEN _oldToolRef := TOOL_B; ELSE RETURN; END_IF
+ELSIF _oldTool = toolBId.nComponentId THEN _oldToolRef := TOOL_B; ELSE
+// Rejection 18179: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18179;
+stDiagnostic.sMessage := 'Requested tool ID is not one of the bound configured tools';
+END_IF
+RETURN; END_IF
 IF _targetTool = toolAId.nComponentId THEN _newToolRef := TOOL_A;
-ELSIF _targetTool = toolBId.nComponentId THEN _newToolRef := TOOL_B; ELSE RETURN; END_IF
+ELSIF _targetTool = toolBId.nComponentId THEN _newToolRef := TOOL_B; ELSE
+// Rejection 18179: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18179;
+stDiagnostic.sMessage := 'Requested tool ID is not one of the bound configured tools';
+END_IF
+RETURN; END_IF
 _safe.fVelocity := fRobotVelocity; _safe.fAcceleration := fRobotAcceleration; _approach := _safe; _change := _safe;
-_axisMove.fVelocity := fAxisVelocity; _axisMove.fAcceleration := fAxisAcceleration;
-IF (_oldTool = 0) OR (_rf.LoadSkillPoint(sSafePoint, stTarget => _safe.stTarget) <> E_Result.SUCCESS)
-    OR (_rf.LoadSkillPoint(sApproachPoint, stTarget => _approach.stTarget) <> E_Result.SUCCESS)
-    OR (_rf.LoadSkillPoint(sChangePoint, stTarget => _change.stTarget) <> E_Result.SUCCESS)
-    OR (_af.LoadSkillPoint(sAxisPoint, stTarget => _axisMove.stTarget) <> E_Result.SUCCESS) THEN RETURN; END_IF
+IF _oldTool = 0 THEN
+// Rejection 18161: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18161;
+stDiagnostic.sMessage := 'Tool change requires a configured active tool';
+RETURN; END_IF
+// Stop at the first failed point lookup; later successful calls must not clear its cause.
+IF _rf.LoadSkillPoint(sSafePoint, stTarget => _safe.stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN RETURN; END_IF
+// Stop at the first failed point lookup; later successful calls must not clear its cause.
+IF _rf.LoadSkillPoint(sApproachPoint, stTarget => _approach.stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN RETURN; END_IF
+// Stop at the first failed point lookup; later successful calls must not clear its cause.
+IF _rf.LoadSkillPoint(sChangePoint, stTarget => _change.stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN RETURN; END_IF
+// Stop at the first failed point lookup; later successful calls must not clear its cause.
 OnAcceptParameters := TRUE;
+IF NOT OnAcceptParameters AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18178: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18178;
+stDiagnostic.sMessage := 'FB_E4_ChangeTool: OnAcceptParameters prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{b2dd748f-a96a-45a0-afdd-ad55310256b3}">
       <Declaration><![CDATA[METHOD PROTECTED OnDefineResources
 ]]></Declaration>
-      <Implementation><ST><![CDATA[RequireResource(_rr); RequireResource(_ar);
+      <Implementation><ST><![CDATA[RequireResource(_rr);
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnStart" Id="{80b322c5-3bfa-4194-a27d-65c51e6fb907}">
       <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[nExchangeExecutionId := 0; nExchangeContextId := 0; nRequestedToolId := 0; bExchangeRequested := FALSE; _id := 0; _lifeId := 0;
-OnStart := bApplicationPermit AND bOldToolConfirmed AND SetStep(0, 'Robot safe position');
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+nExchangeExecutionId := 0; nExchangeContextId := 0; nRequestedToolId := 0; bExchangeRequested := FALSE; _id := 0; _lifeId := 0;
+OnStart := bApplicationPermit AND bOldToolConfirmed AND SetStep(0, 'Robot safe position', stDiagnostic => stDiagnostic);
+IF NOT OnStart AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18198: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18198;
+stDiagnostic.sMessage := 'FB_E4_ChangeTool: OnStart prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="MoveStep" Id="{a7aac10a-8dab-4687-a16a-0005996cfd5b}">
@@ -112,7 +320,8 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF _id = 0 THEN
     IF NOT bMotionPermit THEN RETURN; END_IF
-    req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Tool change motion request unavailable'); RETURN; END_IF
+    req := NewRequest(); IF req.nRequestId = 0 THEN // Failure 31016: first execution cause is retained and logged once.
+Fail('Tool change motion request unavailable', nDiagnosticId := 31016); RETURN; END_IF
     IF bJoint THEN rec := device.MoveJ(req, param, 0); ELSE rec := device.MoveL(req, param, 0); END_IF
     _id := rec.nExecutionId; RegisterExecution(device, rec);
 ELSIF WaitForExecution(device, _id) THEN
@@ -126,81 +335,97 @@ VAR
     status : ST_ExecutionControlStatus;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[status := GetExecutionContext();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+status := GetExecutionContext();
 IF bExchangeRequested AND (status.eState = E_ExecutionState.EXECUTING) AND (GetStep() = 40) THEN GetExchangeGrant := GetResourceGrant(_rr); END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnExecute" Id="{6588b353-15ff-4a98-ae36-5bea25667e8f}">
       <Declaration><![CDATA[METHOD PROTECTED OnExecute
 VAR
-    st : ST_ExecutionControlStatus;
-    rm, am : ST_MotionStatus;
+    executionContext : ST_ExecutionControlStatus;
+    rm : ST_MotionStatus;
     req : ST_ExecutionRequest;
     receipt : ST_ExecutionReceipt;
     toolStatus : E_ComponentState;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN bExchangeRequested := FALSE; Fail('Tool change permit lost'); RETURN; END_IF
-IF GetStepTime() >= _timeout THEN bExchangeRequested := FALSE; Fail('Tool change step timeout'); RETURN; END_IF
-IF (GetStep() < 35) AND (NOT bOldToolConfirmed OR (_manipulator.GetActiveToolId() <> _oldTool)) THEN Fail('Old tool confirmation lost'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN bExchangeRequested := FALSE; // Failure 31017: first execution cause is retained and logged once.
+Fail('Tool change permit lost', nDiagnosticId := 31017); RETURN; END_IF
+IF GetStepTime() >= _timeout THEN bExchangeRequested := FALSE; // Failure 31018: first execution cause is retained and logged once.
+Fail('Tool change step timeout', nDiagnosticId := 31018); RETURN; END_IF
+IF (GetStep() < 35) AND (NOT bOldToolConfirmed OR (_manipulator.GetActiveToolId() <> _oldTool)) THEN // Failure 31019: first execution cause is retained and logged once.
+Fail('Old tool confirmation lost', nDiagnosticId := 31019); RETURN; END_IF
 IF (GetStep() >= 35) AND (GetStep() <= 48) THEN
-    rm := _rf.GetMotionStatus(); am := _af.GetMotionStatus();
-    IF NOT rm.bFeedbackValid OR NOT rm.bMotionStopped OR NOT am.bFeedbackValid OR NOT am.bMotionStopped THEN
-        bExchangeRequested := FALSE; Fail('Changer standstill lost'); RETURN;
+    rm := _rf.GetMotionStatus();
+    IF NOT rm.bFeedbackValid OR NOT rm.bMotionStopped THEN
+        bExchangeRequested := FALSE; // Failure 31020: first execution cause is retained and logged once.
+Fail('Changer standstill lost', nDiagnosticId := 31020); RETURN;
     END_IF
 END_IF
 CASE GetStep() OF
-0: IF _oldTool = _targetTool THEN Complete(); ELSE MoveStep(_robot, _safe, TRUE, bRobotMotionPermit, 10, 'Position changer axis'); END_IF
-10: MoveStep(_axis, _axisMove, FALSE, bAxisMotionPermit, 20, 'Approach changer');
+0: IF _oldTool = _targetTool THEN Complete(); ELSE MoveStep(_robot, _safe, TRUE, bRobotMotionPermit, 20, 'Approach changer'); END_IF
 20: MoveStep(_robot, _approach, TRUE, bRobotMotionPermit, 30, 'Enter changer');
 30: MoveStep(_robot, _change, TRUE, bRobotMotionPermit, 35, 'Stop old tool');
 35:
     // Do not remove the active tool before its lifecycle stop and actuator standstill are confirmed.
     IF ToolLifecycle(_oldToolRef, E_RequestType.Stop) THEN SetStep(40, 'Request physical tool exchange'); END_IF
 40:
-    st := GetExecutionContext(); nExchangeExecutionId := st.nExecutionId; nExchangeContextId := st.nContextId;
+    executionContext := GetExecutionContext(); nExchangeExecutionId := executionContext.nExecutionId; nExchangeContextId := executionContext.nContextId;
     nRequestedToolId := _targetTool; bExchangeRequested := TRUE;
     IF bNewToolMounted AND bRobotMotionPermit THEN SetStep(41, 'Configure native TCP'); END_IF
 41:
-    IF NOT bNewToolMounted THEN Fail('Mounted tool evidence lost'); RETURN; END_IF
+    IF NOT bNewToolMounted THEN // Failure 31021: first execution cause is retained and logged once.
+Fail('Mounted tool evidence lost', nDiagnosticId := 31021); RETURN; END_IF
     IF _id = 0 THEN
         IF NOT bRobotMotionPermit THEN RETURN; END_IF
-        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('TCP request unavailable'); RETURN; END_IF
+        req := NewRequest(); IF req.nRequestId = 0 THEN // Failure 31022: first execution cause is retained and logged once.
+Fail('TCP request unavailable', nDiagnosticId := 31022); RETURN; END_IF
         receipt := _manipulator.SetToolTCPCommand(req, _newToolRef); _id := receipt.nExecutionId;
         RegisterExecution(_robot, receipt);
     ELSIF WaitForExecution(_robot, _id) THEN _id := 0; SetStep(42, 'Confirm native TCP'); END_IF
 42:
-    IF NOT bNewToolMounted THEN Fail('Mounted tool evidence lost'); RETURN; END_IF
+    IF NOT bNewToolMounted THEN // Failure 31023: first execution cause is retained and logged once.
+Fail('Mounted tool evidence lost', nDiagnosticId := 31023); RETURN; END_IF
     IF bNewToolConfirmed AND (_manipulator.GetActiveToolId() = _targetTool) THEN SetStep(45, 'Enable confirmed tool'); END_IF
 45:
-    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN Fail('New tool or TCP evidence lost'); RETURN; END_IF
+    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN // Failure 31024: first execution cause is retained and logged once.
+Fail('New tool or TCP evidence lost', nDiagnosticId := 31024); RETURN; END_IF
     toolStatus := _newToolRef.GetState();
     // Only normal stopped tools are re-enabled. Never reset a fault automatically.
     IF _lifeId <> 0 THEN
         IF ToolLifecycle(_newToolRef, E_RequestType.Reset) THEN SetStep(46, 'Recover normally stopped tool'); END_IF
     ELSIF toolStatus = E_ComponentState.STOPPED THEN
         IF ToolLifecycle(_newToolRef, E_RequestType.Reset) THEN SetStep(46, 'Recover normally stopped tool'); END_IF
-    ELSIF toolStatus = E_ComponentState.RECOVERY_REQUIRED THEN Fail('Tool requires independent recovery');
-    ELSIF toolStatus = E_ComponentState.FAULTED THEN Fail('New tool is faulted');
+    ELSIF toolStatus = E_ComponentState.RECOVERY_REQUIRED THEN // Failure 31025: first execution cause is retained and logged once.
+Fail('Tool requires independent recovery', nDiagnosticId := 31025);
+    ELSIF toolStatus = E_ComponentState.FAULTED THEN // Failure 31026: first execution cause is retained and logged once.
+Fail('New tool is faulted', nDiagnosticId := 31026);
     ELSE SetStep(47, 'Wait for new tool ready'); END_IF
 46:
-    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN Fail('New tool or TCP evidence lost'); RETURN; END_IF
+    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN // Failure 31027: first execution cause is retained and logged once.
+Fail('New tool or TCP evidence lost', nDiagnosticId := 31027); RETURN; END_IF
     IF ToolLifecycle(_newToolRef, E_RequestType.Recover) THEN SetStep(47, 'Wait for new tool ready'); END_IF
 47:
-    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN Fail('New tool or TCP evidence lost'); RETURN; END_IF
+    IF NOT bNewToolMounted OR NOT bNewToolConfirmed THEN // Failure 31028: first execution cause is retained and logged once.
+Fail('New tool or TCP evidence lost', nDiagnosticId := 31028); RETURN; END_IF
     toolStatus := _newToolRef.GetState();
     IF _lifeId <> 0 OR (toolStatus = E_ComponentState.READY) THEN
         IF ToolLifecycle(_newToolRef, E_RequestType.Start) THEN SetStep(48, 'Verify new tool'); END_IF
     ELSIF toolStatus = E_ComponentState.EXECUTING THEN SetStep(48, 'Verify new tool');
-    ELSIF toolStatus = E_ComponentState.FAULTED THEN Fail('New tool start failed'); END_IF
+    ELSIF toolStatus = E_ComponentState.FAULTED THEN // Failure 31029: first execution cause is retained and logged once.
+Fail('New tool start failed', nDiagnosticId := 31029); END_IF
 48:
-    IF NOT bNewToolConfirmed OR (_newToolRef.GetState() <> E_ComponentState.EXECUTING) THEN Fail('New tool activation not confirmed'); RETURN; END_IF
+    IF NOT bNewToolConfirmed OR (_newToolRef.GetState() <> E_ComponentState.EXECUTING) THEN // Failure 31030: first execution cause is retained and logged once.
+Fail('New tool activation not confirmed', nDiagnosticId := 31030); RETURN; END_IF
     bExchangeRequested := FALSE; SetStep(50, 'Withdraw from changer');
 50:
-    IF NOT bNewToolMounted OR NOT bNewToolConfirmed OR (_manipulator.GetActiveToolId() <> _targetTool) THEN Fail('New tool confirmation lost'); RETURN; END_IF
+    IF NOT bNewToolMounted OR NOT bNewToolConfirmed OR (_manipulator.GetActiveToolId() <> _targetTool) THEN // Failure 31031: first execution cause is retained and logged once.
+Fail('New tool confirmation lost', nDiagnosticId := 31031); RETURN; END_IF
     MoveStep(_robot, _approach, TRUE, bRobotMotionPermit, 60, 'Complete');
 60: Complete();
-ELSE Fail('Unknown tool change step');
+ELSE // Failure 31032: first execution cause is retained and logged once.
+Fail('Unknown tool change step', nDiagnosticId := 31032);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -239,9 +464,11 @@ VAR
     identity : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF tool = 0 THEN Fail('Tool binding missing'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF tool = 0 THEN // Failure 31033: first execution cause is retained and logged once.
+Fail('Tool binding missing', nDiagnosticId := 31033); RETURN; END_IF
 IF _lifeId = 0 THEN
-    IF _nextLifecycle = 16#5FFFFFFF THEN Fail('Tool lifecycle ID exhausted'); RETURN; END_IF
+    IF _nextLifecycle = 16#5FFFFFFF THEN // Failure 31034: first execution cause is retained and logged once.
+Fail('Tool lifecycle ID exhausted', nDiagnosticId := 31034); RETURN; END_IF
     _nextLifecycle := _nextLifecycle + 1;
     identity := GetIdentity(); request.nCallerId := identity.nComponentId; request.nRequestId := _nextLifecycle;
     CASE intent OF
@@ -249,15 +476,19 @@ IF _lifeId = 0 THEN
         E_RequestType.Reset: receipt := tool.Reset(request);
         E_RequestType.Recover: receipt := tool.Recover(request);
         E_RequestType.Start: receipt := tool.Start(request);
-    ELSE Fail('Invalid tool lifecycle request'); RETURN;
+    ELSE // Failure 31035: first execution cause is retained and logged once.
+Fail('Invalid tool lifecycle request', nDiagnosticId := 31035); RETURN;
     END_CASE
-    IF NOT receipt.bAccepted THEN Fail('Tool lifecycle request rejected'); RETURN; END_IF
+    IF NOT receipt.bAccepted THEN // Failure 31036: first execution cause is retained and logged once.
+Fail('Tool lifecycle request rejected', nDiagnosticId := 31036); RETURN; END_IF
     _lifeId := request.nRequestId; _lifeTool := tool;
 ELSE
     result := tool.GetRequestResult(_lifeId);
-    IF NOT result.bValid OR (result.nRequestId <> _lifeId) THEN Fail('Tool lifecycle result unavailable'); RETURN; END_IF
+    IF NOT result.bValid OR (result.nRequestId <> _lifeId) THEN // Failure 31037: first execution cause is retained and logged once.
+Fail('Tool lifecycle result unavailable', nDiagnosticId := 31037); RETURN; END_IF
     IF result.eState = E_RequestState.Pending THEN RETURN; END_IF
-    IF (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN Fail('Tool lifecycle failed'); RETURN; END_IF
+    IF (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS) THEN // Failure 31038: first execution cause is retained and logged once.
+Fail('Tool lifecycle failed', nDiagnosticId := 31038); RETURN; END_IF
     _lifeId := 0; _lifeTool := 0; ToolLifecycle := TRUE;
 END_IF
 ]]></ST></Implementation>
@@ -287,14 +518,19 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.OnLifecycleObserved();
 status := GetExecutionContext();
-bRobotZoneRequested := FALSE; bAxisZoneRequested := FALSE;
+bRobotZoneRequested := FALSE;
 IF status.eState = E_ExecutionState.EXECUTING THEN
     CASE GetStep() OF
-        10: bAxisZoneRequested := TRUE;
         0, 20, 30, 35, 40, 41, 42, 45, 46, 47, 48, 50: bRobotZoneRequested := TRUE;
     END_CASE
 ELSE bExchangeRequested := FALSE;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{53c26c85-51f8-44fe-9e98-4749583881dc}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := 'CHANGE_TOOL';
 ]]></ST></Implementation>
     </Method>
   </POU>

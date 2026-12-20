@@ -1,1 +1,3 @@
 *.vs/
+.component-call-validation/
+component-call-build.log

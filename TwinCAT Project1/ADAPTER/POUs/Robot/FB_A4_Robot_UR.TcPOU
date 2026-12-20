@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A4_Robot_UR" Id="{a9f682c0-74b5-4ba6-b31f-000000000101}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A4_Robot_UR EXTENDS FB_D4_Manipulator
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A4_Robot_UR EXTENDS FB_D4_Manipulator
 VAR_INPUT
     SET_UR : POINTER TO ST_Settings_UR;
     UR_COMM : FB_A5_Comm_UR;
@@ -14,7 +15,8 @@ VAR
     _urLastCycle : UDINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[]]></ST></Implementation>
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
+]]></ST></Implementation>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000102}">
       <Declaration><![CDATA[METHOD PROTECTED BindSettings
 ]]></Declaration>
@@ -33,28 +35,40 @@ VAR_INPUT
 END_VAR
 VAR
     commContext : ST_SetupContext;
-    check : ST_CheckReport;
+    setupCheck : ST_CheckReport;
 END_VAR
+
+VAR resolved : ST_SetupContext; END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_UR = 0 THEN Setup.sReason := 'UR settings pointer required'; RETURN; END_IF
-IF _urSetup THEN Setup := SUPER^.Setup(stContext); RETURN; END_IF
-IF (stContext.stIdentity.nComponentId = 0) OR (stContext.stIdentity.nComponentId > 16#FFFFFFFA) THEN
-    Setup.sReason := 'Invalid UR component ID'; RETURN;
+      <Implementation><ST><![CDATA[resolved := ResolveSetupContext(stContext);
+IF SET_UR = 0 THEN // Check rejection 28001: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28001;
+Setup.sReason := 'UR settings pointer required'; RETURN; END_IF
+IF _urSetup THEN Setup := SUPER^.Setup(resolved); RETURN; END_IF
+IF (resolved.stIdentity.nComponentId = 0) OR (resolved.stIdentity.nComponentId > 16#FFFFFFFA) THEN
+    // Check rejection 28002: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28002;
+Setup.sReason := 'Invalid UR component ID'; RETURN;
 END_IF
 BindSettings();
 COMM := UR_COMM;
 UR_COMM.bTransportBound := TRUE;
-IF NOT UR_COMM.BindMotionAuthority(THIS^) THEN Setup.sReason := 'UR motion authority binding failed'; RETURN; END_IF
-commContext := stContext;
-_urCommId := stContext.stIdentity.nComponentId + 1;
-commContext.nOwnerId := stContext.stIdentity.nComponentId;
+IF NOT UR_COMM.BindMotionAuthority(THIS^) THEN // Check rejection 28003: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28003;
+Setup.sReason := 'UR motion authority binding failed'; RETURN; END_IF
+commContext := resolved;
+_urCommId := resolved.stIdentity.nComponentId + 1;
+commContext.nOwnerId := resolved.stIdentity.nComponentId;
 commContext.stIdentity.nComponentId := _urCommId;
-commContext.stIdentity.sName := CONCAT(stContext.stIdentity.sName, '_COMM');
-check := UR_COMM.Setup(commContext);
-IF NOT check.bPassed THEN Setup := check; RETURN; END_IF
-Setup := SUPER^.Setup(stContext);
+commContext.stIdentity.sName := CONCAT(resolved.stIdentity.sName, '_COMM');
+UR_COMM.HMI_REGISTRY := HMI_REGISTRY;
+UR_COMM.sHmiPath := CONCAT(sHmiPath, '.UR_COMM');
+UR_COMM.bHmiSimulation := bHmiSimulation;
+setupCheck := UR_COMM.Setup(commContext);
+IF NOT setupCheck.bPassed THEN Setup := setupCheck; RETURN; END_IF
+Setup := SUPER^.Setup(resolved);
 IF Setup.bPassed THEN
-    _urIdentity := stContext.stIdentity;
+    _urIdentity := resolved.stIdentity;
     _urSetup := TRUE;
 END_IF
 ]]></ST></Implementation>
@@ -62,36 +76,83 @@ END_IF
     <Method Name="Initialize" Id="{a9f682c0-74b5-4ba6-b31f-000000000104}">
       <Declaration><![CDATA[METHOD PUBLIC Initialize : BOOL
 VAR_INPUT
-    nId : UDINT;
-    sName : STRING(80);
-    nCycleOwnerId : UDINT;
+    nId : UDINT := 0;
+    sName : STRING(80) := '';
+    nCycleOwnerId : UDINT := 0;
 END_VAR
 VAR
     ctx : ST_SetupContext;
-    check : ST_CheckReport;
+    setupCheck : ST_CheckReport;
     req : ST_Request;
     receipt : ST_RequestReceipt;
     base : ST_Settings_Base;
     commSettings : ST_Settings_Comm;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+
+VAR featureSetup : BOOL; rootIdentity : ST_ComponentIdentity; END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _urSetup OR (SET_UR = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _urSetup OR (SET_UR = 0) THEN
+// Rejection 30301: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30301;
+stDiagnostic.sMessage := 'UR initialisation requires an unconfigured adapter and non-null UR settings';
+RETURN; END_IF
 ctx.stIdentity.nComponentId := nId;
 ctx.stIdentity.sName := sName;
 ctx.nOwnerId := nCycleOwnerId;
 ctx.nCycleOwnerId := nCycleOwnerId;
-check := Setup(ctx);
-IF NOT check.bPassed THEN RETURN; END_IF
-IF NOT SetupFeatures(nId + 2, nId + 3, nId + 4, nId + 5, nCycleOwnerId) THEN RETURN; END_IF
+setupCheck := Setup(ctx);
+IF NOT setupCheck.bPassed THEN
+    stDiagnostic.nDeviceCode := setupCheck.nDiagnosticId; stDiagnostic.sMessage := setupCheck.sReason; stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+// Rejection 30302: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30302;
+stDiagnostic.sMessage := 'UR component Setup rejected';
+RETURN; END_IF
+IF nId = 0 THEN
+    featureSetup := SetupFeatures(stDiagnostic => stDiagnostic);
+ELSE
+    featureSetup := SetupFeatures(nId + 2, nId + 3, nId + 4, nId + 5, nCycleOwnerId, stDiagnostic => stDiagnostic);
+END_IF
+IF NOT featureSetup THEN
+// Rejection 30303: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30303;
+stDiagnostic.sMessage := 'UR feature setup rejected';
+RETURN; END_IF
 req.nRequestId := 1;
 req.nCallerId := nCycleOwnerId;
+IF req.nCallerId = 0 THEN rootIdentity := GetIdentity(); req.nCallerId := rootIdentity.nComponentId; END_IF
 base := GetBaseSettings();
 receipt := Config(req, base);
-IF NOT receipt.bAccepted THEN RETURN; END_IF
-IF NOT ConfigFeatures(req, base) THEN RETURN; END_IF
+IF NOT receipt.bAccepted THEN
+    stDiagnostic.nDeviceCode := receipt.nDiagnosticId; stDiagnostic.sMessage := receipt.sReason; stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+// Rejection 30304: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30304;
+stDiagnostic.sMessage := 'UR component configuration rejected';
+RETURN; END_IF
+IF NOT ConfigFeatures(req, base, stDiagnostic => stDiagnostic) THEN
+// Rejection 30305: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30305;
+stDiagnostic.sMessage := 'UR feature configuration rejected';
+RETURN; END_IF
 commSettings := UR_COMM.GetCommunicationSettings();
 receipt := UR_COMM.ConfigConnection(req, commSettings);
 Initialize := receipt.bAccepted;
+IF NOT Initialize AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+    stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+    stDiagnostic.nDeviceCode := receipt.nDiagnosticId;
+    stDiagnostic.sMessage := receipt.sReason;
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ServiceCycle" Id="{a9f682c0-74b5-4ba6-b31f-000000000105}">
@@ -113,7 +174,7 @@ UR_TRANSPORT(stRequest := UR_COMM.stNativeOut);
 UR_COMM.stNativeIn := UR_TRANSPORT.stFeedback;
 commContext := stContext;
 commContext.nHostId := _urCommId;
-UR_COMM.ServiceCycle(commContext);
+IF NOT IsDirectCallMode() THEN UR_COMM.ServiceCycle(commContext); END_IF
 SUPER^.ServiceCycle(stContext);
 ]]></ST></Implementation>
     </Method>

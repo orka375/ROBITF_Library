@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <POU Name="F_GripperStateMatches" Id="{b39a7420-b63c-4cb3-9dda-6afb4488e76d}">
+    <Declaration><![CDATA[FUNCTION F_GripperStateMatches : BOOL
+VAR_INPUT
+    status : ST_SkillGripperStatus;
+    bExpectedGrip : BOOL;
+    bHasGripFeedback : BOOL;
+    bHasReleaseFeedback : BOOL;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[F_GripperStateMatches := status.bValid AND status.bReady AND status.bStopped
+    AND ((bExpectedGrip AND (NOT bHasGripFeedback OR status.bGrip)
+        AND (NOT bHasReleaseFeedback OR NOT status.bRelease))
+    OR (NOT bExpectedGrip AND (NOT bHasReleaseFeedback OR status.bRelease)
+        AND (NOT bHasGripFeedback OR NOT status.bGrip)));
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

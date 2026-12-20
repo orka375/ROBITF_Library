@@ -15,6 +15,9 @@ END_VAR
 VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="GetReservation" Id="{4aa00261-7245-42e7-9c83-00000000001c}">
@@ -35,6 +38,9 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="RevokeResource" Id="{72ed5272-b562-4b7f-854d-f87effc44793}">
@@ -43,6 +49,9 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
     nChildId : UDINT;
     nChildExecutionId : ULINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

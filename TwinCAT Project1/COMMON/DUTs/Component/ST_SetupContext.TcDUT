@@ -6,7 +6,7 @@ TYPE ST_SetupContext:
 STRUCT
     stIdentity    : ST_ComponentIdentity;
     nOwnerId      : UDINT;
-    nCycleOwnerId : UDINT;
+    nCycleOwnerId : UDINT; // Legacy compatibility; ordinary FB calls bind their PLC task automatically.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

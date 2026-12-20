@@ -11,5 +11,17 @@
       <Declaration><![CDATA[METHOD TCPReady : BOOL
 ]]></Declaration>
     </Method>
+    <Method Name="HasGripFeedback" Id="{616db993-5606-4d76-bdcc-a122d2a29fe0}">
+      <Declaration><![CDATA[METHOD HasGripFeedback : BOOL
+]]></Declaration>
+    </Method>
+    <Method Name="HasReleaseFeedback" Id="{ba7abf87-70db-48e0-a284-708d86b8383e}">
+      <Declaration><![CDATA[METHOD HasReleaseFeedback : BOOL
+]]></Declaration>
+    </Method>
+    <Method Name="HasPartFeedback" Id="{d60a79be-a0ce-46a8-bb3a-d976db21c7a8}">
+      <Declaration><![CDATA[METHOD HasPartFeedback : BOOL
+]]></Declaration>
+    </Method>
   </Itf>
 </TcPlcObject>

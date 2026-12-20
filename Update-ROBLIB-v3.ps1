@@ -30,7 +30,7 @@ if (-not (Test-Path -LiteralPath $sln -PathType Leaf)) { throw "Solution not fou
 # Discover projects instead of maintaining a fixed list. Use XML namespaces explicitly.
 $projects = @{}
 foreach ($file in (Get-ChildItem -LiteralPath $root -Filter '*.plcproj' -File -Recurse | Sort-Object FullName)) {
-    if ($file.FullName -match '[\\/](\.git|_Boot|_CompileInfo)[\\/]') { continue }
+    if ($file.FullName -match '[\\/](\.git|_Boot|_CompileInfo|\.component-call-validation)[\\/]') { continue }
     $source = [IO.File]::ReadAllText($file.FullName)
     [xml]$xml = $source
     $ns = New-Object Xml.XmlNamespaceManager($xml.NameTable)

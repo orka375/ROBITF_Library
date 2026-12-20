@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_DetectColor" Id="{c8bc3c7b-095e-4b72-ae38-000000000040}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_DetectColor EXTENDS FB_E3_Skill
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E4_DetectColor EXTENDS FB_E3_Skill
 VAR_INPUT
     CAMERA : I_CameraCommands;
     CAMERA_RESOURCE : I_Resource;
@@ -24,7 +25,7 @@ VAR
     _cameraId : ULINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// V2 child commands and application classification.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Parameters" Id="{7eec2abd-72f5-4f17-8925-00000000002c}" />
     <Folder Name="02_Execution" Id="{7eec2abd-72f5-4f17-8925-00000000002d}" />
@@ -34,21 +35,105 @@ VAR
     identity : ST_ComponentIdentity;
     reservation : ST_ResourceReservation;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bApplicationPermit THEN
+// Rejection 18200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18200;
+stDiagnostic.sMessage := 'DetectColor: violated prerequisite: NOT bApplicationPermit';
+END_IF
+RETURN;
+END_IF
+IF (CAMERA = 0) THEN
+// Rejection 18201: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18201;
+stDiagnostic.sMessage := 'DetectColor: required binding CAMERA is missing';
+END_IF
+RETURN;
+END_IF
+IF (CAMERA_RESOURCE = 0) THEN
+// Rejection 18202: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18202;
+stDiagnostic.sMessage := 'DetectColor: required binding CAMERA_RESOURCE is missing';
+END_IF
+RETURN;
+END_IF
+
 identity := CAMERA.GetIdentity();
 reservation := CAMERA_RESOURCE.GetReservation();
-OnValidateExecution := (identity.nComponentId <> 0) AND (identity.nComponentId = reservation.nResourceId)
-    AND (Param.nScene >= 0) AND (Param.tStepTimeout > T#0S);
+IF NOT ((identity.nComponentId <> 0)) THEN
+// Rejection 18203: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18203;
+stDiagnostic.sMessage := CONCAT('DetectColor: required (identity.nComponentId <> 0); actual=', TO_STRING(identity.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((identity.nComponentId = reservation.nResourceId)) THEN
+// Rejection 18204: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18204;
+stDiagnostic.sMessage := CONCAT('DetectColor: required (identity.nComponentId = reservation.nResourceId); actual=', TO_STRING(identity.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((Param.nScene >= 0)) THEN
+// Rejection 18205: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18205;
+stDiagnostic.sMessage := CONCAT('DetectColor: required (Param.nScene >= 0); actual=', TO_STRING(Param.nScene));
+END_IF
+RETURN;
+END_IF
+IF NOT ((Param.tStepTimeout > T#0S)) THEN
+// Rejection 18206: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18206;
+stDiagnostic.sMessage := CONCAT('DetectColor: required (Param.tStepTimeout > T#0S); actual=', TO_STRING(Param.tStepTimeout));
+END_IF
+RETURN;
+END_IF
+OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{f6d0a949-23c8-2b44-c713-74ef8bab0f16}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_camera := CAMERA;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_camera := CAMERA;
 _cameraResource := CAMERA_RESOURCE;
 _runParam := Param;
 OnAcceptParameters := TRUE;
+IF NOT OnAcceptParameters AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18278: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18278;
+stDiagnostic.sMessage := 'FB_E4_DetectColor: OnAcceptParameters prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{03d1f3ba-e12c-7a38-44f5-e914fe9d95e7}" FolderPath="02_Execution\">
@@ -63,31 +148,59 @@ VAR
     emptyResponse : ST_CameraResponse;
     emptyColor : ST_ColorResult;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_cameraId := 0;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_cameraId := 0;
 nMeasurementExecutionId := 0;
 Measurement := emptyResponse;
 Color := emptyColor;
-IF NOT bApplicationPermit THEN RETURN; END_IF
-OnStart := SetStep(0, 'Select scene');
+IF NOT bApplicationPermit THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18280: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18280;
+stDiagnostic.sMessage := 'DetectColor: violated prerequisite: NOT bApplicationPermit';
+END_IF
+END_IF
+RETURN;
+END_IF
+OnStart := SetStep(0, 'Select scene', stDiagnostic => stDiagnostic);
+IF NOT OnStart AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18298: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18298;
+stDiagnostic.sMessage := 'FB_E4_DetectColor: OnStart prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetParameters" Id="{23a88187-2ee5-079f-7055-4da44251e138}" FolderPath="01_Parameters\">
       <Declaration><![CDATA[METHOD PUBLIC GetParameters : ST_ManipulationParameters
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetParameters := Param;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetParameters := Param;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetMeasurement" Id="{9d983a00-9407-6508-8d77-eb37acab300a}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC GetMeasurement : ST_CameraResponse
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetMeasurement := Measurement;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetMeasurement := Measurement;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetColor" Id="{3ecf6353-1017-1034-663f-7d34d1007227}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PUBLIC GetColor : ST_ColorResult
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetColor := Color;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetColor := Color;
 ]]></ST></Implementation>
     </Method>
     <Method Name="CameraStep" Id="{9e1f2ce9-c8b3-b479-c136-b5ee671bf72f}" FolderPath="02_Execution\">
@@ -104,9 +217,11 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF IsFirstScan() THEN
-    IF NOT CanSubmitChild() THEN Fail('Camera submission unavailable'); RETURN; END_IF
+    IF NOT CanSubmitChild() THEN // Failure 31039: first execution cause is retained and logged once.
+Fail('Camera submission unavailable', nDiagnosticId := 31039); RETURN; END_IF
     request := NewRequest();
-    IF request.nRequestId = 0 THEN Fail('Camera request unavailable'); RETURN; END_IF
+    IF request.nRequestId = 0 THEN // Failure 31040: first execution cause is retained and logged once.
+Fail('Camera request unavailable', nDiagnosticId := 31040); RETURN; END_IF
     commandParam.nValue := _runParam.nScene;
     IF bMeasure THEN receipt := _camera.MeasureCommand(request, commandParam);
     ELSE receipt := _camera.SwitchSceneCommand(request, commandParam); END_IF
@@ -118,7 +233,8 @@ IF WaitForExecution(_camera, _cameraId) THEN
     IF bMeasure THEN
         status := GetRegisteredExecutionStatus(_camera, _cameraId);
         Measurement := _camera.GetCameraExecutionResponse(_cameraId);
-        IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN Fail('Measurement response unavailable'); RETURN; END_IF
+        IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN // Failure 31041: first execution cause is retained and logged once.
+Fail('Measurement response unavailable', nDiagnosticId := 31041); RETURN; END_IF
         nMeasurementExecutionId := _cameraId;
         Color.bTelegramValid := TRUE;
         Color.nCommandId := Measurement.CommandID;
@@ -130,8 +246,10 @@ END_IF
     <Method Name="OnExecute" Id="{bc26d5cc-3c57-7c4a-665e-874e5caa5fb9}" FolderPath="02_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecute
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN Fail('Camera application permission lost'); RETURN; END_IF
-IF GetStepTime() >= _runParam.tStepTimeout THEN Fail('Camera step timeout'); RETURN; END_IF
+      <Implementation><ST><![CDATA[IF NOT bApplicationPermit THEN // Failure 31042: first execution cause is retained and logged once.
+Fail('Camera application permission lost', nDiagnosticId := 31042); RETURN; END_IF
+IF GetStepTime() >= _runParam.tStepTimeout THEN // Failure 31043: first execution cause is retained and logged once.
+Fail('Camera step timeout', nDiagnosticId := 31043); RETURN; END_IF
 CASE GetStep() OF
     0: CameraStep(FALSE, 10);
     10: CameraStep(TRUE, 20);
@@ -140,14 +258,16 @@ CASE GetStep() OF
         IF bClassificationValid AND (nClassificationExecutionId = nMeasurementExecutionId)
             AND (nMeasurementExecutionId <> 0) THEN
             IF (eClassifiedColor <> E_DiscColor.Light) AND (eClassifiedColor <> E_DiscColor.Dark) THEN
-                Fail('Unsupported color classification'); RETURN;
+                // Failure 31044: first execution cause is retained and logged once.
+Fail('Unsupported color classification', nDiagnosticId := 31044); RETURN;
             END_IF
             Color.eColor := eClassifiedColor;
             Color.bClassificationValid := TRUE;
             SetStep(30, 'Complete');
         END_IF
     30: Complete();
-    ELSE Fail('Unknown color skill step');
+    ELSE // Failure 31045: first execution cause is retained and logged once.
+Fail('Unknown color skill step', nDiagnosticId := 31045);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -156,6 +276,12 @@ END_CASE
 ]]></Declaration>
       <Implementation><ST><![CDATA[OnCheckContinuation := E_ContinuationMode.NOT_POSSIBLE;
 IF bApplicationPermit THEN OnCheckContinuation := SUPER^.OnCheckContinuation(); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{f2a823b4-6e6c-4ac3-87ac-76214d0611f9}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := 'DETECT_COLOR';
 ]]></ST></Implementation>
     </Method>
   </POU>

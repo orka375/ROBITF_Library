@@ -18,9 +18,30 @@ END_VAR
 VAR_INPUT
     nResourceId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nResourceId = 0 THEN RETURN; END_IF
-IF (_reservation.nResourceId <> 0) AND (_reservation.nResourceId <> nResourceId) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF nResourceId = 0 THEN
+// Rejection 13001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 13001;
+stDiagnostic.sMessage := 'Resource ID must be nonzero';
+END_IF
+RETURN; END_IF
+IF (_reservation.nResourceId <> 0) AND (_reservation.nResourceId <> nResourceId) THEN
+// Rejection 13002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 13002;
+stDiagnostic.sMessage := 'A bound resource cannot be rebound to another identity';
+END_IF
+RETURN; END_IF
 _reservation.nResourceId := nResourceId;
 BindResource := TRUE;
 ]]></ST></Implementation>
@@ -28,7 +49,9 @@ BindResource := TRUE;
     <Method Name="GetReservation" Id="{48c373a6-0949-4964-abc9-4bfd14b7cdb2}" FolderPath="01_Resource\">
       <Declaration><![CDATA[METHOD PUBLIC GetReservation : ST_ResourceReservation
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetReservation := _reservation;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Query only: FALSE/empty means no matching grant; no operation was requested.
+GetReservation := _reservation;
 ]]></ST></Implementation>
     </Method>
     <Method Name="MatchesGrant" Id="{e88842a4-adc7-4382-b328-f44ae6034ce7}" FolderPath="01_Resource\">
@@ -37,7 +60,8 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[MatchesGrant := (_reservation.nReservationId <> 0) AND
+      <Implementation><ST><![CDATA[// Query only: FALSE/empty means no matching grant; no operation was requested.
+MatchesGrant := (_reservation.nReservationId <> 0) AND
     (stRequest.nResourceId = _reservation.nResourceId) AND
     (stRequest.nReservationId = _reservation.nReservationId) AND
     (stRequest.nContextId = _reservation.nContextId) AND
@@ -51,7 +75,8 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanUseResource := (_reservation.eState = E_ResourceState.RESERVED) AND MatchesGrant(stRequest);
+      <Implementation><ST><![CDATA[// Query only: FALSE/empty means no matching grant; no operation was requested.
+CanUseResource := (_reservation.eState = E_ResourceState.RESERVED) AND MatchesGrant(stRequest);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReserveResource" Id="{c012d18f-5857-475e-ba1b-bef5c86397e1}" FolderPath="01_Resource\">
@@ -61,11 +86,56 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF CanUseResource(stRequest) THEN ReserveResource := _reservation; RETURN; END_IF
-IF (_reservation.eState <> E_ResourceState.FREE)
-    OR (_reservation.nResourceId = 0) OR (stRequest.nResourceId <> _reservation.nResourceId)
-    OR (stRequest.nReservationId <> 0) OR (stRequest.nContextId = 0)
-    OR (stRequest.nCallerId = 0) OR (stRequest.nExecutionId = 0)
-    OR (_next = 16#FFFFFFFFFFFFFFFF) THEN RETURN; END_IF
+IF _reservation.eState <> E_ResourceState.FREE THEN
+    // 7201: no grant is created; return request identity and first violated prerequisite.
+    ReserveResource.nResourceId := stRequest.nResourceId;
+    ReserveResource.nContextId := stRequest.nContextId;
+    ReserveResource.nOwnerId := stRequest.nCallerId;
+    ReserveResource.nOwnerExecutionId := stRequest.nExecutionId;
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7201;
+    ReserveResource.stError.sMessage := CONCAT(CONCAT(CONCAT('Resource ', UDINT_TO_STRING(_reservation.nResourceId)), ' is owned by caller '), UDINT_TO_STRING(_reservation.nOwnerId)); RETURN;
+END_IF
+IF (_reservation.nResourceId = 0) OR (stRequest.nResourceId <> _reservation.nResourceId) THEN
+    // 7202: no grant is created; return request identity and first violated prerequisite.
+    ReserveResource.nResourceId := stRequest.nResourceId;
+    ReserveResource.nContextId := stRequest.nContextId;
+    ReserveResource.nOwnerId := stRequest.nCallerId;
+    ReserveResource.nOwnerExecutionId := stRequest.nExecutionId;
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7202;
+    ReserveResource.stError.sMessage := 'Resource identity is unbound or differs from requested ID'; RETURN;
+END_IF
+IF stRequest.nReservationId <> 0 THEN
+    // 7203: no grant is created; return request identity and first violated prerequisite.
+    ReserveResource.nResourceId := stRequest.nResourceId;
+    ReserveResource.nContextId := stRequest.nContextId;
+    ReserveResource.nOwnerId := stRequest.nCallerId;
+    ReserveResource.nOwnerExecutionId := stRequest.nExecutionId;
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7203;
+    ReserveResource.stError.sMessage := 'A new reservation requires reservation ID zero'; RETURN;
+END_IF
+IF (stRequest.nContextId = 0) OR (stRequest.nCallerId = 0) OR (stRequest.nExecutionId = 0) THEN
+    // 7204: no grant is created; return request identity and first violated prerequisite.
+    ReserveResource.nResourceId := stRequest.nResourceId;
+    ReserveResource.nContextId := stRequest.nContextId;
+    ReserveResource.nOwnerId := stRequest.nCallerId;
+    ReserveResource.nOwnerExecutionId := stRequest.nExecutionId;
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7204;
+    ReserveResource.stError.sMessage := 'Reservation requires nonzero context, caller and execution IDs'; RETURN;
+END_IF
+IF _next = 16#FFFFFFFFFFFFFFFF THEN
+    // 7205: no grant is created; return request identity and first violated prerequisite.
+    ReserveResource.nResourceId := stRequest.nResourceId;
+    ReserveResource.nContextId := stRequest.nContextId;
+    ReserveResource.nOwnerId := stRequest.nCallerId;
+    ReserveResource.nOwnerExecutionId := stRequest.nExecutionId;
+    ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+    ReserveResource.stError.nDeviceCode := 7205;
+    ReserveResource.stError.sMessage := 'Resource reservation ID space exhausted'; RETURN;
+END_IF
 _next := _next + 1;
 _reservation.nReservationId := _next;
 _reservation.nContextId := stRequest.nContextId;
@@ -88,14 +158,42 @@ END_VAR
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT CanUseResource(stRequest) OR (nChildId = 0) OR (nChildExecutionId = 0)
-    OR (_depth >= 8) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT CanUseResource(stRequest) OR (nChildId = 0) OR (nChildExecutionId = 0)
+    OR (_depth >= 8) THEN
+// Rejection 13003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 13003;
+stDiagnostic.sMessage := 'Delegation requires a matching RESERVED grant, nonzero child/execution and depth below 8';
+END_IF
+RETURN; END_IF
 // Never create a cyclic ownership chain.
 IF (nChildId = _reservation.nGrantedCallerId) AND
-   (nChildExecutionId = _reservation.nGrantedExecutionId) THEN RETURN; END_IF
+   (nChildExecutionId = _reservation.nGrantedExecutionId) THEN
+// Rejection 13004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 13004;
+stDiagnostic.sMessage := 'Delegation to the current grant owner would create an ownership cycle';
+END_IF
+RETURN; END_IF
 FOR i := 1 TO _depth DO
-    IF (_callerStack[i] = nChildId) AND (_executionStack[i] = nChildExecutionId) THEN RETURN; END_IF
+    IF (_callerStack[i] = nChildId) AND (_executionStack[i] = nChildExecutionId) THEN
+// Rejection 13005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 13005;
+stDiagnostic.sMessage := 'Child caller/execution already occurs in the ownership chain';
+END_IF
+RETURN; END_IF
 END_FOR
 _depth := _depth + 1;
 _callerStack[_depth] := _reservation.nGrantedCallerId;
@@ -112,8 +210,22 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _depth = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _depth = 0 THEN
+// Rejection 13006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 13006;
+stDiagnostic.sMessage := 'No delegated resource grant exists';
+END_IF
+RETURN; END_IF
 IF (_reservation.eState <> E_ResourceState.RESERVED)
     OR (stRequest.nResourceId <> _reservation.nResourceId)
     OR (stRequest.nReservationId <> _reservation.nReservationId)
@@ -121,7 +233,14 @@ IF (_reservation.eState <> E_ResourceState.RESERVED)
     OR (stRequest.nCallerId <> _callerStack[_depth])
     OR (stRequest.nExecutionId <> _executionStack[_depth])
     OR (nChildId <> _reservation.nGrantedCallerId)
-    OR (nChildExecutionId <> _reservation.nGrantedExecutionId) THEN RETURN; END_IF
+    OR (nChildExecutionId <> _reservation.nGrantedExecutionId) THEN
+// Rejection 13007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 13007;
+stDiagnostic.sMessage := 'Revoke requires matching resource, reservation, context, parent caller/execution and current child identity';
+END_IF
+RETURN; END_IF
 _reservation.nGrantedCallerId := _callerStack[_depth];
 _reservation.nGrantedExecutionId := _executionStack[_depth];
 _depth := _depth - 1;
@@ -131,7 +250,9 @@ RevokeResource := TRUE;
     <Method Name="IsRootGrant" Id="{9cfb9bbc-f7da-478a-b58f-80e1d9ee4530}" FolderPath="01_Resource\">
       <Declaration><![CDATA[METHOD PUBLIC IsRootGrant : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsRootGrant := (_depth = 0) AND (_reservation.nReservationId <> 0);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Query only: FALSE/empty means no matching grant; no operation was requested.
+IsRootGrant := (_depth = 0) AND (_reservation.nReservationId <> 0);
 ]]></ST></Implementation>
     </Method>
     <Method Name="MarkReleasing" Id="{616fef07-a97a-4ee2-8545-a874dfc6ae23}" FolderPath="01_Resource\">
@@ -139,8 +260,21 @@ RevokeResource := TRUE;
 VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF MatchesGrant(stRequest) AND IsRootGrant() THEN _reservation.eState := E_ResourceState.RELEASING; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT MatchesGrant(stRequest) OR NOT IsRootGrant() THEN
+// Rejection 13010: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 13010;
+stDiagnostic.sMessage := 'MarkReleasing requires the current root reservation, resource, owner and execution identity';
+RETURN; END_IF
+_reservation.eState := E_ResourceState.RELEASING;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReleaseResource" Id="{8e3d8a7e-c56e-4dae-abf3-ea4657561712}" FolderPath="01_Resource\">
@@ -152,11 +286,32 @@ VAR
     blank : ST_ResourceReservation;
     id : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ReleaseResource := E_Result.FAILURE;
-IF NOT MatchesGrant(stRequest) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+ReleaseResource := E_Result.FAILURE;
+IF NOT MatchesGrant(stRequest) THEN
+// Rejection 13008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 13008;
+stDiagnostic.sMessage := 'Release requires matching resource, reservation, context and granted caller/execution';
+END_IF
+RETURN; END_IF
 IF _depth > 0 THEN
-    IF _reservation.eState <> E_ResourceState.RESERVED THEN RETURN; END_IF
+    IF _reservation.eState <> E_ResourceState.RESERVED THEN
+// Rejection 13009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 13009;
+stDiagnostic.sMessage := 'A delegated grant can only be released while RESERVED';
+END_IF
+RETURN; END_IF
     _reservation.nGrantedCallerId := _callerStack[_depth];
     _reservation.nGrantedExecutionId := _executionStack[_depth];
     _depth := _depth - 1;

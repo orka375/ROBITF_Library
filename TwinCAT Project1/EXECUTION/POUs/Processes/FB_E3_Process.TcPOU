@@ -3,9 +3,22 @@
   <POU Name="FB_E3_Process" Id="{0934a542-1ce2-45fa-9ca6-2d2693c9af1f}" SpecialFunc="None">
     <Declaration><![CDATA[// Top-level production workflow. Concrete processes define their own sequence.
 // Execution control and the I_Sequence contract are inherited from FB_E2_Sequence.
+{attribute 'reflection'}
 FUNCTION_BLOCK FB_E3_Process EXTENDS FB_E2_Sequence
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// No additional cyclic logic; use the inherited lifecycle and sequence hooks.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
+    <Method Name="GetHmiCategory" Id="{48bbae47-80f8-4250-8314-14d7c5fa4846}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'PROCESS';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{b4f751f1-04e8-44fc-9c27-8ed048746d31}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'PROCESS';
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

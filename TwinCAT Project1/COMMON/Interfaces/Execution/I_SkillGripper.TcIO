@@ -13,6 +13,9 @@ VAR_INPUT
 bGrip : BOOL;
 nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="ReserveSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000004}">
@@ -20,12 +23,18 @@ END_VAR
 VAR_INPUT
 nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="ReleaseSkillGripper" Id="{f9a4019a-6bf0-4bac-9fda-000000000005}">
       <Declaration><![CDATA[METHOD ReleaseSkillGripper : BOOL
 VAR_INPUT
 nOwnerId : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

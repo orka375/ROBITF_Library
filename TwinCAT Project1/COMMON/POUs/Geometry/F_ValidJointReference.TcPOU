@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?><TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24"><POU Name="F_ValidJointReference" Id="{66d4bcc8-7a9e-4bd3-ae7c-f083ecaffd74}" SpecialFunc="None"><Declaration><![CDATA[FUNCTION F_ValidJointReference : BOOL
+VAR_INPUT
+ joints : ST_Joint6;
+ limits : ST_Settings_MotionLimits;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[F_ValidJointReference := limits.bEnforceJoints;
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint1) AND F_IsFinite(limits.stJointMin.joint1) AND F_IsFinite(limits.stJointMax.joint1) AND (limits.stJointMin.joint1 < limits.stJointMax.joint1) AND (joints.joint1 >= limits.stJointMin.joint1) AND (joints.joint1 <= limits.stJointMax.joint1);
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint2) AND F_IsFinite(limits.stJointMin.joint2) AND F_IsFinite(limits.stJointMax.joint2) AND (limits.stJointMin.joint2 < limits.stJointMax.joint2) AND (joints.joint2 >= limits.stJointMin.joint2) AND (joints.joint2 <= limits.stJointMax.joint2);
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint3) AND F_IsFinite(limits.stJointMin.joint3) AND F_IsFinite(limits.stJointMax.joint3) AND (limits.stJointMin.joint3 < limits.stJointMax.joint3) AND (joints.joint3 >= limits.stJointMin.joint3) AND (joints.joint3 <= limits.stJointMax.joint3);
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint4) AND F_IsFinite(limits.stJointMin.joint4) AND F_IsFinite(limits.stJointMax.joint4) AND (limits.stJointMin.joint4 < limits.stJointMax.joint4) AND (joints.joint4 >= limits.stJointMin.joint4) AND (joints.joint4 <= limits.stJointMax.joint4);
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint5) AND F_IsFinite(limits.stJointMin.joint5) AND F_IsFinite(limits.stJointMax.joint5) AND (limits.stJointMin.joint5 < limits.stJointMax.joint5) AND (joints.joint5 >= limits.stJointMin.joint5) AND (joints.joint5 <= limits.stJointMax.joint5);
+F_ValidJointReference := F_ValidJointReference AND F_IsFinite(joints.joint6) AND F_IsFinite(limits.stJointMin.joint6) AND F_IsFinite(limits.stJointMax.joint6) AND (limits.stJointMin.joint6 < limits.stJointMax.joint6) AND (joints.joint6 >= limits.stJointMin.joint6) AND (joints.joint6 <= limits.stJointMax.joint6);
+]]></ST></Implementation></POU></TcPlcObject>

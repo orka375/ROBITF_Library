@@ -6,6 +6,9 @@
     <Method Name="TakePicture" Id="{d2d34f01-2c80-4bea-ae42-000000000070}">
       <Declaration><![CDATA[// Acceptance of the existing capture trigger.
 METHOD TakePicture : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="Measure" Id="{d2d34f01-2c80-4bea-ae42-000000000071}">
@@ -13,12 +16,18 @@ METHOD TakePicture : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="SwitchScene" Id="{d2d34f01-2c80-4bea-ae42-000000000072}">
       <Declaration><![CDATA[METHOD SwitchScene : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

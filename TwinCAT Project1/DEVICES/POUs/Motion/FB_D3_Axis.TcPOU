@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D3_Axis" Id="{f39b82d1-70a4-4a9e-8d63-00000000001e}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Axis EXTENDS FB_D2_MotionDevice IMPLEMENTS I_Axis
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D3_Axis EXTENDS FB_D2_MotionDevice IMPLEMENTS I_Axis
 
 VAR_OUTPUT
     {attribute 'OPC.UA.DA' := '1'}
@@ -13,7 +14,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-00000000007b}" />
@@ -30,12 +31,15 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.MoveL;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-MoveAbsolute     := SubmitCommand(cmd);
+MoveAbsolute     := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -49,12 +53,15 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd.eCommand     := E_Commands.MoveLRelativ;
 cmd.stSettings   := stSettings;
 cmd.nMotionToken := nMotionToken;
-MoveRelative     := SubmitCommand(cmd);
+MoveRelative     := SubmitCommand(cmd, stError => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -63,10 +70,22 @@ MoveRelative     := SubmitCommand(cmd);
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ValidateCommand := ((stCommand.eCommand = E_Commands.MoveL) OR (stCommand.eCommand = E_Commands.MoveLRelativ)
-    OR (stCommand.eCommand = E_Commands.Homing)) AND SUPER^.ValidateCommand(stCommand);
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (stCommand.eCommand <> E_Commands.MoveL) AND (stCommand.eCommand <> E_Commands.MoveLRelativ) AND (stCommand.eCommand <> E_Commands.Homing) THEN
+// Rejection 30650: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 30650;
+stDiagnostic.sMessage := 'Axis supports MoveL, MoveLRelativ and Homing only';
+RETURN; END_IF
+ValidateCommand := SUPER^.ValidateCommand(stCommand, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -79,12 +98,31 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     resolved : ST_CommandRequest;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT SUPER^.ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT SUPER^.ResolveCommand(stCommand, resolved => resolved, stDiagnostic => stDiagnostic) THEN
+// Rejection 20103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20103;
+stDiagnostic.sMessage := 'Base motion command resolution failed';
+END_IF
+RETURN;
 END_IF
 IF ((resolved.eCommand = E_Commands.MoveL) OR (resolved.eCommand = E_Commands.MoveLRelativ))
-    AND (resolved.stSettings.Target.ref_frame <> E_RefFrame.BRF) THEN RETURN;
+    AND (resolved.stSettings.Target.ref_frame <> E_RefFrame.BRF) THEN
+// Rejection 20104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20104;
+stDiagnostic.sMessage := 'Axis linear target must use BRF';
+END_IF
+RETURN;
 END_IF
 ResolveCommand := TRUE;
 ]]></ST></Implementation></Method>
@@ -110,19 +148,51 @@ VAR
     c : ST_HMI_AXIS_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_AXIS_C;
 HMI_AXIS_C.bMoveAbsolute := FALSE;
 HMI_AXIS_C.bMoveRelative := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bMoveAbsolute OR c.bMoveRelative) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D3_Axis', mailboxDiagnostic);
+HMI_AXIS_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_AXIS_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D3_Axis';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bMoveAbsolute OR c.bMoveRelative) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 HMI_AXIS_S.bLastAccepted := FALSE;
-IF NOT HMI_BeginManualMotion() THEN RETURN; END_IF
-c.stSettings.ID := NextDeviceCommandId();
+IF NOT HMI_BeginManualMotion(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic) THEN RETURN; END_IF
+c.stSettings.ID := NextDeviceCommandId(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
 IF c.stSettings.ID = 0 THEN RETURN; END_IF
-IF c.bMoveAbsolute THEN HMI_AXIS_S.bLastAccepted := MoveAbsolute(c.stSettings, _hmiMotionToken);
-ELSE HMI_AXIS_S.bLastAccepted := MoveRelative(c.stSettings, _hmiMotionToken); END_IF
+IF c.bMoveAbsolute THEN HMI_AXIS_S.bLastAccepted := MoveAbsolute(c.stSettings, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSE HMI_AXIS_S.bLastAccepted := MoveRelative(c.stSettings, _hmiMotionToken, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{51ee8704-c907-47e7-af27-d0e2c6a89731}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'AXIS';
 ]]></ST></Implementation>
     </Method>
   </POU>

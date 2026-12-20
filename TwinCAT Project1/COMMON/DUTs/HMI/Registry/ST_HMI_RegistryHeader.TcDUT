@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <DUT Name="ST_HMI_RegistryHeader" Id="{39bc7916-2289-4d01-a1a9-0463541d89e2}">
+    <Declaration><![CDATA[{attribute 'OPC.UA.DA.StructuredType' := '1'}
+TYPE ST_HMI_RegistryHeader :
+STRUCT
+    nSchemaVersion : UINT := 1;
+    nRevision : UDINT;
+    sSession : STRING(32);
+    nComponentCount : UINT;
+    nRelationCount : UINT;
+    bReady : BOOL;
+    bError : BOOL;
+    sDiagnostic : STRING(255);
+END_STRUCT
+END_TYPE
+]]></Declaration>
+
+  </DUT>
+</TcPlcObject>

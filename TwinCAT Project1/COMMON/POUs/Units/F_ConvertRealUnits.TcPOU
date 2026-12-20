@@ -17,8 +17,15 @@ VAR
     eFrom, eTo : E_Unit;
     bLinear    : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[F_ConvertRealUnits := FALSE;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+F_ConvertRealUnits := FALSE;
 CASE eCategory OF
     E_UnitCategory.Position : eFrom := stFrom.Position;
     eTo     := stTo.Position;
@@ -48,17 +55,38 @@ CASE eCategory OF
     eTo     := stTo.JointAcceleration;
     bLinear := FALSE;
 
-ELSE RETURN;
+ELSE
+// Rejection 14011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14011;
+stDiagnostic.sMessage := 'Unsupported physical unit category';
+END_IF
+RETURN;
 END_CASE
 IF bLinear THEN
-    IF NOT ((eFrom = E_Unit.mm OR eFrom = E_Unit.m) AND (eTo = E_Unit.mm OR eTo = E_Unit.m)) THEN RETURN;
+    IF NOT ((eFrom = E_Unit.mm OR eFrom = E_Unit.m) AND (eTo = E_Unit.mm OR eTo = E_Unit.m)) THEN
+// Rejection 14012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14012;
+stDiagnostic.sMessage := 'Linear quantity requires mm/m source and destination units';
+END_IF
+RETURN;
     END_IF
 ELSE
     IF NOT ((eFrom = E_Unit.rad OR eFrom = E_Unit.deg) AND (eTo = E_Unit.rad OR eTo
-        = E_Unit.deg)) THEN RETURN;
+        = E_Unit.deg)) THEN
+// Rejection 14013: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 14013;
+stDiagnostic.sMessage := 'Angular quantity requires rad/deg source and destination units';
+END_IF
+RETURN;
     END_IF
 END_IF
-F_ConvertRealUnits := F_ConvertUnit(fValue, eFrom, eTo, fResult);
+F_ConvertRealUnits := F_ConvertUnit(fValue, eFrom, eTo, fResult, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
   </POU>
 </TcPlcObject>

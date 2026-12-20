@@ -23,12 +23,33 @@ END_VAR
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Register := FALSE;
-IF _sealed OR (ipParticipant = 0) OR (_count >= 16) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+Register := FALSE;
+IF _sealed OR (ipParticipant = 0) OR (_count >= 16) THEN
+// Rejection 13101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 13101;
+stDiagnostic.sMessage := 'Participant registration requires unsealed dispatcher, non-null binding and capacity below 16';
+END_IF
+RETURN;
 END_IF
 FOR i := 1 TO _count DO
-    IF _participants[i] = ipParticipant THEN RETURN;
+    IF _participants[i] = ipParticipant THEN
+// Rejection 13102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 13102;
+stDiagnostic.sMessage := 'Participant is already registered';
+END_IF
+RETURN;
     END_IF
 END_FOR
 _count                := _count + 1;
@@ -52,11 +73,32 @@ VAR
     i : UINT;
     e : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    participantDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Update := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+Update := E_Result.SUCCESS;
 FOR i  := 1 TO _count DO
-    e                                    := _participants[i].Update(stContext);
+    e                                    := _participants[i].Update(stContext, stDiagnostic => participantDiagnostic);
     IF e <> E_Result.SUCCESS THEN Update := E_Result.ERROR;
+        IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+            stDiagnostic := participantDiagnostic;
+            IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 27001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.EXECUTION_ERROR;
+stDiagnostic.nDeviceCode := 27001;
+stDiagnostic.sMessage := CONCAT('Synchronous participant Update returned non-success without detail; slot ', TO_STRING(i));
+END_IF
+            END_IF
+        END_IF
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -75,6 +117,17 @@ END_VAR
       <Implementation><ST><![CDATA[Evaluate.eDecision := E_TransitionDecision.Allow;
 FOR i              := 1 TO _count DO
     stVote := _participants[i].EvaluateTransition(stContext);
+    IF (stVote.eDecision <> E_TransitionDecision.Allow) AND (stVote.eDecision <> E_TransitionDecision.Wait)
+        AND (stVote.eDecision <> E_TransitionDecision.Deny) THEN
+        // Unknown enum cannot grant a lifecycle transition.
+        stVote.nDiagnosticId := 27007;
+        stVote.sReason := CONCAT('Participant returned unknown transition decision at slot ', UINT_TO_STRING(i));
+        stVote.eDecision := E_TransitionDecision.Deny;
+    END_IF
+    IF (stVote.eDecision = E_TransitionDecision.Deny) AND (LEN(stVote.sReason) = 0) THEN
+        stVote.nDiagnosticId := 27008;
+        stVote.sReason := CONCAT('Participant denied transition without detail at slot ', UINT_TO_STRING(i));
+    END_IF
     IF stVote.eDecision = E_TransitionDecision.Deny THEN
         IF Evaluate.eDecision <> E_TransitionDecision.Deny THEN Evaluate := stVote;
         END_IF
@@ -95,11 +148,32 @@ VAR
     i : INT;
     e : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    participantDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[DispatchExit := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+DispatchExit := E_Result.SUCCESS;
 FOR i        := UINT_TO_INT(_count) TO 1 BY - 1 DO
-    e                                          := _participants[i].On_StateExit(stContext);
+    e                                          := _participants[i].On_StateExit(stContext, stDiagnostic => participantDiagnostic);
     IF e <> E_Result.SUCCESS THEN DispatchExit := E_Result.ERROR;
+        IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+            stDiagnostic := participantDiagnostic;
+            IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 27002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.EXECUTION_ERROR;
+stDiagnostic.nDeviceCode := 27002;
+stDiagnostic.sMessage := CONCAT('Synchronous participant On_StateExit returned non-success without detail; slot ', TO_STRING(i));
+END_IF
+            END_IF
+        END_IF
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -114,11 +188,32 @@ VAR
     i : INT;
     e : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    participantDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[DispatchEnter := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+DispatchEnter := E_Result.SUCCESS;
 FOR i         := 1 TO UINT_TO_INT(_count) DO
-    e                                           := _participants[i].On_StateEnter(stContext);
+    e                                           := _participants[i].On_StateEnter(stContext, stDiagnostic => participantDiagnostic);
     IF e <> E_Result.SUCCESS THEN DispatchEnter := E_Result.ERROR;
+        IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+            stDiagnostic := participantDiagnostic;
+            IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 27003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.EXECUTION_ERROR;
+stDiagnostic.nDeviceCode := 27003;
+stDiagnostic.sMessage := CONCAT('Synchronous participant On_StateEnter returned non-success without detail; slot ', TO_STRING(i));
+END_IF
+            END_IF
+        END_IF
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -133,11 +228,32 @@ VAR
     i : INT;
     e : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    participantDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[DispatchExecute := E_Result.SUCCESS;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+DispatchExecute := E_Result.SUCCESS;
 FOR i           := 1 TO UINT_TO_INT(_count) DO
-    e                                             := _participants[i].On_StateExecute(stContext);
+    e                                             := _participants[i].On_StateExecute(stContext, stDiagnostic => participantDiagnostic);
     IF e <> E_Result.SUCCESS THEN DispatchExecute := E_Result.ERROR;
+        IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+            stDiagnostic := participantDiagnostic;
+            IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 27004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.EXECUTION_ERROR;
+stDiagnostic.nDeviceCode := 27004;
+stDiagnostic.sMessage := CONCAT('Synchronous participant On_StateExecute returned non-success without detail; slot ', TO_STRING(i));
+END_IF
+            END_IF
+        END_IF
     END_IF
 END_FOR
 ]]></ST></Implementation>

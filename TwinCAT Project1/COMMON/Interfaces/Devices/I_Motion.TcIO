@@ -27,6 +27,9 @@ VAR_INPUT
     eOwnerType : E_MotionOwnerType;
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="HasMotionLease" Id="{d2d34f01-2c80-4bea-ae42-000000000059}">
@@ -42,12 +45,18 @@ METHOD ReleaseMotion : E_Result
 VAR_INPUT
     nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="SubmitCommand" Id="{d2d34f01-2c80-4bea-ae42-00000000005b}">
       <Declaration><![CDATA[METHOD SubmitCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
+END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Per-invocation result; capture when FALSE.
 END_VAR
 ]]></Declaration>
     </Method>

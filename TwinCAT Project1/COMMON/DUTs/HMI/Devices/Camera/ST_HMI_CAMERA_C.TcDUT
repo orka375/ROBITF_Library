@@ -8,6 +8,7 @@ STRUCT
     bMeasure : BOOL;
     bSelectScene : BOOL;
     stSettings : ST_Command_Settings;
+    nRequestId : UDINT; // Fresh increasing HMI operation ID, trigger written last.
 END_STRUCT
 END_TYPE
 ]]></Declaration>

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_F2_PalletManager" Id="{c8bc3c7b-095e-4b72-ae38-000000000149}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_PalletManager EXTENDS FB_F1_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_PalletManager EXTENDS FB_F1_Feature
 VAR_INPUT
     SET : POINTER TO ST_Settings_PalletManager;
 END_VAR
@@ -31,7 +32,7 @@ VAR_OUTPUT
     HMI_PALLETMANAGER_C : ST_HMI_PALLETMANAGER_C;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// No direct motion. Occupancy advances only on correlated verified placement.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-0000000000a8}" />
     <Folder Name="02_Positions" Id="{7eec2abd-72f5-4f17-8925-0000000000a9}" />
@@ -47,13 +48,40 @@ END_VAR
 VAR
     nTotal : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (GetState() = E_ComponentState.EXECUTING) OR _reserved OR (_count <> 0) OR (p.nSizeX = 0) OR (p.nSizeY = 0)
-    OR (p.nSizeZ = 0) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (GetState() = E_ComponentState.EXECUTING) OR _reserved OR (_count <> 0) OR (p.nSizeX = 0) OR (p.nSizeY = 0)
+    OR (p.nSizeZ = 0) THEN
+// Rejection 24001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24001;
+stDiagnostic.sMessage := 'Pallet configuration requires inactive execution, no reservation/count and nonzero xyz sizes';
 END_IF
+RETURN;
+END_IF
+IF (p.eFillOrder <> E_PalletFillOrder.XYZ) AND (p.eFillOrder <> E_PalletFillOrder.YXZ) AND (p.eFillOrder <> E_PalletFillOrder.ZXY) AND (p.eFillOrder <> E_PalletFillOrder.ZYX) THEN
+// Rejection 24014: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 24014;
+stDiagnostic.sMessage := 'Pallet fill order must be XYZ, YXZ, ZXY or ZYX';
+RETURN; END_IF
 nTotal := UINT_TO_ULINT(p.nSizeX) * UINT_TO_ULINT(p.nSizeY) * UINT_TO_ULINT(p.nSizeZ);
 IF (nTotal > 65535) OR (p.stStart.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(p.stStart.pose)
-    OR NOT F_IsFinite(p.fOffsetX) OR NOT F_IsFinite(p.fOffsetY) OR NOT F_IsFinite(p.fOffsetZ) THEN RETURN;
+    OR NOT F_IsFinite(p.fOffsetX) OR NOT F_IsFinite(p.fOffsetY) OR NOT F_IsFinite(p.fOffsetZ) THEN
+// Rejection 24002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24002;
+stDiagnostic.sMessage := 'Pallet capacity must be <=65535 and start/offsets must be finite in BRF';
+END_IF
+RETURN;
 END_IF
 _param          := p;
 _capacity       := ULINT_TO_UDINT(nTotal);
@@ -64,6 +92,7 @@ ConfigurePallet := TRUE;
     <Method Name="NextPosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000138}" FolderPath="02_Positions\">
       <Declaration><![CDATA[METHOD PUBLIC NextPosition : BOOL
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stTarget : ST_Target;
 END_VAR
 
@@ -71,7 +100,18 @@ VAR
     x, y, z, sx, sy, sz, i : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT _configured OR (_count >= _capacity) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _configured OR (_count >= _capacity) THEN
+// Rejection 24003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24003;
+stDiagnostic.sMessage := 'Pallet is unconfigured or all positions are occupied';
+END_IF
+RETURN;
 END_IF
 sx := UINT_TO_UDINT(_param.nSizeX);
 sy := UINT_TO_UDINT(_param.nSizeY);
@@ -91,13 +131,28 @@ CASE _param.eFillOrder OF
     y := (i / sz) MOD sy;
     x := i / (sz * sy);
 
-ELSE RETURN;
+ELSE
+// Rejection 24004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 24004;
+stDiagnostic.sMessage := 'Unsupported pallet fill order; expected XYZ, YXZ, ZXY or ZYX';
+END_IF
+RETURN;
 END_CASE
 stTarget        := _param.stStart;
 stTarget.pose.x := stTarget.pose.x + UDINT_TO_LREAL(x) * _param.fOffsetX;
 stTarget.pose.y := stTarget.pose.y + UDINT_TO_LREAL(y) * _param.fOffsetY;
 stTarget.pose.z := stTarget.pose.z + UDINT_TO_LREAL(z) * _param.fOffsetZ;
 NextPosition    := F_IsFinitePose(stTarget.pose);
+IF NOT NextPosition AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 24012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24012;
+stDiagnostic.sMessage := 'Computed pallet target is not finite';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReservePosition" Id="{c8bc3c7b-095e-4b72-ae38-000000000139}" FolderPath="02_Positions\">
@@ -108,20 +163,54 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stTarget : ST_Target;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR (nOwnerId = 0) OR (nPlacementId = 0) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (GetState() <> E_ComponentState.EXECUTING) OR (nOwnerId = 0) OR (nPlacementId = 0) THEN
+// Rejection 24005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24005;
+stDiagnostic.sMessage := 'Pallet reservation requires EXECUTING state and nonzero owner/placement IDs';
+END_IF
+RETURN;
 END_IF
 IF _reserved THEN
     IF (_owner = nOwnerId) AND (_pendingId = nPlacementId) THEN stTarget := _reservedTarget;
         ReservePosition := TRUE;
     END_IF
+    IF NOT ReservePosition THEN
+// Rejection 24013: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 24013;
+stDiagnostic.sMessage := 'Pallet position is reserved by another owner or placement ID';
+END_IF
+    END_IF
     RETURN;
 END_IF
-IF nPlacementId <= _lastCommitted THEN RETURN;
+IF nPlacementId <= _lastCommitted THEN
+// Rejection 24006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24006;
+stDiagnostic.sMessage := 'Placement ID must be newer than the last committed ID';
 END_IF
-IF NOT NextPosition(stTarget => stTarget) THEN RETURN;
+RETURN;
+END_IF
+IF NOT NextPosition(stTarget => stTarget, stDiagnostic => stDiagnostic) THEN
+// Rejection 24007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24007;
+stDiagnostic.sMessage := 'No valid free pallet position is available';
+END_IF
+RETURN;
 END_IF
 _owner          := nOwnerId;
 _pendingId      := nPlacementId;
@@ -137,14 +226,35 @@ VAR_INPUT
     nPlacementId       : UDINT;
     bPlacementVerified : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nOwnerId = 0) OR (nPlacementId = 0) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (nOwnerId = 0) OR (nPlacementId = 0) THEN
+// Rejection 24008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24008;
+stDiagnostic.sMessage := 'Placement confirmation requires nonzero owner and placement IDs';
+END_IF
+RETURN;
 END_IF
 IF (nPlacementId = _lastCommitted) AND (nOwnerId = _lastOwner) THEN ConfirmPlacement := TRUE;
     RETURN;
 END_IF
 IF (GetState() <> E_ComponentState.EXECUTING) OR NOT _reserved OR (_owner <> nOwnerId) OR (_pendingId
-    <> nPlacementId) OR NOT bPlacementVerified OR (_count >= _capacity) THEN RETURN;
+    <> nPlacementId) OR NOT bPlacementVerified OR (_count >= _capacity) THEN
+// Rejection 24009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24009;
+stDiagnostic.sMessage := 'Placement confirmation requires matching live reservation, EXECUTING state, verified placement and remaining capacity';
+END_IF
+RETURN;
 END_IF
 _count           := _count + 1;
 _lastCommitted   := nPlacementId;
@@ -160,9 +270,23 @@ VAR_INPUT
     nPlacementId           : UDINT;
     bPositionVerifiedEmpty : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT _reserved OR (_owner <> nOwnerId) OR (_pendingId <> nPlacementId)
-    OR NOT bPositionVerifiedEmpty THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _reserved OR (_owner <> nOwnerId) OR (_pendingId <> nPlacementId)
+    OR NOT bPositionVerifiedEmpty THEN
+// Rejection 24010: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24010;
+stDiagnostic.sMessage := 'Cancellation requires matching owner/placement reservation and independently verified empty position';
+END_IF
+RETURN;
 END_IF
 _reserved         := FALSE;
 CancelReservation := TRUE;
@@ -173,8 +297,22 @@ CancelReservation := TRUE;
 VAR_INPUT
     bPalletVerifiedEmpty : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _reserved OR NOT bPalletVerifiedEmpty OR (GetState() = E_ComponentState.EXECUTING) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _reserved OR NOT bPalletVerifiedEmpty OR (GetState() = E_ComponentState.EXECUTING) THEN
+// Rejection 24011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 24011;
+stDiagnostic.sMessage := 'Pallet reset requires no reservation, independently verified empty pallet and inactive execution';
+END_IF
+RETURN;
 END_IF
 _count      := 0;
 ResetPallet := TRUE;
@@ -183,19 +321,22 @@ ResetPallet := TRUE;
     <Method Name="GetCount" Id="{c8bc3c7b-095e-4b72-ae38-000000000143}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCount : UDINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetCount := _count;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetCount := _count;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetCapacity" Id="{c8bc3c7b-095e-4b72-ae38-000000000144}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC GetCapacity : UDINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetCapacity := _capacity;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetCapacity := _capacity;
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsFull" Id="{c8bc3c7b-095e-4b72-ae38-000000000145}" FolderPath="03_Status\">
       <Declaration><![CDATA[METHOD PUBLIC IsFull : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsFull := _configured AND (_count >= _capacity);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsFull := _configured AND (_count >= _capacity);
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnReadyCheck" Id="{c8bc3c7b-095e-4b72-ae38-000000000146}" FolderPath="04_Lifecycle\">
@@ -214,13 +355,15 @@ OnReadyCheck := _configured;
     <Method Name="ConfirmStopped" Id="{c8bc3c7b-095e-4b72-ae38-000000000147}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := TRUE; // No physical outputs; reservations are retained.
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := TRUE; // No physical outputs; reservations are retained.
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecovered" Id="{c8bc3c7b-095e-4b72-ae38-000000000148}" FolderPath="04_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmRecovered := _configured;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := _configured;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{eaefcf29-17c2-4d6e-8985-aa0d9fc1f789}" FolderPath="HMI\">
@@ -240,14 +383,40 @@ VAR
     c : ST_HMI_PALLETMANAGER_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_PALLETMANAGER_C;
 HMI_PALLETMANAGER_C.bConfigure := FALSE;
 HMI_PALLETMANAGER_C.bResetPallet := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bConfigure OR c.bResetPallet) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_F2_PalletManager', mailboxDiagnostic);
+HMI_PALLETMANAGER_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_PALLETMANAGER_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_F2_PalletManager';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
-IF c.bResetPallet THEN HMI_PALLETMANAGER_S.bLastAccepted := ResetPallet(bHmiPalletVerifiedEmpty);
-ELSIF c.bConfigure THEN HMI_PALLETMANAGER_S.bLastAccepted := ConfigurePallet(c.stParam);
+IF c.bResetPallet THEN HMI_PALLETMANAGER_S.bLastAccepted := ResetPallet(bHmiPalletVerifiedEmpty, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSIF c.bConfigure THEN HMI_PALLETMANAGER_S.bLastAccepted := ConfigurePallet(c.stParam, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
     IF HMI_PALLETMANAGER_S.bLastAccepted AND (SET <> 0) THEN SET^.Param := c.stParam; END_IF
 ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
@@ -258,6 +427,12 @@ HMI_ReadControl := TRUE;
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF SET <> 0 THEN SET_B := ADR(SET^); END_IF
 SUPER^.BindSettings();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{9868e2c7-8898-44c2-bf59-5ab4c56aa87b}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'PALLETMANAGER';
 ]]></ST></Implementation>
     </Method>
   </POU>

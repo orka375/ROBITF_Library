@@ -1,12 +1,32 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_0_Component" Id="{4e6478dd-bde0-4a16-9f8b-000000000019}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_0_Component IMPLEMENTS I_Component
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_0_Component IMPLEMENTS I_Component
 VAR
     _settingsWereBound : BOOL;
+    {attribute 'instance-path'}
+    {attribute 'noinit'}
+    _instancePath : STRING(511);
+    _identityPath : STRING(511);
+    _automaticIdentity : ST_ComponentIdentity;
+    _directContext : ST_CycleContext;
+    _directCallMode : BOOL;
+    _directTaskIndex : DINT;
+    _lastDirectCycle : UDINT;
+    _directDiagnostic : STRING(255);
 END_VAR
 VAR_INPUT
     SET_B : POINTER TO ST_Settings_Base;
+    OWNER : I_Component; // Optional structural owner; identity is read from the reference.
+    // Optional discovery binding. Set before Setup; no dependency on an Application GVL.
+    HMI_REGISTRY : I_HmiRegistry;
+    sHmiPath : STRING(255);
+    sHmiParameterPath : STRING(255);
+    bHmiManualExecutionAllowed : BOOL;
+    bHmiParameterEditingAllowed : BOOL;
+    bHmiJogHoldEnabled : BOOL;
+    bHmiSimulation : BOOL;
 END_VAR
 
 VAR
@@ -56,9 +76,26 @@ VAR_OUTPUT
     {attribute 'OPC.UA.DA.Access' := '3'}
     HMI_COMPONENT_C : ST_HMI_COMPONENT_C;
 END_VAR
+VAR
+    _lifecycleDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    _hmiDiagnosticHigh : ULINT;
+    _hmiZeroDiagnosticLogged : BOOL;
+END_VAR
+VAR
+    _hmiAckDiagnostic : ST_ExecutionError;
+    _hmiAckAttemptId : UDINT;
+    _hmiAckAttemptAccepted : BOOL;
+    _hmiLastAckCommand : ST_HMI_MESSENGER_C;
+END_VAR
+VAR
+    _hmiLastAckDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Call Cyclic explicitly from the single assigned cycle owner.
+      <ST><![CDATA[// The caller schedules this instance once from MAIN. No component scheduler is installed.
+IF PrepareDirectCycle() THEN RunDirectCycle(_directContext); END_IF
 ]]></ST>
     </Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-000000000023}" />
@@ -74,13 +111,25 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Check.nSourceId := _setup.stIdentity.nComponentId;
+        <ST><![CDATA[CASE stContext.ePurpose OF
+    E_CheckPurpose.Readiness, E_CheckPurpose.Start, E_CheckPurpose.Execute, E_CheckPurpose.Pause,
+    E_CheckPurpose.Resume, E_CheckPurpose.Reset, E_CheckPurpose.Recover:
+        Check.nDiagnosticId := 0;
+ELSE Check.nDiagnosticId := 28901; Check.sReason := 'Unsupported check purpose'; RETURN;
+END_CASE
+Check.nSourceId := _setup.stIdentity.nComponentId;
 Check.bPassed   := _setupValid AND _configValid AND NOT _fault AND OnReadyCheck()
                    AND ((_fsm.GetState() = E_ComponentState.READY) OR (_fsm.GetState() = E_ComponentState.EXECUTING));
 IF stContext.ePurpose = E_CheckPurpose.Start THEN Check.bPassed := Check.bPassed AND (_fsm.GetState()
         = E_ComponentState.READY);
 END_IF
-IF NOT Check.bPassed THEN Check.sReason := 'Component not ready';
+IF NOT Check.bPassed THEN // Check rejection 28004: stable condition code accompanies the explicit reason.
+Check.nDiagnosticId := 28004;
+IF NOT _setupValid THEN Check.sReason := 'Readiness check requires Setup';
+ELSIF NOT _configValid THEN Check.sReason := 'Readiness check requires valid configuration';
+ELSIF _fault THEN Check.sReason := _lifecycleDiagnostic.sMessage;
+ELSIF NOT OnReadyCheck() THEN Check.sReason := 'Component-specific readiness or feedback prerequisite is not confirmed';
+ELSE Check.sReason := CONCAT('Readiness check is not allowed in lifecycle state ', TO_STRING(_fsm.GetState())); END_IF
 END_IF
 ]]></ST>
       </Implementation>
@@ -92,10 +141,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[CheckConfig.nSourceId                               := _setup.stIdentity.nComponentId;
-CheckConfig.bPassed                                 := stConfig.tAutoRecoveryRetryDelay >= T#0S;
-IF NOT CheckConfig.bPassed THEN CheckConfig.sReason := 'Invalid recovery retry delay';
-END_IF
+        <ST><![CDATA[CheckConfig.nSourceId := _setup.stIdentity.nComponentId;
+// Component-specific settings are validated by the corresponding derived level.
+CheckConfig.bPassed := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
@@ -105,7 +153,9 @@ END_IF
       <Implementation>
         <ST><![CDATA[CheckSetup.bPassed                         := _setupValid;
 CheckSetup.nSourceId                       := _setup.stIdentity.nComponentId;
-IF NOT _setupValid THEN CheckSetup.sReason := 'Setup required';
+IF NOT _setupValid THEN // Check rejection 28006: stable condition code accompanies the explicit reason.
+CheckSetup.nDiagnosticId := 28006;
+CheckSetup.sReason := 'Setup required';
 END_IF
 ]]></ST>
       </Implementation>
@@ -127,20 +177,40 @@ END_VAR
         <ST><![CDATA[Config.nRequestId := stRequest.nRequestId;
 IF _requests.IsKnown(stRequest.nRequestId) THEN
     // Do not overwrite the candidate on a repeated request.
-    Config.sReason := 'Configuration request ID already used';
+    // 10002: request prerequisite violated; receipt retains ID and reason for the caller.
+Config.nDiagnosticId := 10002;
+// Check rejection 28007: stable condition code accompanies the explicit reason.
+Config.nDiagnosticId := 28007;
+Config.sReason := 'Configuration request ID already used';
     RETURN;
 END_IF
 effective := stConfig;
 IF SET_B <> 0 THEN effective := SET_B^; END_IF
 stCheck := CheckConfig(effective);
 IF NOT _setupValid OR _inCycle OR NOT stCheck.bPassed THEN
-    Config.sReason := 'Setup or configuration invalid';
+    // 10003: request prerequisite violated; receipt retains ID and reason for the caller.
+Config.nDiagnosticId := 10003;
+IF NOT _setupValid THEN // Check rejection 28008: stable condition code accompanies the explicit reason.
+Config.nDiagnosticId := 28008;
+Config.sReason := 'Config rejected: Setup required';
+ELSIF _inCycle THEN // Check rejection 28009: stable condition code accompanies the explicit reason.
+Config.nDiagnosticId := 28009;
+Config.sReason := 'Config rejected: cyclic callback active';
+ELSE Config.sReason := stCheck.sReason;
+    IF LEN(Config.sReason) = 0 THEN // Check rejection 28010: stable condition code accompanies the explicit reason.
+Config.nDiagnosticId := 28010;
+Config.sReason := 'Configuration check failed; validator supplied no detail'; END_IF
+END_IF
     RETURN;
 END_IF
 e := _fsm.GetState();
 IF (e <> E_ComponentState.UNAVAILABLE) AND (e <> E_ComponentState.INITIALIZING) AND (e
     <> E_ComponentState.NOT_READY) AND (e <> E_ComponentState.READY) THEN
-    Config.sReason := 'Component must be quiescent';
+    // 10004: request prerequisite violated; receipt retains ID and reason for the caller.
+Config.nDiagnosticId := 10004;
+// Check rejection 28011: stable condition code accompanies the explicit reason.
+Config.nDiagnosticId := 28011;
+Config.sReason := 'Component must be quiescent';
     RETURN;
 END_IF
 Config                              := _requests.Submit(stRequest, E_RequestType.Configure);
@@ -153,7 +223,8 @@ END_IF
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Derived equipment must verify reconciliation before returning TRUE.
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Derived equipment must verify reconciliation before returning TRUE.
 ConfirmRecovered := FALSE;
 ]]></ST>
       </Implementation>
@@ -162,7 +233,8 @@ ConfirmRecovered := FALSE;
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Base has no physical outputs. Hardware-derived FBs MUST override using current valid termination evidence.
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Base has no physical outputs. Hardware-derived FBs MUST override using current valid termination evidence.
 ConfirmStopped := FALSE;
 ]]></ST>
       </Implementation>
@@ -180,11 +252,16 @@ VAR
     stc : ST_StateContext;
     boundCheck : ST_CheckReport;
 END_VAR
+VAR
+    transitionDiagnostic, updateDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[IF NOT _setupValid OR _inCycle OR (stContext.nCycleId = 0) OR (stContext.nCycleId = _lastCycleId)
     OR (stContext.nHostId <> _setup.stIdentity.nComponentId) OR (stContext.tCycleTime <= T#0S) THEN RETURN;
 END_IF
+// Per-cycle scratch must not replay the preceding transition failure.
+transitionDiagnostic.eCode := E_ExecutionError.NONE; transitionDiagnostic.nDeviceCode := 0; transitionDiagnostic.sMessage := '';
 IF NOT SettingsAvailable() AND (GetState() <> E_ComponentState.FAULTED) THEN
     ReportFault(110, 'Bound configuration pointer invalid');
 END_IF
@@ -192,7 +269,7 @@ HMI_ReadControl();
 _inCycle     := TRUE;
 _lastCycleId := stContext.nCycleId;
 _cycle       := stContext;
-IF _dispatcher.Update(_cycle) <> E_Result.SUCCESS THEN ReportFault(103, 'Participant update failed');
+IF _dispatcher.Update(_cycle, stDiagnostic => updateDiagnostic) <> E_Result.SUCCESS THEN ReportFault(103, updateDiagnostic.sMessage);
 END_IF
 req := _requests.Active();
 IF req.bValid THEN
@@ -208,25 +285,25 @@ ELSE
 END_IF
 e := _fsm.GetState();
 IF req.bValid AND (_elapsed >= T#30S) THEN
-    _requests.Complete(E_RequestState.Failed, E_Result.ERROR);
+    _requests.Complete(E_RequestState.Failed, E_Result.ERROR, 104, 'Lifecycle request timeout after 30 s');
     ReportFault(104, 'Lifecycle request timeout');
 END_IF
 IF _fault THEN
     _fault := FALSE;
     IF e <> E_ComponentState.FAULTED THEN
-        d := TRANSITION(E_ComponentState.FAULTED, E_TransitionCause.Fault);
+        d := TRANSITION(E_ComponentState.FAULTED, E_TransitionCause.Fault, stDiagnostic => transitionDiagnostic);
     END_IF
-    _requests.Complete(E_RequestState.Failed, E_Result.ERROR);
+    _requests.CompleteWithFailure(E_RequestState.Failed, E_Result.ERROR, _lifecycleDiagnostic.nDeviceCode, _lifecycleDiagnostic.sMessage, _lifecycleDiagnostic);
 ELSIF req.bValid AND (req.eType = E_RequestType.Stop) AND (e <> E_ComponentState.STOPPING) THEN
-    d := TRANSITION(E_ComponentState.STOPPING, E_TransitionCause.Request);
+    d := TRANSITION(E_ComponentState.STOPPING, E_TransitionCause.Request, stDiagnostic => transitionDiagnostic);
 ELSIF RunExecutableLifecycle(req) THEN
     // Executable-specific behavior uses the same lifecycle FSM and dispatcher.
 ELSE
     CASE e OF
         E_ComponentState.UNAVAILABLE:
-            d := TRANSITION(E_ComponentState.INITIALIZING, E_TransitionCause.Availability);
+            d := TRANSITION(E_ComponentState.INITIALIZING, E_TransitionCause.Availability, stDiagnostic => transitionDiagnostic);
         E_ComponentState.INITIALIZING:
-            d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Completion);
+            d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Completion, stDiagnostic => transitionDiagnostic);
         E_ComponentState.NOT_READY, E_ComponentState.READY:
             IF req.bValid AND (req.eType = E_RequestType.Configure) THEN
                 _settings       := _candidate;
@@ -234,33 +311,31 @@ ELSE
                 _configRevision := _configRevision + 1;
                 _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
             ELSIF NOT _configValid AND NOT req.bValid AND (SET_B <> 0) THEN
-                IF SET_B^.bAutoConfigure THEN
-                    boundCheck := CheckConfig(SET_B^);
-                    IF boundCheck.bPassed THEN
-                        _configValid := TRUE;
-                        _configRevision := _configRevision + 1;
-                    END_IF
+                boundCheck := CheckConfig(SET_B^);
+                IF boundCheck.bPassed THEN
+                    _configValid := TRUE;
+                    _configRevision := _configRevision + 1;
                 END_IF
             ELSIF (e = E_ComponentState.NOT_READY) AND _configValid AND OnReadyCheck() THEN
-                d := TRANSITION(E_ComponentState.READY, E_TransitionCause.Completion);
+                d := TRANSITION(E_ComponentState.READY, E_TransitionCause.Completion, stDiagnostic => transitionDiagnostic);
             ELSIF (e = E_ComponentState.READY) AND NOT OnReadyCheck() THEN
-                d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Availability);
+                d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Availability, stDiagnostic => transitionDiagnostic);
             ELSIF req.bValid AND (req.eType = E_RequestType.Start) THEN
-                d := TRANSITION(E_ComponentState.STARTING, E_TransitionCause.Request);
+                d := TRANSITION(E_ComponentState.STARTING, E_TransitionCause.Request, stDiagnostic => transitionDiagnostic);
                 IF (d = E_TransitionDecision.Deny)
                     AND NOT _fault THEN _requests.Complete(E_RequestState.Rejected,
-                                                           E_Result.FAILURE);
+                                                           E_Result.FAILURE, transitionDiagnostic.nDeviceCode, transitionDiagnostic.sMessage);
                 END_IF
             END_IF
         E_ComponentState.STARTING:
-            d := TRANSITION(E_ComponentState.EXECUTING, E_TransitionCause.Completion);
+            d := TRANSITION(E_ComponentState.EXECUTING, E_TransitionCause.Completion, stDiagnostic => transitionDiagnostic);
             IF (d = E_TransitionDecision.Allow)
                 AND NOT _fault THEN _requests.Complete(E_RequestState.Completed,
                                                        E_Result.SUCCESS);
             END_IF
         E_ComponentState.STOPPING:
             IF ConfirmStopped() THEN
-                d := TRANSITION(E_ComponentState.STOPPED, E_TransitionCause.Completion);
+                d := TRANSITION(E_ComponentState.STOPPED, E_TransitionCause.Completion, stDiagnostic => transitionDiagnostic);
                 IF (d = E_TransitionDecision.Allow)
                     AND NOT _fault THEN _requests.Complete(E_RequestState.Completed,
                                                            E_Result.SUCCESS);
@@ -268,7 +343,7 @@ ELSE
             END_IF
         E_ComponentState.FAULTED, E_ComponentState.STOPPED:
             IF req.bValid AND (req.eType = E_RequestType.Reset) THEN
-                d := TRANSITION(E_ComponentState.RECOVERY_REQUIRED, E_TransitionCause.Request);
+                d := TRANSITION(E_ComponentState.RECOVERY_REQUIRED, E_TransitionCause.Request, stDiagnostic => transitionDiagnostic);
                 IF (d = E_TransitionDecision.Allow) AND NOT _fault THEN
                     _recoveryAcknowledged := TRUE;
                     _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
@@ -276,24 +351,36 @@ ELSE
             END_IF
         E_ComponentState.RECOVERY_REQUIRED:
             IF req.bValid AND (req.eType = E_RequestType.Recover) THEN
-                d := TRANSITION(E_ComponentState.RECOVERING, E_TransitionCause.Recovery);
+                d := TRANSITION(E_ComponentState.RECOVERING, E_TransitionCause.Recovery, stDiagnostic => transitionDiagnostic);
             END_IF
         E_ComponentState.RECOVERING:
             IF ConfirmRecovered() AND ConfirmStopped() THEN
-                d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Completion);
+                d := TRANSITION(E_ComponentState.NOT_READY, E_TransitionCause.Completion, stDiagnostic => transitionDiagnostic);
                 IF (d = E_TransitionDecision.Allow) AND NOT _fault THEN
                     _recoveryAcknowledged := FALSE;
                     MESSENGER.Clear();
+                    _lifecycleDiagnostic.eCode := E_ExecutionError.NONE;
+                    _lifecycleDiagnostic.nDeviceCode := 0;
+                    _lifecycleDiagnostic.sMessage := '';
                     _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
                 END_IF
             END_IF
-    END_CASE
+
+E_ComponentState.EXECUTING, E_ComponentState.PAUSING, E_ComponentState.PAUSED: e := e; // Normal stable/delegated states.
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+ReportFault(38604, 'Unknown component lifecycle state');
+END_CASE
 END_IF
 OnLifecycleObserved();
 stc.stCycle := _cycle;
 stc.eDomain := E_TransitionDomain.Lifecycle;
 stc.eState  := _fsm.GetState();
 IF _dispatcher.DispatchExecute(stc) <> E_Result.SUCCESS THEN ReportFault(105, 'State execution hook failed');
+END_IF
+// A denied transition completes only its diagnostic ticket; physical lifecycle evidence remains required.
+IF req.bValid AND (transitionDiagnostic.eCode <> E_ExecutionError.NONE) THEN
+_requests.CompleteWithFailure(E_RequestState.Failed, E_Result.ERROR, transitionDiagnostic.nDeviceCode, transitionDiagnostic.sMessage, transitionDiagnostic);
 END_IF
 _inCycle := FALSE;
 HMI_UpdateStatus();
@@ -307,7 +394,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetDiagnostic := MESSENGER.Get(nIndex);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetDiagnostic := MESSENGER.Get(nIndex);
 ]]></ST>
       </Implementation>
     </Method>
@@ -315,7 +403,9 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC GetIdentity : ST_ComponentIdentity
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetIdentity := _setup.stIdentity;
+        <ST><![CDATA[IF NOT ResolveIdentity(0) THEN RETURN; END_IF
+IF _setupValid THEN GetIdentity := _setup.stIdentity;
+ELSE GetIdentity := _automaticIdentity; END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -326,7 +416,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetRequestResult := _requests.GetResult(nRequestId);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetRequestResult := _requests.GetResult(nRequestId);
 ]]></ST>
       </Implementation>
     </Method>
@@ -334,7 +425,8 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC GetState : E_ComponentState
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[GetState := _fsm.GetState();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetState := _fsm.GetState();
 ]]></ST>
       </Implementation>
     </Method>
@@ -364,7 +456,8 @@ GetStatus.nDiagnosticCount := MESSENGER.Count();
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := TRUE;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
@@ -384,12 +477,24 @@ END_VAR
 VAR_INPUT
     ipParticipant : I_StateParticipant;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[RegisterParticipant := FALSE;
-IF _setupValid OR _inCycle THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+RegisterParticipant := FALSE;
+IF _setupValid OR _inCycle THEN
+// Rejection 30001: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 30001;
+stDiagnostic.sMessage := 'Participants cannot be registered after Setup or during cyclic callbacks';
+RETURN;
 END_IF
-RegisterParticipant := _dispatcher.Register(ipParticipant);
+RegisterParticipant := _dispatcher.Register(ipParticipant, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -401,7 +506,12 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_fault                := TRUE;
+        <ST><![CDATA[IF _lifecycleDiagnostic.eCode = E_ExecutionError.NONE THEN
+    _lifecycleDiagnostic.eCode := E_ExecutionError.DEVICE_ERROR;
+    _lifecycleDiagnostic.nDeviceCode := nDiagnosticId;
+    _lifecycleDiagnostic.sMessage := sMessage;
+END_IF
+_fault                := TRUE;
 _recoveryAcknowledged := FALSE;
 MESSENGER.SetFault(_setup.stIdentity.nComponentId, nDiagnosticId, sMessage);
 ]]></ST>
@@ -426,37 +536,46 @@ END_VAR
 VAR
     cfg : ST_Settings_Base;
 END_VAR
+
+VAR resolved : ST_SetupContext; END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Setup.bPassed   := FALSE;
-Setup.nSourceId := stContext.stIdentity.nComponentId;
-IF _inCycle OR (stContext.stIdentity.nComponentId = 0) OR (stContext.nCycleOwnerId = 0) THEN
-    Setup.sReason := 'Invalid component or cycle owner';
+        <ST><![CDATA[resolved := ResolveSetupContext(stContext);
+Setup.bPassed   := FALSE;
+Setup.nSourceId := resolved.stIdentity.nComponentId;
+IF _inCycle OR (resolved.stIdentity.nComponentId = 0) THEN
+    // Check rejection 28012: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28012;
+Setup.sReason := _directDiagnostic;
+IF Setup.sReason = '' THEN Setup.sReason := 'Invalid component identity'; END_IF
     RETURN;
 END_IF
 IF _setupValid THEN
-    Setup.bPassed := (_setup.stIdentity.nComponentId = stContext.stIdentity.nComponentId)
-                     AND (_setup.nOwnerId = stContext.nOwnerId) AND (_setup.nCycleOwnerId = stContext.nCycleOwnerId);
-    IF NOT Setup.bPassed THEN Setup.sReason := 'Rebinding not supported in minimum CORE';
+    Setup.bPassed := (_setup.stIdentity.nComponentId = resolved.stIdentity.nComponentId)
+                     AND (_setup.nOwnerId = resolved.nOwnerId);
+    IF NOT Setup.bPassed THEN // Check rejection 28013: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28013;
+Setup.sReason := 'Rebinding not supported in minimum CORE';
     END_IF
     RETURN;
 END_IF
 BindSettings();
 _settingsWereBound := SET_B <> 0;
 cfg := GetBaseSettings();
-_setup      := stContext;
+_setup      := resolved;
 _setupValid := TRUE;
 MESSENGER.sDefaultSource := cfg.sLogSource;
 IF MESSENGER.sDefaultSource = '' THEN MESSENGER.sDefaultSource := sLogSource; END_IF
 IF MESSENGER.sDefaultSource = '' THEN
-    MESSENGER.sDefaultSource := CONCAT(CONCAT(stContext.stIdentity.sName, '#'), UDINT_TO_STRING(stContext.stIdentity.nComponentId));
+    MESSENGER.sDefaultSource := CONCAT(CONCAT(resolved.stIdentity.sName, '#'), UDINT_TO_STRING(resolved.stIdentity.nComponentId));
 END_IF
 MESSENGER.sDefaultGroup := cfg.sLogGroup;
 IF MESSENGER.sDefaultGroup = '' THEN MESSENGER.sDefaultGroup := sLogGroup; END_IF
 IF MESSENGER.sDefaultGroup = '' THEN
-    MESSENGER.sDefaultGroup := stContext.stIdentity.sName;
+    MESSENGER.sDefaultGroup := resolved.stIdentity.sName;
 END_IF
 _dispatcher.Seal();
+PublishHmi(); // Discovery failures are reported by the registry, not machine lifecycle.
 Setup.bPassed := TRUE;
 ]]></ST>
       </Implementation>
@@ -497,7 +616,9 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[SubmitControl.nRequestId                                  := stRequest.nRequestId;
-IF _inCycle OR NOT _setupValid THEN SubmitControl.sReason := 'Setup required or cyclic callback active';
+IF _inCycle OR NOT _setupValid THEN // 10005: request prerequisite violated; receipt retains ID and reason for the caller.
+SubmitControl.nDiagnosticId := 10005;
+SubmitControl.sReason := 'Setup required or cyclic callback active';
     RETURN;
 END_IF
 IF _requests.IsKnown(stRequest.nRequestId) THEN
@@ -510,7 +631,9 @@ IF _requests.IsKnown(stRequest.nRequestId) THEN
 END_IF
 IF IsExecutableLifecycle() THEN
     IF NOT CanSubmitExecutableControl(stRequest, eType) THEN
-        SubmitControl.sReason := 'Execution identity or lifecycle precondition invalid';
+        // 10006: request prerequisite violated; receipt retains ID and reason for the caller.
+SubmitControl.nDiagnosticId := 10006;
+SubmitControl.sReason := 'Execution identity or lifecycle precondition invalid';
         RETURN;
     END_IF
     IF stRequest.nExecutionId <> 0 THEN
@@ -530,7 +653,9 @@ CASE eType OF
 
 ELSE bAllowed := FALSE;
 END_CASE
-IF NOT bAllowed THEN SubmitControl.sReason := 'Control not allowed in current state';
+IF NOT bAllowed THEN // 10007: request prerequisite violated; receipt retains ID and reason for the caller.
+SubmitControl.nDiagnosticId := 10007;
+SubmitControl.sReason := 'Control not allowed in current state';
     RETURN;
 END_IF
 SubmitControl := _requests.Submit(stRequest, eType);
@@ -552,10 +677,20 @@ VAR
     eExit      : E_Result;
     eEnter     : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    exitDiagnostic, enterDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[TRANSITION := E_TransitionDecision.Deny;
-IF NOT _fsm.IsLegal(eTarget) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+TRANSITION := E_TransitionDecision.Deny;
+IF NOT _fsm.IsLegal(eTarget, stDiagnostic => stDiagnostic) THEN RETURN;
 END_IF
 stc.stCycle    := _cycle;
 stc.eDomain    := E_TransitionDomain.Lifecycle;
@@ -568,20 +703,31 @@ vote           := _dispatcher.Evaluate(stc);
 bInterrupt     := (eTarget = E_ComponentState.STOPPING) OR (eTarget = E_ComponentState.FAULTED) OR (eTarget
     = E_ComponentState.RECOVERY_REQUIRED) OR (IsExecutableLifecycle() AND (eTarget
     = E_ComponentState.PAUSING));
-IF NOT bInterrupt AND _fault THEN RETURN;
+IF NOT bInterrupt AND _fault THEN
+    stDiagnostic := _lifecycleDiagnostic; RETURN;
 END_IF
 IF NOT bInterrupt AND (vote.eDecision <> E_TransitionDecision.Allow) THEN TRANSITION := vote.eDecision;
+    IF vote.eDecision = E_TransitionDecision.Deny THEN
+        stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+        stDiagnostic.nDeviceCode := vote.nDiagnosticId;
+        stDiagnostic.sMessage := vote.sReason;
+    END_IF
+    // Wait is an ordinary pending vote and intentionally has no error or log.
     RETURN;
 END_IF
-eExit := _dispatcher.DispatchExit(stc);
+eExit := _dispatcher.DispatchExit(stc, stDiagnostic => exitDiagnostic);
 IF NOT bInterrupt AND ((eExit <> E_Result.SUCCESS) OR _fault) THEN
-    ReportFault(101, 'State exit failed or fault detected');
+    IF exitDiagnostic.eCode <> E_ExecutionError.NONE THEN stDiagnostic := exitDiagnostic;
+    ELSE stDiagnostic := _lifecycleDiagnostic; END_IF
+    ReportFault(101, stDiagnostic.sMessage);
     RETURN;
 END_IF
-IF NOT _fsm.Commit(eTarget) THEN RETURN;
+IF NOT _fsm.Commit(eTarget, stDiagnostic => stDiagnostic) THEN RETURN;
 END_IF
-eEnter := _dispatcher.DispatchEnter(stc);
-IF (eExit <> E_Result.SUCCESS) OR (eEnter <> E_Result.SUCCESS) THEN ReportFault(102, 'State hook failed');
+eEnter := _dispatcher.DispatchEnter(stc, stDiagnostic => enterDiagnostic);
+IF (eExit <> E_Result.SUCCESS) OR (eEnter <> E_Result.SUCCESS) THEN
+    IF exitDiagnostic.eCode <> E_ExecutionError.NONE THEN stDiagnostic := exitDiagnostic; ELSE stDiagnostic := enterDiagnostic; END_IF
+    ReportFault(102, stDiagnostic.sMessage);
 END_IF
 TRANSITION := E_TransitionDecision.Allow;
 MESSENGER.Trace(sSource := MESSENGER.sDefaultSource, Category := 'LIFECYCLE',
@@ -614,6 +760,11 @@ ELSIF eSeverity = COMMON.E_Severity.Error THEN
         _recoveryAcknowledged := FALSE;
     END_IF
 END_IF
+IF _fault AND (_lifecycleDiagnostic.eCode = E_ExecutionError.NONE) THEN
+    _lifecycleDiagnostic.eCode := E_ExecutionError.DEVICE_ERROR;
+    _lifecycleDiagnostic.nDeviceCode := nDiagnosticId;
+    _lifecycleDiagnostic.sMessage := sMessage;
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -633,9 +784,12 @@ END_VAR
 VAR_INPUT
     nIndex : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[AcknowledgeDiagnostic := MESSENGER.Acknowledge(nIndex);
+        <ST><![CDATA[AcknowledgeDiagnostic := MESSENGER.Acknowledge(nIndex, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -667,6 +821,11 @@ ELSIF eSeverity = COMMON.E_Severity.Error THEN
         _recoveryAcknowledged := FALSE;
     END_IF
 END_IF
+IF _fault AND (_lifecycleDiagnostic.eCode = E_ExecutionError.NONE) THEN
+    _lifecycleDiagnostic.eCode := E_ExecutionError.DEVICE_ERROR;
+    _lifecycleDiagnostic.nDeviceCode := nDiagnosticId;
+    _lifecycleDiagnostic.sMessage := sMessage;
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ResolveDetailedDiagnostic" Id="{2ca79764-10fb-44be-b5cb-000000000013}" FolderPath="05_Diagnostics\">
@@ -682,13 +841,15 @@ END_VAR
     <Method Name="GetOwnerId" Id="{2ca79764-10fb-44be-b5cb-000000000072}" FolderPath="04_Status\">
       <Declaration><![CDATA[METHOD PROTECTED GetOwnerId : UDINT
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetOwnerId := _setup.nOwnerId;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetOwnerId := _setup.nOwnerId;
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000003}" FolderPath="03_Control\">
       <Declaration><![CDATA[METHOD PROTECTED IsExecutableLifecycle : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsExecutableLifecycle := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsExecutableLifecycle := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanSubmitExecutableControl" Id="{a80930d2-798c-4d37-8d21-000000000004}" FolderPath="03_Control\">
@@ -698,7 +859,8 @@ VAR_INPUT
     eType     : E_RequestType;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanSubmitExecutableControl := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanSubmitExecutableControl := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="RunExecutableLifecycle" Id="{a80930d2-798c-4d37-8d21-000000000005}" FolderPath="03_Control\">
@@ -738,19 +900,22 @@ END_VAR
     <Method Name="HasPendingFault" Id="{a80930d2-798c-4d37-8d21-000000000009}" FolderPath="05_Diagnostics\">
       <Declaration><![CDATA[METHOD PROTECTED HasPendingFault : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[HasPendingFault := _fault;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+HasPendingFault := _fault;
 ]]></ST></Implementation>
     </Method>
     <Method Name="IsExecutionConfigured" Id="{a80930d2-798c-4d37-8d21-000000000010}" FolderPath="01_Configuration\">
       <Declaration><![CDATA[METHOD PROTECTED IsExecutionConfigured : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsExecutionConfigured := _setupValid AND _configValid AND NOT _fault;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsExecutionConfigured := _setupValid AND _configValid AND NOT _fault;
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetCycleTime" Id="{d945c19c-c4df-4b31-93d2-000000000026}" FolderPath="02_Lifecycle\">
       <Declaration><![CDATA[METHOD PROTECTED GetCycleTime : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetCycleTime := _cycle.tCycleTime;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetCycleTime := _cycle.tCycleTime;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_UpdateStatus" Id="{84df6936-d2c9-444b-8541-21450d4370ee}" FolderPath="HMI\">
@@ -770,6 +935,9 @@ HMI_MESSENGER_S.bErrorActive := HMI_COMPONENT_S.bError;
 HMI_MESSENGER_S.nLastAckRequestId := _hmiMessengerLastRequestId;
 HMI_MESSENGER_S.bLastAckAccepted := _hmiMessengerLastAckAccepted;
 HMI_COMPONENT_S.bLastAcknowledgeAccepted := _hmiMessengerLastAckAccepted;
+HMI_MESSENGER_S.nLastAckAttemptId := _hmiAckAttemptId;
+HMI_MESSENGER_S.bLastAckAttemptAccepted := _hmiAckAttemptAccepted;
+HMI_MESSENGER_S.stAckDiagnostic := _hmiAckDiagnostic;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{ae3252d8-eda4-4459-9bd0-79bc07106d32}" FolderPath="HMI\">
@@ -779,8 +947,15 @@ VAR
     diag : ST_HMI_MESSENGER_C;
     req : ST_Request;
 END_VAR
+VAR
+    controlDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    newAckRequest : BOOL;
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[c := HMI_COMPONENT_C;
+      <Implementation><ST><![CDATA[newAckRequest := FALSE;
+c := HMI_COMPONENT_C;
 diag := HMI_MESSENGER_C;
 HMI_MESSENGER_C.bAcknowledge := FALSE;
 HMI_COMPONENT_C.bStart := FALSE;
@@ -790,7 +965,30 @@ HMI_COMPONENT_C.bRecover := FALSE;
 HMI_COMPONENT_C.bAcknowledge := FALSE;
 HMI_ReadControl := FALSE;
 // Diagnostic acknowledgement has a separate replay-protected mailbox.
+IF diag.bAcknowledge THEN
+    _hmiAckAttemptId := diag.nRequestId;
+    _hmiAckAttemptAccepted := FALSE;
+    _hmiAckDiagnostic.eCode := E_ExecutionError.NONE;
+    _hmiAckDiagnostic.nDeviceCode := 0;
+    _hmiAckDiagnostic.sMessage := '';
+    IF (diag.nRequestId = _hmiMessengerLastRequestId) AND (diag.nRequestId <> 0)
+        AND (diag.nComponentId = _hmiLastAckCommand.nComponentId)
+        AND (diag.nDiagnosticInstanceId = _hmiLastAckCommand.nDiagnosticInstanceId)
+        AND (diag.nDiagnosticRevision = _hmiLastAckCommand.nDiagnosticRevision)
+        AND (diag.nSessionHi = _hmiLastAckCommand.nSessionHi) AND (diag.nSessionLo = _hmiLastAckCommand.nSessionLo) THEN
+        // Exact replay returns the cached acceptance; it does not acknowledge/log twice.
+        _hmiAckAttemptAccepted := _hmiMessengerLastAckAccepted;
+        _hmiAckDiagnostic := _hmiLastAckDiagnostic;
+    ELSIF (diag.nRequestId = 0) OR (diag.nRequestId <= _hmiMessengerLastRequestId) THEN
+// Rejection 29010: first violated prerequisite; returned through _hmiAckDiagnostic.
+_hmiAckDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+_hmiAckDiagnostic.nDeviceCode := 29010;
+_hmiAckDiagnostic.sMessage := 'Acknowledgement request ID is zero, stale or collides with another acknowledgement payload';
+    END_IF
+END_IF
 IF diag.bAcknowledge AND (diag.nRequestId > _hmiMessengerLastRequestId) THEN
+    newAckRequest := TRUE;
+    _hmiLastAckCommand := diag;
     _hmiMessengerLastRequestId := diag.nRequestId;
     _hmiMessengerLastAckAccepted := FALSE;
     IF HMI_ControlPermitted() AND (diag.nComponentId = _setup.stIdentity.nComponentId) THEN
@@ -798,11 +996,34 @@ IF diag.bAcknowledge AND (diag.nRequestId > _hmiMessengerLastRequestId) THEN
             nInstanceId := diag.nDiagnosticInstanceId,
             nRevision := diag.nDiagnosticRevision,
             nSessionHi := diag.nSessionHi,
-            nSessionLo := diag.nSessionLo);
+            nSessionLo := diag.nSessionLo, stDiagnostic => _hmiAckDiagnostic);
+        _hmiAckAttemptAccepted := _hmiMessengerLastAckAccepted;
+    ELSE
+// Rejection 29011: first violated prerequisite; returned through _hmiAckDiagnostic.
+_hmiAckDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+_hmiAckDiagnostic.nDeviceCode := 29011;
+_hmiAckDiagnostic.sMessage := 'Diagnostic acknowledgement requires authorized HMI control and matching target component ID';
+
     END_IF
 END_IF
-IF NOT HMI_ControlPermitted() THEN RETURN; END_IF
-// Legacy index-based HMI acknowledgement is deliberately not executed.
+IF newAckRequest THEN _hmiLastAckDiagnostic := _hmiAckDiagnostic; END_IF
+IF NOT HMI_ControlPermitted() THEN
+    IF c.bStart OR c.bStop OR c.bReset OR c.bRecover OR c.bAcknowledge THEN
+// Rejection 29012: first violated prerequisite; returned through controlDiagnostic.
+controlDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+controlDiagnostic.nDeviceCode := 29012;
+controlDiagnostic.sMessage := 'Component HMI control is not authorized or configured';
+        HMI_RecordRejection(c.nRequestId, 'Component control', controlDiagnostic);
+    END_IF
+    RETURN; END_IF
+// Legacy index acknowledgement has no stable instance identity and cannot be executed.
+IF c.bAcknowledge THEN
+// Rejection 29013: first violated prerequisite; returned through controlDiagnostic.
+controlDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+controlDiagnostic.nDeviceCode := 29013;
+controlDiagnostic.sMessage := 'Index-based HMI acknowledgement is unsupported; use the instance/revision/session acknowledgement mailbox';
+    HMI_RecordRejection(c.nRequestId, 'Legacy acknowledgement', controlDiagnostic);
+END_IF
 IF NOT (c.bStart OR c.bStop OR c.bReset OR c.bRecover) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF
@@ -832,6 +1053,7 @@ VAR_INPUT
     nExecutionId : UDINT;
 END_VAR
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     req : ST_Request;
 END_VAR
 VAR
@@ -842,10 +1064,28 @@ VAR
     cfgBaseLive : ST_Settings_Base;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[cfgBaseLive := GetBaseSettings();
-IF NOT HMI_ControlPermitted() OR (nRequestId = 0) OR (nRequestId <= _hmiLastRequestId) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+cfgBaseLive := GetBaseSettings();
+IF NOT HMI_ControlPermitted() OR (nRequestId = 0) OR (nRequestId <= _hmiLastRequestId) THEN
+// Rejection 29001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 29001;
+stDiagnostic.sMessage := 'HMI request requires enabled authorized HMI control and a fresh nonzero request ID';
+END_IF
+HMI_RecordRejection(nRequestId, 'HMI_NewRequest', stDiagnostic); RETURN; END_IF
 known := GetRequestResult(nRequestId);
-IF known.bValid THEN RETURN; END_IF
+IF known.bValid THEN
+// Rejection 29002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+stDiagnostic.nDeviceCode := 29002;
+stDiagnostic.sMessage := 'HMI request ID is already used by a retained component request';
+END_IF
+HMI_RecordRejection(nRequestId, 'HMI_NewRequest', stDiagnostic); RETURN; END_IF
 _hmiLastRequestId := nRequestId;
 req.nRequestId := nRequestId;
 req.nCallerId := cfgBaseLive.nHmiCallerId;
@@ -862,7 +1102,8 @@ HMI_NewRequest := TRUE;
     <Method Name="GetBaseSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000024}">
       <Declaration><![CDATA[METHOD PUBLIC GetBaseSettings : ST_Settings_Base
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_B <> 0 THEN
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_B <> 0 THEN
     GetBaseSettings := SET_B^;
 ELSE
     GetBaseSettings := _settings;
@@ -876,7 +1117,207 @@ END_IF
     <Method Name="SettingsAvailable" Id="{a9f682c0-74b5-4ba6-b31f-000000000106}">
       <Declaration><![CDATA[METHOD PUBLIC SettingsAvailable : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SettingsAvailable := NOT _settingsWereBound OR (SET_B <> 0);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+SettingsAvailable := NOT _settingsWereBound OR (SET_B <> 0);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="HMI_RecordRejection" Id="{fdad8f79-7caa-4f11-9587-cbbcf0e9d349}"><Declaration><![CDATA[METHOD PROTECTED HMI_RecordRejection
+VAR_INPUT
+    nRequestId : ULINT;
+    sAction : STRING(64);
+    error : ST_ExecutionError;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[HMI_COMPONENT_S.nDiagnosticRequestId := nRequestId;
+HMI_COMPONENT_S.sDiagnosticAction := sAction;
+HMI_COMPONENT_S.stControlDiagnostic := error;
+// Log once per fresh ID, and at most once for an invalid zero-ID mailbox.
+IF (nRequestId > _hmiDiagnosticHigh) OR ((nRequestId = 0) AND NOT _hmiZeroDiagnosticLogged) THEN
+    IF nRequestId = 0 THEN _hmiZeroDiagnosticLogged := TRUE; ELSE _hmiDiagnosticHigh := nRequestId; END_IF
+    MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'HMI',
+        sMessage := CONCAT(CONCAT(CONCAT(CONCAT(sAction, ' request '), ULINT_TO_STRING(nRequestId)), ': '), error.sMessage));
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="NextRequestId" Id="{7269e620-cb1b-48b7-a6fc-cb890b793717}">
+      <Declaration><![CDATA[METHOD PUBLIC NextRequestId : UDINT
+VAR
+    candidate : UDINT;
+    high : ULINT;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Include lifecycle history and HMI operations sharing this component's ID space.
+candidate := _requests.NextRequestId();
+IF candidate = 0 THEN RETURN; END_IF
+high := MAX(UDINT_TO_ULINT(candidate - 1), MAX(_hmiLastRequestId, HMI_COMPONENT_S.nDiagnosticRequestId));
+// Convert only after proving that incrementing still fits the public UDINT API.
+IF high < ULINT#16#FFFFFFFF THEN NextRequestId := ULINT_TO_UDINT(high + 1); END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PublishHmi" Id="{abf33c5b-e6b8-4c29-b29c-4a3b191459c1}">
+      <Declaration><![CDATA[METHOD PROTECTED PublishHmi : BOOL
+VAR descriptor : ST_HMI_ComponentDescriptor; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF HMI_REGISTRY = 0 THEN PublishHmi := TRUE; RETURN; END_IF
+descriptor.bRegistered := _setupValid;
+descriptor.nComponentId := _setup.stIdentity.nComponentId;
+descriptor.nOwnerId := _setup.nOwnerId;
+descriptor.sName := _setup.stIdentity.sName;
+descriptor.sCategory := GetHmiCategory();
+descriptor.sType := GetHmiType();
+descriptor.sPlcPath := sHmiPath;
+descriptor.sParameterPath := sHmiParameterPath;
+descriptor.sParameterSchema := GetHmiParameterSchema();
+descriptor.bManualExecutionAllowed := bHmiManualExecutionAllowed;
+descriptor.bParameterEditingAllowed := bHmiParameterEditingAllowed;
+descriptor.bJogHoldEnabled := bHmiJogHoldEnabled;
+descriptor.bSimulation := bHmiSimulation;
+descriptor.bHasSequence := GetHmiHasSequence();
+PublishHmi := HMI_REGISTRY.Register(descriptor);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiCategory" Id="{298d80b4-3b1b-46f1-8e58-635ca121aa49}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'COMPONENT';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{2e50f24d-be69-4ae3-9e87-c125c867abb6}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'COMPONENT';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{828e7770-4fca-4daa-bb77-5a82a7527f4c}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := '';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiHasSequence" Id="{5b5b6965-1405-4d3a-a40e-45db0b9db828}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiHasSequence : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiHasSequence := FALSE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="FB_init" Id="{acf34bc4-9c68-4594-b8d8-22144a5fae1b}">
+      <Declaration><![CDATA[METHOD FB_init : BOOL
+VAR_INPUT bInitRetains : BOOL; bInCopyCode : BOOL; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Do not allocate IDs or inspect reflection fields before initialization/copy is finished.
+// Online Change copies normal instance state; path-based registration is resolved lazily.
+FB_init := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResolveIdentity" Id="{e4ae0940-b054-4054-ac0e-3ace1cac7577}">
+      <Declaration><![CDATA[METHOD PROTECTED ResolveIdentity : BOOL
+VAR_INPUT nRequestedId : UDINT; END_VAR
+VAR nId : UDINT; i, lastDot, firstDot : INT; pathLength : INT; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF (_instancePath = '') OR (LEN(_instancePath) >= 511) THEN
+    _directDiagnostic := 'Compiler instance path is unavailable or truncated'; RETURN;
+END_IF
+IF _setupValid AND (_identityPath <> '') AND (_identityPath <> _instancePath) THEN
+    _directDiagnostic := 'Configured instance path changed; restart and set up the application again'; RETURN;
+END_IF
+IF (_identityPath = _instancePath) AND (_automaticIdentity.nComponentId <> 0)
+    AND ((nRequestedId = 0) OR (nRequestedId = _automaticIdentity.nComponentId)) THEN ResolveIdentity := TRUE; RETURN; END_IF
+nId := GVL_COMPONENTS.IdentityRegistry.Acquire(_instancePath, nRequestedId, NOT _setupValid);
+IF nId = 0 THEN _directDiagnostic := GVL_COMPONENTS.IdentityRegistry.sDiagnostic; RETURN; END_IF
+pathLength := LEN(_instancePath);
+FOR i := 1 TO pathLength DO
+    IF MID(_instancePath, 1, i) = '.' THEN
+        lastDot := i;
+        IF firstDot = 0 THEN firstDot := i; END_IF
+    END_IF
+END_FOR
+_automaticIdentity.sName := RIGHT(_instancePath, pathLength - lastDot);
+IF sHmiPath = '' THEN
+    // The compiler path is <PLC project>.MAIN.instance; ADS uses MAIN.instance.
+    IF (firstDot = 0) OR ((pathLength - firstDot) > 255) THEN
+        _directDiagnostic := 'Instance path cannot be represented as a PLC HMI path'; RETURN;
+    END_IF
+    sHmiPath := RIGHT(_instancePath, pathLength - firstDot);
+END_IF
+_identityPath := _instancePath;
+_automaticIdentity.nComponentId := nId;
+_directDiagnostic := '';
+ResolveIdentity := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ResolveSetupContext" Id="{548d8df4-09c7-4f7d-9c36-dff7f94d06e5}">
+      <Declaration><![CDATA[METHOD PROTECTED ResolveSetupContext : ST_SetupContext
+VAR_INPUT stRequested : ST_SetupContext; END_VAR
+VAR ownerIdentity : ST_ComponentIdentity; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ResolveSetupContext := stRequested;
+IF NOT ResolveIdentity(stRequested.stIdentity.nComponentId) THEN
+    ResolveSetupContext.stIdentity.nComponentId := 0; RETURN;
+END_IF
+ResolveSetupContext.stIdentity.nComponentId := _automaticIdentity.nComponentId;
+IF ResolveSetupContext.stIdentity.sName = '' THEN ResolveSetupContext.stIdentity.sName := _automaticIdentity.sName; END_IF
+IF OWNER <> 0 THEN
+    ownerIdentity := OWNER.GetIdentity();
+    IF (ownerIdentity.nComponentId = 0) OR (ownerIdentity.nComponentId = _automaticIdentity.nComponentId)
+        OR ((stRequested.nOwnerId <> 0) AND (stRequested.nOwnerId <> ownerIdentity.nComponentId)) THEN
+        _directDiagnostic := 'Structural owner is invalid or differs from the configured owner';
+        ResolveSetupContext.stIdentity.nComponentId := 0; RETURN;
+    END_IF
+    ResolveSetupContext.nOwnerId := ownerIdentity.nComponentId;
+END_IF
+// Compatibility storage only. Direct calls derive the task automatically.
+IF ResolveSetupContext.nCycleOwnerId = 0 THEN ResolveSetupContext.nCycleOwnerId := 1; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PrepareDirectCycle" Id="{17d8a687-8851-4b11-a527-550ce6edc07d}">
+      <Declaration><![CDATA[METHOD PROTECTED PrepareDirectCycle : BOOL
+VAR requested : ST_SetupContext; report : ST_CheckReport; idx : DINT; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_directCallMode := TRUE;
+IF NOT ResolveIdentity(0) THEN
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := _directDiagnostic; RETURN;
+END_IF
+idx := Tc2_System.GETCURTASKINDEXEX();
+IF (_directTaskIndex <> 0) AND (_directTaskIndex <> idx) THEN
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := 'A component must be called from one PLC task'; RETURN;
+END_IF
+_directContext := F_ComponentCycleContext(_automaticIdentity.nComponentId);
+IF _directContext.tCycleTime <= T#0S THEN
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := 'Direct component calls require a PLC task with a cycle time of at least 1 ms'; RETURN;
+END_IF
+IF _lastDirectCycle = _directContext.nCycleId THEN RETURN; END_IF
+_lastDirectCycle := _directContext.nCycleId;
+_directTaskIndex := idx;
+IF NOT _setupValid THEN
+    report := Setup(requested);
+    IF NOT report.bPassed THEN
+        HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+        HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := report.nDiagnosticId;
+        HMI_COMPONENT_S.stControlDiagnostic.sMessage := report.sReason; RETURN;
+    END_IF
+END_IF
+IF NOT PrepareDirectDependencies() THEN RETURN; END_IF
+PrepareDirectCycle := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="PrepareDirectDependencies" Id="{c44efd36-1a6a-47ef-8716-a21940f3a6c5}">
+      <Declaration><![CDATA[METHOD PROTECTED PrepareDirectDependencies : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[PrepareDirectDependencies := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunDirectCycle" Id="{80c6de65-69c8-41d2-b01f-e6a522fdd3b0}">
+      <Declaration><![CDATA[METHOD PROTECTED RunDirectCycle
+VAR_INPUT stContext : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Cyclic(stContext);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="IsDirectCallMode" Id="{292356d4-11eb-40e1-a8b4-10becb794df5}">
+      <Declaration><![CDATA[METHOD PROTECTED IsDirectCallMode : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[IsDirectCallMode := _directCallMode;
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -1,9 +1,15 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_F2_Jog" Id="{b77b901e-415b-43ea-b5c0-00000000008a}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_Jog EXTENDS FB_F1_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_Jog EXTENDS FB_F1_Feature
 VAR_INPUT
     SET : POINTER TO ST_Settings_Jog;
+    bEmergencyStop, bInCollision : BOOL;
+    stDisplayJointMin, stDisplayJointMax : ST_Joint6;
+    bDisplayJointLimitsValid : BOOL;
+    stTcpDisplayPose : ST_Pose;
+    bTcpDisplayValid : BOOL;
 END_VAR
 
 VAR
@@ -27,6 +33,7 @@ VAR
     _customPending      : BOOL;
     _customRequested    : ST_Pose;
     _stopMethod         : BOOL;
+    _normalStop         : BOOL;
 END_VAR
 
 VAR_INPUT
@@ -85,6 +92,7 @@ VAR_OUTPUT
     bPending : BOOL;
     bFaulted : BOOL;
     bOperational, bMoving, bCommandIssued : BOOL;
+    bStopRearmReady : BOOL; // Host may acknowledge only this completed normal Jog stop.
     ActualPose : ST_Pose;
     ActiveFramePose : ST_Pose; // Actual TCP expressed in selected frame, PLC units.
     CustomFrame : ST_Pose;
@@ -93,7 +101,7 @@ VAR_OUTPUT
     ActualJoints : ST_Joint6;
     bActualValid : BOOL;
     nActiveDirection : UINT;
-    sLastReject : STRING(80);
+    sLastReject : STRING(255);
 END_VAR
 
 VAR
@@ -111,9 +119,12 @@ VAR_OUTPUT
     {attribute 'OPC.UA.DA.Access' := '3'}
     HMI_JOG_C : ST_HMI_JOG_C;
 END_VAR
+VAR
+    _customHmiRequestId : UDINT;
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000009e}" />
@@ -129,10 +140,24 @@ VAR_INPUT
     ipMotion : I_Motion;
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (ipMotion = 0) OR (_device <> 0) OR (nOwnerId = 0) OR (GetState()
-    <> E_ComponentState.UNAVAILABLE) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (ipMotion = 0) OR (_device <> 0) OR (nOwnerId = 0) OR (GetState()
+    <> E_ComponentState.UNAVAILABLE) THEN
+// Rejection 15001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15001;
+stDiagnostic.sMessage := 'Jog Bind requires a non-null motion binding, unbound feature, nonzero owner and UNAVAILABLE lifecycle';
+END_IF
+RETURN;
 END_IF
 _device  := ipMotion;
 _ownerId := nOwnerId;
@@ -144,7 +169,8 @@ Bind     := TRUE;
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND NOT bHeld;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := ConfirmStopped() AND NOT bHeld;
 ]]></ST>
       </Implementation>
     </Method>
@@ -152,7 +178,8 @@ Bind     := TRUE;
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmStopped := (_state = 0) AND (_token = 0);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := (_state = 0) AND (_token = 0);
 ]]></ST>
       </Implementation>
     </Method>
@@ -161,9 +188,16 @@ Bind     := TRUE;
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState = E_ComponentState.FAULTED) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (stContext.eToState = E_ComponentState.STOPPING) OR (stContext.eToState = E_ComponentState.FAULTED) THEN
     _rearm                                        := TRUE;
     IF (_token <> 0) AND (_state = 1) THEN _state := 2;
         _elapsed2 := T#0S;
@@ -177,7 +211,8 @@ On_StateEnter := E_Result.SUCCESS;
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := _device <> 0;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := _device <> 0;
 ]]></ST>
       </Implementation>
     </Method>
@@ -191,7 +226,7 @@ VAR
     identity        : ST_ComponentIdentity;
     enabled         : BOOL;
     result          : ST_CommandResult;
-    stop            : ST_StopStatus;
+    stopSnapshot            : ST_StopStatus;
     request         : ST_Request;
     receipt         : ST_RequestReceipt;
     evidence        : ST_MotionEvidence;
@@ -200,6 +235,10 @@ VAR
     idx, count, dir : UINT;
     held, prepared  : BOOL;
     stopNow         : BOOL;
+    nextStopRequestId : UDINT;
+END_VAR
+VAR
+    preparationDiagnostic : ST_ExecutionError;
 END_VAR
 ]]></Declaration>
       <Implementation>
@@ -319,18 +358,21 @@ END_IF
 IF stopNow THEN held := FALSE;
 END_IF
 IF (_state = 0) AND enabled AND (count = 1) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT _heldLast AND NOT _rearm THEN
-    prepared                        := PrepareDirection(dir, nNextCommandId);
+    prepared                        := PrepareDirection(dir, nNextCommandId, stDiagnostic => preparationDiagnostic);
     IF prepared THEN _directionMode := TRUE;
         _activeDirection  := dir;
         _activeContinuous := (dir <> 25) AND ((NOT HMI_ControlPermitted() AND bContinuousJog) OR (HMI_ControlPermitted() AND HMI_JOG_C.bContinuousJog));
     ELSE enabled := FALSE;
-        sLastReject := 'Jog step rejected';
+        sLastReject := preparationDiagnostic.sMessage;
+        HMI_JOG_S.stControlDiagnostic := preparationDiagnostic;
     END_IF
 ELSIF (_state = 0) AND (count = 0) THEN _directionMode := FALSE;
 END_IF
 IF NOT held AND (count = 0) AND (HMI_ControlPermitted() OR NOT bHeld) AND NOT stopNow THEN _rearm := FALSE;
 END_IF
 IF (_state = 1) AND (NOT enabled OR NOT held) THEN _state := 2;
+    _normalStop := bEnable AND bPermission AND NOT bRecoveryInhibit
+        AND (GetState() = E_ComponentState.EXECUTING) AND NOT bFaulted;
     _elapsed2 := T#0S;
     _rearm    := TRUE;
 END_IF
@@ -338,21 +380,34 @@ CASE _state OF
     0:
         IF enabled AND held AND NOT _heldLast AND NOT _rearm AND (_stepCommand.stSettings.ID
             > _commandId) THEN
-            _token := _device.AcquireMotion(E_MotionOwnerType.Jogging, _ownerId);
+            _normalStop := FALSE;
+            bStopRearmReady := FALSE;
+            _token := _device.AcquireMotion(E_MotionOwnerType.Jogging, _ownerId,
+                stDiagnostic => preparationDiagnostic);
             IF _token <> 0 THEN
+                sLastReject := '';
+                HMI_JOG_S.stControlDiagnostic := preparationDiagnostic;
                 _stepCommand.nMotionToken                          := _token;
                 _commandId                                         := _stepCommand.stSettings.ID;
                 _elapsed2                                          := T#0S;
                 IF _device.SubmitCommand(_stepCommand) THEN _state := 1;
                     bCommandIssued := TRUE;
-                ELSE _state := 2;
+                ELSE
+                    // Submission failure is correlated by the attempted command ID.
+                    result := _device.GetCommandResult(_commandId);
+                    CaptureCommandFailure(result);
+                    _state := 2;
                 END_IF
+            ELSE
+                sLastReject := preparationDiagnostic.sMessage;
+                HMI_JOG_S.stControlDiagnostic := preparationDiagnostic;
             END_IF
             _rearm := TRUE;
         END_IF
     1:
         _elapsed2 := _elapsed2 + stContext.tCycleTime;
         IF (Read_tJogCommandTimeout() <= T#0S) OR (_elapsed2 >= Read_tJogCommandTimeout()) THEN
+            _normalStop := FALSE;
             _state    := 2;
             _elapsed2 := T#0S;
             _rearm    := TRUE;
@@ -363,10 +418,13 @@ CASE _state OF
         IF (_state = 1) AND result.bValid AND (result.nCommandId = _commandId) THEN
             IF (result.eProgress = E_Progress.FINALIZED) AND (result.eResult = E_Result.SUCCESS) THEN
                 IF _directionMode AND _activeContinuous AND enabled AND held THEN _state := 4;
+                    _elapsed2 := T#0S;
                 ELSE _state                                                              := 3;
                 END_IF
             ELSIF (result.eProgress = E_Progress.ABORTED) OR (result.eProgress
-                = E_Progress.FINALIZED) THEN _state := 2;
+                = E_Progress.FINALIZED) THEN
+                CaptureCommandFailure(result);
+                _state := 2;
                 _elapsed2                           := T#0S;
             END_IF
         END_IF
@@ -374,25 +432,29 @@ CASE _state OF
         IF _elapsed2 < T#1H THEN _elapsed2 := _elapsed2 + stContext.tCycleTime;
         END_IF
         IF NOT _issuedStop THEN
-            stop                                      := _device.GetStopStatus();
-            _stopSequenceBefore                       := stop.nStopSequence;
-            IF _requestId = 16#FFFFFFFF THEN bFaulted := TRUE;
+            stopSnapshot                                      := _device.GetStopStatus();
+            _stopSequenceBefore                       := stopSnapshot.nStopSequence;
+            nextStopRequestId := _device.NextRequestId();
+            IF (_requestId = 16#FFFFFFFF) OR (nextStopRequestId = 0) THEN bFaulted := TRUE;
                 RETURN;
             END_IF
-            _requestId                             := _requestId + 1;
+            _requestId                             := MAX(_requestId + 1, nextStopRequestId);
             request.nRequestId                     := _requestId;
             request.nCallerId                      := _ownerId;
             receipt                                := _device.StopMotion(request);
             _issuedStop                            := TRUE;
             IF NOT receipt.bAccepted THEN bFaulted := TRUE;
-                ReportFault(240, 'Jog stop rejected');
+                // Stop receipt is the originating failure, not a generic Jog consequence.
+                sLastReject := receipt.sReason;
+                IF LEN(sLastReject) = 0 THEN sLastReject := 'Jog stop rejected; lower interface supplied no detail'; END_IF
+                ReportFault(240, sLastReject);
             END_IF
         ELSE
-            stop := _device.GetStopStatus();
-            IF (stop.nStopSequence <> 0) AND (stop.nStopSequence <> _stopSequenceBefore)
-                AND stop.bFeedbackValid AND stop.bStandstillVerified AND (stop.eProgress
+            stopSnapshot := _device.GetStopStatus();
+            IF (stopSnapshot.nStopSequence <> 0) AND (stopSnapshot.nStopSequence <> _stopSequenceBefore)
+                AND stopSnapshot.bFeedbackValid AND stopSnapshot.bStandstillVerified AND (stopSnapshot.eProgress
                 = E_Progress.FINALIZED) THEN _state := 3;
-            ELSIF (stop.eProgress = E_Progress.ABORTED) OR (Read_tJogStopTimeout() <= T#0S) OR (_elapsed2
+            ELSIF (stopSnapshot.eProgress = E_Progress.ABORTED) OR (Read_tJogStopTimeout() <= T#0S) OR (_elapsed2
                 >= Read_tJogStopTimeout()) THEN
                 IF NOT bFaulted THEN ReportFault(242, 'Jog stop unconfirmed');
                 END_IF
@@ -400,27 +462,53 @@ CASE _state OF
             END_IF
         END_IF
     4:
+        _elapsed2 := _elapsed2 + stContext.tCycleTime;
         IF NOT enabled OR NOT held OR NOT _device.HasMotionLease(_token) THEN _state := 3;
         ELSIF status.bFeedbackValid AND status.bMotionStopped THEN
-            IF (nNextCommandId > _commandId) AND PrepareDirection(_activeDirection, nNextCommandId) THEN
+            prepared := PrepareDirection(_activeDirection, nNextCommandId,
+                stDiagnostic => preparationDiagnostic);
+            IF prepared THEN
                 _stepCommand.nMotionToken                          := _token;
                 _commandId                                         := _stepCommand.stSettings.ID;
                 _elapsed2                                          := T#0S;
                 IF _device.SubmitCommand(_stepCommand) THEN _state := 1;
                     bCommandIssued := TRUE;
-                ELSE _state := 2;
+                ELSE
+                    // Submission failure is correlated by the attempted command ID.
+                    result := _device.GetCommandResult(_commandId);
+                    CaptureCommandFailure(result);
+                    _state := 2;
                 END_IF
+            ELSE
+                sLastReject := preparationDiagnostic.sMessage;
+                HMI_JOG_S.stControlDiagnostic := preparationDiagnostic;
+                _normalStop := FALSE;
+                _state := 2;
+                _elapsed2 := T#0S;
             END_IF
+        END_IF
+        IF (_state = 4) AND ((Read_tJogCommandTimeout() <= T#0S)
+            OR (_elapsed2 >= Read_tJogCommandTimeout())) THEN
+            _normalStop := FALSE;
+            bFaulted := TRUE;
+            ReportFault(241, 'Jog continuation timed out waiting for stationary feedback');
+            _state := 2; _elapsed2 := T#0S;
         END_IF
     3:
         evidence := _device.GetMotionEvidence();
         IF evidence.bFeedbackValid AND (evidence.eState = E_MotionEvidence.eStationary)
             AND evidence.bWithinStopTolerance AND NOT evidence.bNativeMotionActive THEN
             IF _device.ReleaseMotion(_token) = E_Result.SUCCESS THEN _token := 0;
+                bStopRearmReady := _normalStop AND _issuedStop AND NOT bFaulted
+                    AND (GetState() = E_ComponentState.EXECUTING);
                 _state      := 0;
                 _issuedStop := FALSE;
             END_IF
         END_IF
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+bFaulted := TRUE; sLastReject := 'Unknown jog state; functional stop required'; ReportFault(38600, sLastReject); _state := 2; _elapsed2 := T#0S; _rearm := TRUE;
 END_CASE
 _heldLast                            := held;
 nActiveDirection                     := 0;
@@ -438,16 +526,44 @@ HMI_UpdateStatus();
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Caller supplies a validated, frame-resolved finite relative step and fresh command ID.
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Caller supplies a validated, frame-resolved finite relative step and fresh command ID.
 IF ((_state <> 0) AND (_state <> 4)) OR bHeld OR (stCommand.stSettings.ID = 0) OR (stCommand.stSettings.ID
-    <= _commandId) THEN RETURN;
+    <= _commandId) THEN
+// Rejection 15002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15002;
+stDiagnostic.sMessage := 'Jog step requires idle/preparing state, released hold and a fresh nonzero command ID';
+END_IF
+RETURN;
 END_IF
 IF (stCommand.eCommand <> E_Commands.MoveLRelativ) AND (stCommand.eCommand <> E_Commands.MoveJRelativ)
-    AND NOT ((stCommand.eCommand = E_Commands.MoveJJoints) AND stCommand.stSettings.bValue) THEN RETURN;
+    AND NOT ((stCommand.eCommand = E_Commands.MoveJJoints) AND stCommand.stSettings.bValue) THEN
+// Rejection 15003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15003;
+stDiagnostic.sMessage := 'Jog step supports relative linear/joint moves or relative joint arrays only';
 END_IF
-IF NOT (stCommand.stSettings.Velocity > 0.0) OR NOT (stCommand.stSettings.Velocity <= 1.0E6) THEN RETURN;
+RETURN;
+END_IF
+IF NOT (stCommand.stSettings.Velocity > 0.0) OR NOT (stCommand.stSettings.Velocity <= 1.0E6) THEN
+// Rejection 15004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15004;
+stDiagnostic.sMessage := 'Jog step velocity must be finite and within (0, 1000000]';
+END_IF
+RETURN;
 END_IF
 _stepCommand := stCommand;
 SetStep      := TRUE;
@@ -465,10 +581,31 @@ VAR
     cmd   : ST_CommandRequest;
     fSign : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (nAxis < 1) OR (nAxis > 6) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (nAxis < 1) OR (nAxis > 6) THEN
+// Rejection 15005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15005;
+stDiagnostic.sMessage := 'Cartesian jog axis must be within 1..6';
+END_IF
+RETURN;
 END_IF
 IF NOT ((Read_fLinearStep() > 0.0) AND (Read_fLinearStep() <= 1000.0) AND (Read_fAngularStep() > 0.0) AND (Read_fAngularStep()
-    <= 3.141592653589793)) THEN RETURN;
+    <= 3.141592653589793)) THEN
+// Rejection 15006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15006;
+stDiagnostic.sMessage := 'Cartesian step must be within (0,1000] mm and angular step within (0,pi] rad';
+END_IF
+RETURN;
 END_IF
 fSign                       := 1.0;
 IF NOT bPositive THEN fSign := -1.0;
@@ -486,10 +623,23 @@ CASE nAxis OF
     5 : cmd.stSettings.Pose.pitch := fSign * Read_fAngularStep();
     6 : cmd.stSettings.Pose.yaw   := fSign * Read_fAngularStep();
 END_CASE
-// Pure rotations still use native linear Cartesian velocity plus the transport angular limit.
-IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= 1.0E6) THEN RETURN;
+// Orientation-only steps use joint-interpolated Cartesian targets, with rad/s
+// and rad/s^2 dynamics. Translation remains linear MoveL in mm/s and mm/s^2.
+IF nAxis >= 4 THEN
+    cmd.eCommand := E_Commands.MoveJRelativ;
+    cmd.stSettings.Velocity := Read_fAngularVelocity();
+    cmd.stSettings.Acceleration := Read_fAngularAcceleration();
 END_IF
-PrepareCartesianStep := SetStep(cmd);
+IF NOT (cmd.stSettings.Acceleration > 0.0 AND cmd.stSettings.Acceleration <= 1.0E6) THEN
+// Rejection 15007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15007;
+stDiagnostic.sMessage := 'Cartesian acceleration must be finite and within (0,1000000] mm/s^2';
+END_IF
+RETURN;
+END_IF
+PrepareCartesianStep := SetStep(cmd, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
     <Method Name="PrepareJointStep" Id="{e42dbeab-9125-4e98-b630-000000000008}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareJointStep : BOOL
 VAR_INPUT
@@ -502,7 +652,21 @@ VAR
     cmd    : ST_CommandRequest;
     fDelta : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (nJoint < 1) OR (nJoint > 6) OR NOT (Read_fJointStep() > 0.0 AND Read_fJointStep() <= 3.141592653589793) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (nJoint < 1) OR (nJoint > 6) OR NOT (Read_fJointStep() > 0.0 AND Read_fJointStep() <= 3.141592653589793) THEN
+// Rejection 15008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15008;
+stDiagnostic.sMessage := 'Joint index must be 1..6 and step within (0,pi] rad';
+END_IF
+RETURN;
 END_IF
 fDelta                       := Read_fJointStep();
 IF NOT bPositive THEN fDelta := -fDelta;
@@ -520,9 +684,16 @@ CASE nJoint OF
     5 : cmd.stSettings.Joints.joint5 := fDelta;
     6 : cmd.stSettings.Joints.joint6 := fDelta;
 END_CASE
-IF NOT (Read_fAngularAcceleration() > 0.0 AND Read_fAngularAcceleration() <= 1.0E6) THEN RETURN;
+IF NOT (Read_fAngularAcceleration() > 0.0 AND Read_fAngularAcceleration() <= 1.0E6) THEN
+// Rejection 15009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15009;
+stDiagnostic.sMessage := 'Joint acceleration must be finite and within (0,1000000] rad/s^2';
 END_IF
-PrepareJointStep := SetStep(cmd);
+RETURN;
+END_IF
+PrepareJointStep := SetStep(cmd, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
     <Method Name="PrepareAxisStep" Id="{e42dbeab-9125-4e98-b630-000000000009}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareAxisStep : BOOL
 VAR_INPUT
@@ -533,8 +704,22 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT (Read_fLinearStep() > 0.0 AND Read_fLinearStep() <= 1000.0 AND Read_fLinearAcceleration() > 0.0 AND Read_fLinearAcceleration()
-    <= 1.0E6) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (Read_fLinearStep() > 0.0 AND Read_fLinearStep() <= 1000.0 AND Read_fLinearAcceleration() > 0.0 AND Read_fLinearAcceleration()
+    <= 1.0E6) THEN
+// Rejection 15010: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15010;
+stDiagnostic.sMessage := 'Axis step must be within (0,1000] mm and acceleration within (0,1000000] mm/s^2';
+END_IF
+RETURN;
 END_IF
 cmd.eCommand                                := E_Commands.MoveLRelativ;
 cmd.stSettings.ID                           := nCommandId;
@@ -546,7 +731,7 @@ cmd.stSettings.Velocity     := Read_fLinearVelocity();
 cmd.stSettings.Acceleration := Read_fLinearAcceleration();
 cmd.stSettings.Deceleration := Read_fLinearAcceleration();
 cmd.stSettings.Jerk         := Read_fLinearAcceleration();
-PrepareAxisStep             := SetStep(cmd);
+PrepareAxisStep             := SetStep(cmd, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation></Method>
       <Method Name="PrepareDirection" Id="{e9b91f70-bb2a-4df8-a511-000000000001}" FolderPath="05_Motion\"><Declaration><![CDATA[METHOD PUBLIC PrepareDirection : BOOL
 VAR_INPUT
@@ -557,22 +742,43 @@ VAR
     axis     : UINT;
     positive : BOOL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF nDirection = 25 THEN PrepareDirection := PrepareAlignment(nCommandId);
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF nDirection = 25 THEN PrepareDirection := PrepareAlignment(nCommandId, stDiagnostic => stDiagnostic);
     RETURN;
 END_IF
-IF (nDirection < 1) OR (nDirection > 24) THEN RETURN;
+IF (nDirection < 1) OR (nDirection > 24) THEN
+// Rejection 15011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15011;
+stDiagnostic.sMessage := 'Jog direction must be 1..24 or alignment direction 25';
+END_IF
+RETURN;
 END_IF
 positive := (nDirection MOD 2) = 1;
 IF bAxisMode THEN
-    IF nDirection > 2 THEN RETURN;
+    IF nDirection > 2 THEN
+// Rejection 15012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15012;
+stDiagnostic.sMessage := 'Axis-mode jog supports X plus/minus directions only';
+END_IF
+RETURN;
     END_IF
-    PrepareDirection := PrepareAxisStep(positive, nCommandId);
+    PrepareDirection := PrepareAxisStep(positive, nCommandId, stDiagnostic => stDiagnostic);
 ELSIF nDirection <= 12 THEN
     axis             := (nDirection + 1) / 2;
-    PrepareDirection := PrepareCartesianStep(axis, positive, nCommandId);
+    PrepareDirection := PrepareCartesianStep(axis, positive, nCommandId, stDiagnostic => stDiagnostic);
 ELSE
     axis             := (nDirection - 11) / 2;
-    PrepareDirection := PrepareJointStep(axis, positive, nCommandId);
+    PrepareDirection := PrepareJointStep(axis, positive, nCommandId, stDiagnostic => stDiagnostic);
 END_IF
 ]]></ST></Implementation></Method>
     <Method Name="JogXPlus" Id="{e9b91f70-bb2a-4df8-a511-000000000002}" FolderPath="03_CartesianJog\"><Declaration><![CDATA[METHOD PUBLIC JogXPlus : BOOL
@@ -699,7 +905,21 @@ END_IF
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN
+// Rejection 15030: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15030;
+stDiagnostic.sMessage := 'SetLinearStep requires idle jog and a finite value within (0,1000] mm';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fLinearStep := fValue; ELSE fLinearStep := fValue; END_IF
 SetLinearStep := TRUE;
@@ -708,7 +928,21 @@ SetLinearStep := TRUE;
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN
+// Rejection 15031: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15031;
+stDiagnostic.sMessage := 'SetAngularStep requires idle jog and a finite value within (0,pi] rad';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fAngularStep := fValue; ELSE fAngularStep := fValue; END_IF
 SetAngularStep := TRUE;
@@ -717,7 +951,21 @@ SetAngularStep := TRUE;
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 1000) THEN
+// Rejection 15033: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15033;
+stDiagnostic.sMessage := 'SetLinearVelocity requires idle jog and a finite value within (0,1000] mm/s';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fLinearVelocity := fValue; ELSE fLinearVelocity := fValue; END_IF
 SetLinearVelocity := TRUE;
@@ -726,7 +974,21 @@ SetLinearVelocity := TRUE;
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN
+// Rejection 15034: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15034;
+stDiagnostic.sMessage := 'SetAngularVelocity requires idle jog and a finite value within (0,2*pi] rad/s';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fAngularVelocity := fValue; ELSE fAngularVelocity := fValue; END_IF
 SetAngularVelocity := TRUE;
@@ -735,7 +997,21 @@ SetAngularVelocity := TRUE;
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 3.141592653589793) THEN
+// Rejection 15032: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15032;
+stDiagnostic.sMessage := 'SetJointStep requires idle jog and a finite value within (0,pi] rad';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fJointStep := fValue; ELSE fJointStep := fValue; END_IF
 SetJointStep := TRUE;
@@ -744,7 +1020,21 @@ SetJointStep := TRUE;
 VAR_INPUT
     fValue : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR NOT (fValue > 0.0 AND fValue <= 6.283185307179586) THEN
+// Rejection 15035: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15035;
+stDiagnostic.sMessage := 'SetJointVelocity requires idle jog and a finite value within (0,2*pi] rad/s';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fJointVelocity := fValue; ELSE fJointVelocity := fValue; END_IF
 SetJointVelocity := TRUE;
@@ -753,9 +1043,36 @@ SetJointVelocity := TRUE;
 VAR_INPUT
     Value : E_RefFrame;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF _state <> 0 THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (Value <> E_RefFrame.BRF) AND (Value <> E_RefFrame.WRF) AND (Value <> E_RefFrame.TRF) AND (Value <> E_RefFrame.CRF) THEN
+// Rejection 15037: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 15037;
+stDiagnostic.sMessage := 'Jog frame must be BRF, WRF, TRF or CRF';
+RETURN; END_IF
+IF _state <> 0 THEN
+// Rejection 15013: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15013;
+stDiagnostic.sMessage := 'Jog frame can only change while idle';
 END_IF
-IF bAxisMode AND (Value <> E_RefFrame.BRF) THEN RETURN;
+RETURN;
+END_IF
+IF bAxisMode AND (Value <> E_RefFrame.BRF) THEN
+// Rejection 15014: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15014;
+stDiagnostic.sMessage := 'Axis-mode jogging requires BRF';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.eFrame := Value; ELSE eFrame := Value; END_IF
 SetFrame := TRUE;
@@ -772,18 +1089,34 @@ END_VAR
 VAR
     angle, jointAngle : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF _state <> 0 THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _state <> 0 THEN
+// Rejection 15015: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15015;
+stDiagnostic.sMessage := 'Jog step units can only change while idle';
 END_IF
-IF NOT F_ConvertUnit(fAngularStep_deg,
-                     E_Unit.deg,
-                     E_Unit.rad,
-                     angle) OR NOT F_ConvertUnit(fJointStep_deg,
-                                                 E_Unit.deg,
-                                                 E_Unit.rad,
-                                                 jointAngle) THEN RETURN;
+RETURN;
 END_IF
+// Evaluate conversions sequentially: retain the first failed input and its original code.
+IF NOT F_ConvertUnit(fAngularStep_deg, E_Unit.deg, E_Unit.rad, angle, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT F_ConvertUnit(fJointStep_deg, E_Unit.deg, E_Unit.rad, jointAngle, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
 IF NOT (fLinearStep_mm > 0.0 AND fLinearStep_mm <= 1000.0 AND angle > 0.0 AND angle <= 3.141592653589793
-    AND jointAngle > 0.0 AND jointAngle <= 3.141592653589793) THEN RETURN;
+    AND jointAngle > 0.0 AND jointAngle <= 3.141592653589793) THEN
+// Rejection 15017: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15017;
+stDiagnostic.sMessage := 'Linear step must be (0,1000] mm; angular/joint steps must be (0,pi] rad';
+END_IF
+RETURN;
 END_IF
 IF SET <> 0 THEN SET^.fLinearStep := fLinearStep_mm; ELSE fLinearStep := fLinearStep_mm; END_IF
 IF SET <> 0 THEN SET^.fAngularStep := angle; ELSE fAngularStep := angle; END_IF
@@ -794,7 +1127,21 @@ ConvertStepUnits := TRUE;
 VAR_INPUT
     Frame : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_state <> 0) OR bHeld OR _customPending OR NOT F_IsFinitePose(Frame) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_state <> 0) OR bHeld OR _customPending OR NOT F_IsFinitePose(Frame) THEN
+// Rejection 15018: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15018;
+stDiagnostic.sMessage := 'Custom frame requires idle jog, released hold, no pending custom frame and finite pose';
+END_IF
+RETURN;
 END_IF
 _customRequested := Frame;
 _customPending   := TRUE;
@@ -804,7 +1151,8 @@ SetCustomFrame   := TRUE;
 VAR_OUTPUT
     stPose : ST_Pose;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF _customPending THEN stPose := _customRequested;
+]]></Declaration><Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _customPending THEN stPose := _customRequested;
     GetCustomFrameRequest := TRUE;
 END_IF
 ]]></ST></Implementation></Method>
@@ -812,13 +1160,47 @@ END_IF
 VAR_INPUT
     bAccepted : BOOL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT _customPending THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+VAR
+    emptyFailure : ST_ExecutionError;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Preserve the original single-input API; the explicit variant carries the host cause.
+ConfirmCustomFrameWithFailure(bAccepted, emptyFailure, stDiagnostic => stDiagnostic);
+]]></ST></Implementation></Method>
+    <Method Name="ConfirmCustomFrameWithFailure" Id="{844f1857-b6d0-4a46-9040-8484da085f2d}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC ConfirmCustomFrameWithFailure
+VAR_INPUT
+    bAccepted : BOOL;
+    stFailure : ST_ExecutionError;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _customPending THEN RETURN;
 END_IF
 IF bAccepted THEN CustomFrame := _customRequested;
     bCustomFrameValid := TRUE;
-ELSE sLastReject := 'Custom frame configuration rejected';
+ELSE
+stDiagnostic := stFailure;
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 15040: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 15040;
+stDiagnostic.sMessage := 'Custom frame confirmation rejected; host supplied no detail';
+END_IF
+sLastReject := stDiagnostic.sMessage;
 END_IF
 _customPending := FALSE;
+
+// The asynchronous confirmation keeps its original HMI request identity.
+HMI_JOG_S.nLastCustomFrameRequestId := _customHmiRequestId;
+HMI_JOG_S.stCustomFrameDiagnostic := stDiagnostic;
+_customHmiRequestId := 0;
 ]]></ST></Implementation></Method>
     <Method Name="UpdateFrameDisplay" Id="{782afb29-624e-48b1-9c13-000000000004}" FolderPath="06_Frames\"><Declaration><![CDATA[METHOD PUBLIC UpdateFrameDisplay
 VAR_INPUT
@@ -841,15 +1223,43 @@ VAR
     t       : ST_TransformMatrix;
     x, y, l : LREAL;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF (_device = 0) OR (_state <> 0) OR bAxisMode OR NOT bSupportsAlignment OR (nCommandId <= _commandId)
-    OR (nCommandId = 0) THEN RETURN;
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_device = 0) OR (_state <> 0) OR bAxisMode OR NOT bSupportsAlignment OR (nCommandId <= _commandId)
+    OR (nCommandId = 0) THEN
+// Rejection 15019: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15019;
+stDiagnostic.sMessage := 'TCP alignment requires a bound idle robot, alignment support and a fresh nonzero ID';
+END_IF
+RETURN;
 END_IF
 status := _device.GetMotionStatus();
 IF NOT status.bFeedbackValid OR NOT status.bMotionStopped
-    OR NOT F_IsFinitePose(status.stTCPPosition) THEN RETURN;
+    OR NOT F_IsFinitePose(status.stTCPPosition) THEN
+// Rejection 15020: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15020;
+stDiagnostic.sMessage := 'TCP alignment requires valid stationary finite pose feedback';
+END_IF
+RETURN;
 END_IF
 IF NOT (Read_fAngularVelocity() > 0.0 AND Read_fAngularVelocity() <= 6.283185307179586 AND Read_fAngularAcceleration() > 0.0
-    AND Read_fAngularAcceleration() <= 1.0E6) THEN RETURN;
+    AND Read_fAngularAcceleration() <= 1.0E6) THEN
+// Rejection 15021: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15021;
+stDiagnostic.sMessage := 'Alignment velocity must be (0,2*pi] rad/s and acceleration (0,1000000] rad/s^2';
+END_IF
+RETURN;
 END_IF
 t                    := F_PoseToTransform(status.stTCPPosition);
 x                    := t.r11;
@@ -858,7 +1268,14 @@ l                    := SQRT(x * x + y * y);
 IF l > 1.0E-9 THEN x := x / l;
     y := y / l;
 ELSE l := SQRT(t.r12 * t.r12 + t.r22 * t.r22);
-    IF l <= 1.0E-9 THEN RETURN;
+    IF l <= 1.0E-9 THEN
+// Rejection 15022: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 15022;
+stDiagnostic.sMessage := 'TCP alignment cannot determine a horizontal orientation axis';
+END_IF
+RETURN;
     END_IF x := -t.r22 / l;
     y        := t.r12 / l;
 END_IF
@@ -886,6 +1303,13 @@ PrepareAlignment                := TRUE;
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
 HMI_JOG_S.bOperational := bOperational;
+HMI_JOG_S.bEmergencyStop := bEmergencyStop;
+HMI_JOG_S.bInCollision := bInCollision;
+HMI_JOG_S.stJointMin := stDisplayJointMin;
+HMI_JOG_S.stJointMax := stDisplayJointMax;
+HMI_JOG_S.bJointLimitsValid := bDisplayJointLimitsValid;
+HMI_JOG_S.stDisplayPose := stTcpDisplayPose;
+HMI_JOG_S.bDisplayPoseValid := bTcpDisplayValid;
 HMI_JOG_S.bMoving := bMoving;
 HMI_JOG_S.bMotionOwned := bMotionOwned;
 HMI_JOG_S.bActualValid := bActualValid;
@@ -907,25 +1331,108 @@ VAR
     c : ST_HMI_JOG_C;
     req : ST_Request;
 END_VAR
+VAR
+    candidateDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_JOG_C;
 HMI_JOG_C.bStop := FALSE;
 HMI_JOG_C.bApplyParameters := FALSE;
 HMI_JOG_C.bSetCustomFrame := FALSE;
+// Capture the submitted mailbox first, then return the currently applied values
+// for direct HMI parameter inputs. No parameter write is triggered by this echo.
+HMI_JOG_C.fLinearStep := Read_fLinearStep();
+HMI_JOG_C.fAngularStep := Read_fAngularStep();
+HMI_JOG_C.fJointStep := Read_fJointStep();
+HMI_JOG_C.fLinearVelocity := Read_fLinearVelocity();
+HMI_JOG_C.fAngularVelocity := Read_fAngularVelocity();
+HMI_JOG_C.fJointVelocity := Read_fJointVelocity();
+HMI_JOG_C.eFrame := Read_eFrame();
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bStop OR c.bApplyParameters OR c.bSetCustomFrame) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_F2_Jog', mailboxDiagnostic);
+HMI_JOG_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_JOG_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_F2_Jog';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
-IF c.bStop THEN HMI_JOG_S.bLastAccepted := StopJog(); HMI_ReadControl := TRUE; RETURN; END_IF
+IF c.bStop THEN
+    HMI_JOG_S.nLastControlRequestId := c.nRequestId;
+    HMI_JOG_S.bLastAccepted := StopJog();
+    HMI_ReadControl := TRUE; RETURN;
+END_IF
+// A stop request remains available through the existing stop path above.
+IF c.bApplyParameters OR c.bSetCustomFrame THEN
+    IF (c.nRequestId = 0) OR (c.nRequestId <= HMI_JOG_S.nLastControlRequestId) THEN
+        // Invalid/repeated mailbox ID cannot apply parameters twice or execute new work.
+        HMI_JOG_S.bLastAccepted := FALSE;
+        IF c.nRequestId = 0 THEN
+// Rejection 15400: first violated prerequisite; returned through HMI_JOG_S.stControlDiagnostic.
+HMI_JOG_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+HMI_JOG_S.stControlDiagnostic.nDeviceCode := 15400;
+HMI_JOG_S.stControlDiagnostic.sMessage := 'Jog HMI parameter request requires a fresh nonzero request ID';
+        END_IF
+        HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    HMI_JOG_S.nLastControlRequestId := c.nRequestId;
+    HMI_JOG_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_JOG_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_JOG_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF c.bApplyParameters THEN
     HMI_JOG_S.bLastAccepted := TRUE;
-    IF NOT SetLinearStep(c.fLinearStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetAngularStep(c.fAngularStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetJointStep(c.fJointStep) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetLinearVelocity(c.fLinearVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetAngularVelocity(c.fAngularVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetJointVelocity(c.fJointVelocity) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
-    IF NOT SetFrame(c.eFrame) THEN HMI_JOG_S.bLastAccepted := FALSE; END_IF
+    IF NOT SetLinearStep(c.fLinearStep, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetAngularStep(c.fAngularStep, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetJointStep(c.fJointStep, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetLinearVelocity(c.fLinearVelocity, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetAngularVelocity(c.fAngularVelocity, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetJointVelocity(c.fJointVelocity, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
+    IF NOT SetFrame(c.eFrame, stDiagnostic => candidateDiagnostic) THEN
+    HMI_JOG_S.bLastAccepted := FALSE;
+    IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
+END_IF
     HMI_ReadControl := TRUE;
-ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame); HMI_ReadControl := TRUE;
+ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame, stDiagnostic => HMI_JOG_S.stControlDiagnostic);
+IF HMI_JOG_S.bLastAccepted THEN _customHmiRequestId := c.nRequestId; END_IF
+HMI_ReadControl := TRUE;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -939,84 +1446,126 @@ SUPER^.BindSettings();
     <Method Name="Read_fJointStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000038}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fJointStep : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fJointStep := SET^.fJointStep;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fJointStep := SET^.fJointStep;
 ELSE Read_fJointStep := fJointStep; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fJointVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000039}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fJointVelocity : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fJointVelocity := SET^.fJointVelocity;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fJointVelocity := SET^.fJointVelocity;
 ELSE Read_fJointVelocity := fJointVelocity; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fLinearStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000040}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fLinearStep : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearStep := SET^.fLinearStep;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fLinearStep := SET^.fLinearStep;
 ELSE Read_fLinearStep := fLinearStep; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fAngularStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000041}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fAngularStep : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularStep := SET^.fAngularStep;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fAngularStep := SET^.fAngularStep;
 ELSE Read_fAngularStep := fAngularStep; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fLinearVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000042}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fLinearVelocity : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearVelocity := SET^.fLinearVelocity;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fLinearVelocity := SET^.fLinearVelocity;
 ELSE Read_fLinearVelocity := fLinearVelocity; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fAngularVelocity" Id="{a9f682c0-74b5-4ba6-b31f-000000000043}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fAngularVelocity : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularVelocity := SET^.fAngularVelocity;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fAngularVelocity := SET^.fAngularVelocity;
 ELSE Read_fAngularVelocity := fAngularVelocity; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fLinearAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000044}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fLinearAcceleration : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fLinearAcceleration := SET^.fLinearAcceleration;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fLinearAcceleration := SET^.fLinearAcceleration;
 ELSE Read_fLinearAcceleration := fLinearAcceleration; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fAngularAcceleration" Id="{a9f682c0-74b5-4ba6-b31f-000000000045}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fAngularAcceleration : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_fAngularAcceleration := SET^.fAngularAcceleration;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_fAngularAcceleration := SET^.fAngularAcceleration;
 ELSE Read_fAngularAcceleration := fAngularAcceleration; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_eFrame" Id="{a9f682c0-74b5-4ba6-b31f-000000000046}">
       <Declaration><![CDATA[METHOD PRIVATE Read_eFrame : E_RefFrame
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_eFrame := SET^.eFrame;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_eFrame := SET^.eFrame;
 ELSE Read_eFrame := eFrame; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tJogCommandTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000047}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tJogCommandTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_tJogCommandTimeout := SET^.tJogCommandTimeout;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_tJogCommandTimeout := SET^.tJogCommandTimeout;
 ELSE Read_tJogCommandTimeout := tJogCommandTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_tJogStopTimeout" Id="{a9f682c0-74b5-4ba6-b31f-000000000048}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tJogStopTimeout : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET <> 0 THEN Read_tJogStopTimeout := SET^.tJogStopTimeout;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET <> 0 THEN Read_tJogStopTimeout := SET^.tJogStopTimeout;
 ELSE Read_tJogStopTimeout := tJogStopTimeout; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetJogFrame" Id="{a9f682c0-74b5-4ba6-b31f-000000000049}">
       <Declaration><![CDATA[METHOD PUBLIC GetJogFrame : E_RefFrame
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetJogFrame := Read_eFrame();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetJogFrame := Read_eFrame();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CaptureCommandFailure" Id="{7d498389-db4f-4e50-868a-79103314bd75}">
+      <Declaration><![CDATA[METHOD PRIVATE CaptureCommandFailure
+VAR_INPUT
+    result : ST_CommandResult;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Called only on dispatch failure or transition out of command-wait state.
+sLastReject := result.sReason;
+IF LEN(sLastReject) = 0 THEN sLastReject := 'Jog command failed; lower interface supplied no detail'; END_IF
+HMI_JOG_S.nFailedCommandId := _commandId;
+HMI_JOG_S.nCommandErrorId := result.nErrorId;
+HMI_JOG_S.sLastReject := sLastReject;
+// Runtime warning avoids changing the existing stop/recovery policy.
+MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'JOG',
+    sMessage := CONCAT(CONCAT(CONCAT('Jog command ', UINT_TO_STRING(_commandId)), ': '), sLastReject));
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{a4f1db22-8b48-4ce0-8b5c-6930846357f9}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'JOG';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunDirectCycle" Id="{378ab315-ba4a-49ee-b31c-35205145c674}">
+      <Declaration><![CDATA[METHOD PROTECTED RunDirectCycle
+VAR_INPUT stContext : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ServiceCycle(stContext);
 ]]></ST></Implementation>
     </Method>
   </POU>

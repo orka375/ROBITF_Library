@@ -60,6 +60,9 @@ METHOD SubmitCommand : BOOL
 VAR_INPUT
     stCommand : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stError : ST_ExecutionError; // Per-invocation result; capture when FALSE.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="GetCommandStatus" Id="{d2d34f01-2c80-4bea-ae42-000000000049}">

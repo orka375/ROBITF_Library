@@ -9,6 +9,9 @@ INTERFACE I_StateParticipant
 VAR_INPUT
     stContext : ST_CycleContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="EvaluateTransition" Id="{d2d34f01-2c80-4bea-ae42-000000000030}">
@@ -24,6 +27,9 @@ END_VAR
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="On_StateEnter" Id="{d2d34f01-2c80-4bea-ae42-000000000032}">
@@ -31,12 +37,18 @@ END_VAR
 VAR_INPUT
     stContext : ST_TransitionContext;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="On_StateExecute" Id="{d2d34f01-2c80-4bea-ae42-000000000033}">
       <Declaration><![CDATA[METHOD On_StateExecute : E_Result
 VAR_INPUT
     stContext : ST_StateContext;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

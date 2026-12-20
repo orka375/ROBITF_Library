@@ -22,6 +22,8 @@ STRUCT
     nPendingErrorPlans             : UINT;
     bErrorPlanOverflow             : BOOL;
     stInterrupted                  : ST_InterruptedCommand;
+    nOperationSequence : UDINT;
+    stOperationError : ST_ExecutionError;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

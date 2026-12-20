@@ -3,9 +3,16 @@
   <POU Name="FB_E3_Skill" Id="{31f8accc-21ce-4ea5-a76c-4af5682be461}" SpecialFunc="None">
     <Declaration><![CDATA[// Reusable application functionality. Concrete skills define their parameters and sequence.
 // Execution control and the I_Sequence contract are inherited from FB_E2_Sequence.
+{attribute 'reflection'}
 FUNCTION_BLOCK FB_E3_Skill EXTENDS FB_E2_Sequence
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// No additional cyclic logic; use the inherited lifecycle and sequence hooks.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
+    <Method Name="GetHmiCategory" Id="{e5b1081e-232f-46ec-8bf9-53190fb40aa2}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'SKILL';
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

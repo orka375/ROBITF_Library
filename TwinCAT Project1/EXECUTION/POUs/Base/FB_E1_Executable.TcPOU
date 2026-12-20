@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E1_Executable" Id="{19be4618-257b-4ba4-a27b-25dc7047bd3f}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E1_Executable EXTENDS FB_0_Component IMPLEMENTS I_ExecutableV2
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E1_Executable EXTENDS FB_0_Component IMPLEMENTS I_ExecutableV2
 VAR_INPUT
     SET_E : POINTER TO ST_Settings_Executable;
 END_VAR
@@ -36,8 +37,11 @@ VAR_OUTPUT
     {attribute 'OPC.UA.DA.Access' := '3'}
     HMI_EXECUTABLE_V2_C : ST_HMI_EXECUTABLE_V2_C;
 END_VAR
+VAR
+    _resourceDefinitionDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Invoked through explicit methods.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="01_Execution" Id="{af09b726-e6c1-4a70-8490-c098a940bb36}" />
     <Method Name="BindSettings" Id="{7ba76fff-a535-4aca-b2b3-50a32125ebcd}" FolderPath="01_Execution\">
@@ -50,7 +54,8 @@ SUPER^.BindSettings();
     <Method Name="ExecutionActive" Id="{ddf46e20-358d-4a66-8006-183158e12478}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ExecutionActive : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ExecutionActive := _exec.bValid AND
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ExecutionActive := _exec.bValid AND
     (_exec.eState <> E_ExecutionState.COMPLETED) AND
     (_exec.eState <> E_ExecutionState.ABORTED) AND
     (_exec.eState <> E_ExecutionState.FAILED);
@@ -90,8 +95,11 @@ END_VAR
       <Implementation><ST><![CDATA[receipt := blank;
 receipt.nRequestId := nRequest;
 receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
-receipt.stError.sMessage := 'Invalid, reused or expired request ID';
+receipt.stError.nDeviceCode := 21001;
+receipt.stError.sMessage := 'Caller ID and request ID must be nonzero';
 IF (nCaller = 0) OR (nRequest = 0) THEN RETURN; END_IF
+receipt.stError.nDeviceCode := 21004;
+receipt.stError.sMessage := 'Request ID collision: action, target, caller execution or context differs';
 FOR i := 1 TO 64 DO
     IF (_receiptOwner[i] = nCaller) AND (_receipts[i].nRequestId = nRequest) THEN
         IF (_receiptKind[i] = nKind) AND (_receiptTarget[i] = nTarget)
@@ -107,13 +115,15 @@ FOR i := 1 TO 32 DO
 END_FOR
 IF slot = 0 THEN
     receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-    receipt.stError.sMessage := 'Request caller table exhausted';
+    receipt.stError.nDeviceCode := 21002;
+    receipt.stError.sMessage := 'Request caller table capacity 32 exhausted';
     RETURN;
 END_IF
 IF nRequest <= _callerHigh[slot] THEN RETURN; END_IF
 _callerOwner[slot] := nCaller;
 _callerHigh[slot] := nRequest;
 receipt.stError.eCode := E_ExecutionError.NONE;
+receipt.stError.nDeviceCode := 0;
 receipt.stError.sMessage := '';
 BeginRequest := TRUE;
 ]]></ST></Implementation>
@@ -129,7 +139,11 @@ VAR_INPUT
     receipt : ST_ExecutionReceipt;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_receiptCursor := (_receiptCursor MOD 64) + 1;
+      <Implementation><ST><![CDATA[IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) THEN
+    MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'REQUEST',
+        sMessage := CONCAT(CONCAT(CONCAT('Request ', ULINT_TO_STRING(receipt.nRequestId)), ': '), receipt.stError.sMessage));
+END_IF
+_receiptCursor := (_receiptCursor MOD 64) + 1;
 _receipts[_receiptCursor] := receipt;
 _receiptOwner[_receiptCursor] := nCaller;
 _receiptCallerExec[_receiptCursor] := nCallerExecution;
@@ -156,20 +170,41 @@ END_VAR
 id := GetIdentity();
 IF ExecutionActive() THEN
     receipt.stError.eCode := E_ExecutionError.BUSY;
+// Admission 38730: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38730; END_IF
     receipt.stError.sMessage := 'An execution or cleanup is active';
 ELSIF (id.nComponentId = 0) OR NOT IsExecutionConfigured() OR NOT SettingsAvailable()
     OR (GetState() <> E_ComponentState.EXECUTING) OR HasPendingFault() THEN
     receipt.stError.eCode := E_ExecutionError.NOT_READY;
+// Admission 38731: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38731; END_IF
     receipt.stError.sMessage := 'Component is not operational';
 ELSIF ((stRequest.nContextId = 0) <> (stRequest.nCallerExecutionId = 0)) THEN
     receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+// Admission 38732: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38732; END_IF
     receipt.stError.sMessage := 'Caller execution and context must be supplied together';
 ELSIF _counter >= 16#FFFFFFFF THEN
     receipt.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+// Admission 38733: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38733; END_IF
     receipt.stError.sMessage := 'Execution/context ID space exhausted';
-ELSIF NOT OnValidateExecution() OR NOT OnAcceptParameters() THEN
-    receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
-    receipt.stError.sMessage := 'Execution validation or parameter snapshot rejected';
+ELSIF NOT OnValidateExecution(stDiagnostic => receipt.stError) THEN
+    // Concrete skill validation reason already belongs to this request receipt.
+    IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+// Admission 38734: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38734; END_IF
+        receipt.stError.sMessage := 'Execution validation rejected; override supplied no detail';
+    END_IF
+ELSIF NOT OnAcceptParameters(stDiagnostic => receipt.stError) THEN
+    // Snapshot only follows successful validation; preserve its original error.
+    IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+// Admission 38735: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38735; END_IF
+        receipt.stError.sMessage := 'Execution parameter snapshot rejected; override supplied no detail';
+    END_IF
 ELSE
     _counter := _counter + 1;
     _exec := blank;
@@ -190,6 +225,9 @@ ELSE
     _startedApplication := FALSE;
     _recoveryComplete := FALSE;
     _definitionFailed := FALSE;
+    _resourceDefinitionDiagnostic.eCode := E_ExecutionError.NONE;
+    _resourceDefinitionDiagnostic.nDeviceCode := 0;
+    _resourceDefinitionDiagnostic.sMessage := '';
     _resourceCount := 0;
     FOR i := 1 TO 16 DO
         _resources[i] := 0;
@@ -206,7 +244,8 @@ StartExecution := receipt;
     <Method Name="GetExecutionContext" Id="{978e2451-fdea-4ed7-aa50-0f5e3b651048}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED GetExecutionContext : ST_ExecutionControlStatus
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetExecutionContext := _exec;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetExecutionContext := _exec;
 ]]></ST></Implementation>
     </Method>
     <Method Name="NewRequest" Id="{e834eba3-f6f5-4cd7-bad0-29a474787ea8}" FolderPath="01_Execution\">
@@ -258,19 +297,51 @@ VAR
     reservation : ST_ResourceReservation;
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT _defining THEN RETURN; END_IF
-IF RESOURCE = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _defining THEN
+// Rejection 38201: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_STATE;
+stDiagnostic.nDeviceCode := 38201;
+stDiagnostic.sMessage := 'Resources may only be declared inside OnDefineResources';
+RETURN; END_IF
+IF RESOURCE = 0 THEN _definitionFailed := TRUE;
+// Rejection 38202: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 38202;
+stDiagnostic.sMessage := 'Required resource binding is null';
+_resourceDefinitionDiagnostic := stDiagnostic; RETURN; END_IF
 reservation := RESOURCE.GetReservation();
-IF reservation.nResourceId = 0 THEN _definitionFailed := TRUE; RETURN; END_IF
+IF reservation.nResourceId = 0 THEN _definitionFailed := TRUE;
+// Rejection 38203: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 38203;
+stDiagnostic.sMessage := 'Required resource has no bound resource ID';
+_resourceDefinitionDiagnostic := stDiagnostic; RETURN; END_IF
 FOR i := 1 TO _resourceCount DO
     IF _resourceIds[i] = reservation.nResourceId THEN
         RequireResource := _resources[i] = RESOURCE;
-        IF NOT RequireResource THEN _definitionFailed := TRUE; END_IF
+        IF NOT RequireResource THEN _definitionFailed := TRUE;
+// Rejection 38205: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 38205;
+stDiagnostic.sMessage := 'The same resource ID was declared through a different resource binding';
+_resourceDefinitionDiagnostic := stDiagnostic; END_IF
         RETURN;
     END_IF
 END_FOR
-IF _resourceCount >= 16 THEN _definitionFailed := TRUE; RETURN; END_IF
+IF _resourceCount >= 16 THEN _definitionFailed := TRUE;
+// Rejection 38204: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 38204;
+stDiagnostic.sMessage := 'Execution resource-definition capacity 16 exhausted';
+_resourceDefinitionDiagnostic := stDiagnostic; RETURN; END_IF
 _resourceCount := _resourceCount + 1;
 _resources[_resourceCount] := RESOURCE;
 _resourceIds[_resourceCount] := reservation.nResourceId;
@@ -285,8 +356,15 @@ VAR
     request : ST_ResourceRequest;
     reservation : ST_ResourceReservation;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[id := GetIdentity();
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+id := GetIdentity();
 // Acquire in stable resource-ID order; do not wait while retaining a partial group.
 FOR j := 1 TO _resourceCount DO
     slot := 0;
@@ -297,7 +375,14 @@ FOR j := 1 TO _resourceCount DO
             END_IF
         END_IF
     END_FOR
-    IF slot = 0 THEN RETURN; END_IF
+    IF slot = 0 THEN
+// Rejection 21201: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 21201;
+stDiagnostic.sMessage := 'Resource definition could not select a free acquisition slot';
+END_IF
+RETURN; END_IF
     request.nResourceId := _resourceIds[slot];
     request.nContextId := _exec.nContextId;
     request.nCallerId := id.nComponentId;
@@ -305,14 +390,36 @@ FOR j := 1 TO _resourceCount DO
     reservation := _resources[slot].GetReservation();
     request.nReservationId := reservation.nReservationId;
     IF NOT _resources[slot].CanUseResource(request) THEN
-        IF reservation.eState <> E_ResourceState.FREE THEN RETURN; END_IF
+        IF reservation.eState <> E_ResourceState.FREE THEN
+// Rejection 21202: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 21202;
+stDiagnostic.sMessage := CONCAT(CONCAT(CONCAT('Resource ', UDINT_TO_STRING(reservation.nResourceId)), ' is owned by caller '), UDINT_TO_STRING(reservation.nOwnerId));
+END_IF
+RETURN; END_IF
         request.nReservationId := 0;
         reservation := _resources[slot].ReserveResource(request);
+        IF reservation.stError.eCode <> E_ExecutionError.NONE THEN stDiagnostic := reservation.stError; END_IF
         request.nReservationId := reservation.nReservationId;
-        IF request.nReservationId = 0 THEN RETURN; END_IF
+        IF request.nReservationId = 0 THEN
+// Rejection 21203: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 21203;
+stDiagnostic.sMessage := 'Resource reservation rejected';
+END_IF
+RETURN; END_IF
         _grants[slot] := request;
         _held[slot] := TRUE;
-        IF NOT _resources[slot].CanUseResource(request) THEN RETURN; END_IF
+        IF NOT _resources[slot].CanUseResource(request) THEN
+// Rejection 21204: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 21204;
+stDiagnostic.sMessage := 'Reserved grant could not be validated';
+END_IF
+RETURN; END_IF
     END_IF
     _grants[slot] := request;
     _held[slot] := TRUE;
@@ -326,13 +433,21 @@ VAR
     i : UINT;
     result : E_Result;
 END_VAR
+VAR
+    releaseDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[ReleaseResources := TRUE;
 FOR i := 1 TO _resourceCount DO
     IF _held[i] THEN
-        result := _resources[i].ReleaseResource(_grants[i]);
+        result := _resources[i].ReleaseResource(_grants[i], stDiagnostic => releaseDiagnostic);
         IF result = E_Result.SUCCESS THEN _held[i] := FALSE;
         ELSE ReleaseResources := FALSE;
+            IF (result = E_Result.FAILURE) OR (result = E_Result.ERROR) THEN
+                IF releaseDiagnostic.eCode <> E_ExecutionError.NONE THEN FailWithExecutionError(releaseDiagnostic);
+                ELSE SetExecutionFailure(E_ExecutionError.RESOURCE_CONFLICT, 'Resource release failed; provider supplied no detail', 38206); END_IF
+            END_IF
+            // NONE is a normal pending release: keep the grant and wait, without logging a failure.
         END_IF
     END_IF
 END_FOR
@@ -347,8 +462,10 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[FOR i := 1 TO _resourceCount DO
-    IF _held[i] AND (_resources[i] = RESOURCE) THEN GetResourceGrant := _grants[i]; RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+FOR i := 1 TO _resourceCount DO
+    IF _held[i] AND (_resources[i] = RESOURCE) THEN GetResourceGrant := _grants[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 END_FOR
 ]]></ST></Implementation>
     </Method>
@@ -362,11 +479,32 @@ END_VAR
 VAR
     grant : ST_ResourceRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT ExecutionActive() OR (RESOURCE = 0) OR (_exec.eState <> E_ExecutionState.EXECUTING) OR _completeRequested THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT ExecutionActive() OR (RESOURCE = 0) OR (_exec.eState <> E_ExecutionState.EXECUTING) OR _completeRequested THEN
+// Rejection 21205: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 21205;
+stDiagnostic.sMessage := 'Resource delegation requires active EXECUTING parent, binding and no completion request';
+END_IF
+RETURN; END_IF
 grant := GetResourceGrant(RESOURCE);
-IF grant.nReservationId = 0 THEN RETURN; END_IF
-DelegateResourceTo := RESOURCE.DelegateResource(grant, nChildId, nChildExecutionId);
+IF grant.nReservationId = 0 THEN
+// Rejection 21206: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 21206;
+stDiagnostic.sMessage := 'Parent has no matching held reservation for this resource';
+END_IF
+RETURN; END_IF
+DelegateResourceTo := RESOURCE.DelegateResource(grant, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="RevokeResourceFrom" Id="{9028bb82-b3a9-4972-a6f4-686a5386aab7}" FolderPath="01_Execution\">
@@ -379,11 +517,32 @@ END_VAR
 VAR
     grant : ST_ResourceRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF RESOURCE = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF RESOURCE = 0 THEN
+// Rejection 21207: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 21207;
+stDiagnostic.sMessage := 'Revoke resource binding is missing';
+END_IF
+RETURN; END_IF
 grant := GetResourceGrant(RESOURCE);
-IF grant.nReservationId = 0 THEN RETURN; END_IF
-RevokeResourceFrom := RESOURCE.RevokeResource(grant, nChildId, nChildExecutionId);
+IF grant.nReservationId = 0 THEN
+// Rejection 21208: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 21208;
+stDiagnostic.sMessage := 'Parent has no matching held reservation for this resource';
+END_IF
+RETURN; END_IF
+RevokeResourceFrom := RESOURCE.RevokeResource(grant, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Control" Id="{fe4e2386-4263-4fe4-94bc-d652eecd0a6d}" FolderPath="01_Execution\">
@@ -402,9 +561,13 @@ IF NOT BeginRequest(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest
 receipt.nExecutionId := stRequest.nExecutionId;
 IF NOT ExecutionActive() OR (_exec.nExecutionId <> stRequest.nExecutionId) THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+// Admission 38736: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38736; END_IF
 ELSIF (_exec.nCallerId <> stRequest.nCallerId) OR (_callerExecutionId <> stRequest.nCallerExecutionId)
     OR ((_callerContextId <> stRequest.nContextId) AND (_exec.nContextId <> stRequest.nContextId)) THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38737: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38737; END_IF
 ELSE
     CASE stRequest.eControl OF
         E_ExecutionControl.PAUSE:
@@ -425,10 +588,25 @@ ELSE
             END_IF
         ELSE
             receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38738: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38738; END_IF
     END_CASE
     IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NONE) THEN
         receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38739: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38739; END_IF
     END_IF
+END_IF
+// Complete the existing typed receipt contract; a detailed lower cause always wins.
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (LEN(receipt.stError.sMessage) = 0) THEN
+    CASE receipt.stError.eCode OF
+        E_ExecutionError.UNKNOWN_EXECUTION: receipt.stError.sMessage := 'Control target is not the active execution';
+        E_ExecutionError.NOT_AUTHORIZED: receipt.stError.sMessage := 'Control caller, parent execution, context or resource grant does not own this execution';
+        E_ExecutionError.NOT_SUPPORTED: receipt.stError.sMessage := 'Control action is unsupported by this device or command contract';
+        E_ExecutionError.INVALID_STATE: receipt.stError.sMessage := 'Control action is not allowed in the current execution/lifecycle state';
+    ELSE receipt.stError.sMessage := CONCAT('Control rejected with code ', TO_STRING(receipt.stError.eCode));
+    END_CASE
+    receipt.stError.sMessage := CONCAT(receipt.stError.sMessage, CONCAT('; execution ', ULINT_TO_STRING(stRequest.nExecutionId)));
 END_IF
 RetainReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, kind, stRequest.nExecutionId, stRequest.nContextId, receipt);
 Control := receipt;
@@ -443,7 +621,9 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 IF _exec.bValid AND (_exec.nExecutionId = nExecutionId) THEN
     GetExecutionControlStatus := _exec;
     IF ExecutionActive() THEN
@@ -454,11 +634,13 @@ IF _exec.bValid AND (_exec.nExecutionId = nExecutionId) THEN
         GetExecutionControlStatus.bCanAbort := (_exec.eState <> E_ExecutionState.ABORTING)
             AND (_exec.eState <> E_ExecutionState.FAILING);
     END_IF
-    RETURN;
+    // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 FOR i := 1 TO 16 DO
     IF _statusHistory[i].bValid AND (_statusHistory[i].nExecutionId = nExecutionId) THEN
-        GetExecutionControlStatus := _statusHistory[i]; RETURN;
+        GetExecutionControlStatus := _statusHistory[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -472,10 +654,13 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
     IF _results[i].bValid AND (_results[i].nExecutionId = nExecutionId) THEN
-        GetExecutionResultById := _results[i]; RETURN;
+        GetExecutionResultById := _results[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -490,9 +675,10 @@ END_FOR
       <Declaration><![CDATA[METHOD PROTECTED Fail
 VAR_INPUT
     sReason : STRING(255);
+    nDiagnosticId : UDINT := 0;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, sReason);
+      <Implementation><ST><![CDATA[SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, sReason, nDiagnosticId);
 ]]></ST></Implementation>
     </Method>
     <Method Name="SetExecutionFailure" Id="{abc92ace-cb94-4176-a37a-7784efd8b30c}" FolderPath="01_Execution\">
@@ -500,12 +686,17 @@ END_VAR
 VAR_INPUT
     eCode : E_ExecutionError;
     sReason : STRING(255);
+    nDeviceCode : UDINT := 0;
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT ExecutionActive() THEN RETURN; END_IF
 IF _exec.stError.eCode = E_ExecutionError.NONE THEN
     _exec.stError.eCode := eCode;
+    _exec.stError.nDeviceCode := nDeviceCode;
     _exec.stError.sMessage := sReason;
+    IF LEN(_exec.stError.sMessage) = 0 THEN _exec.stError.sMessage := 'Execution failed; failing interface supplied no detail'; END_IF
+    MESSENGER.Error(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION',
+        sMessage := CONCAT(CONCAT(CONCAT('Execution ', ULINT_TO_STRING(_exec.nExecutionId)), ': '), _exec.stError.sMessage));
 END_IF
 _completeRequested := FALSE;
 EnterExecutionState(E_ExecutionState.FAILING);
@@ -544,6 +735,9 @@ VAR
     tCycle : TIME;
     bEntry : BOOL;
 END_VAR
+VAR
+    startDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.OnLifecycleObserved();
 IF NOT ExecutionActive() THEN RETURN; END_IF
@@ -573,15 +767,17 @@ CASE _exec.eState OF
         OnDefineResources();
         _defining := FALSE;
         IF _definitionFailed THEN
-            SetExecutionFailure(E_ExecutionError.RESOURCE_CONFLICT, 'Invalid resource definition');
-        ELSIF NOT AcquireResources() THEN
-            SetExecutionFailure(E_ExecutionError.RESOURCE_CONFLICT, 'Required resource group not available');
+            FailWithExecutionError(_resourceDefinitionDiagnostic);
+        ELSIF NOT AcquireResources(stDiagnostic => startDiagnostic) THEN
+            FailWithExecutionError(startDiagnostic);
         ELSE
             _startedApplication := TRUE;
-            IF OnStart() THEN
+            IF OnStart(stDiagnostic => startDiagnostic) THEN
                 IF _exec.eState = E_ExecutionState.ACCEPTED THEN EnterExecutionState(E_ExecutionState.EXECUTING); END_IF
             ELSE
-                SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Execution initialization failed');
+                IF startDiagnostic.eCode = E_ExecutionError.NONE THEN
+                    SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Execution initialization failed; override supplied no detail');
+                ELSE FailWithExecutionError(startDiagnostic); END_IF
             END_IF
         END_IF
     E_ExecutionState.EXECUTING:
@@ -634,73 +830,107 @@ CASE _exec.eState OF
             AND (_exec.stError.eCode = E_ExecutionError.NONE) THEN
             SetExecutionFailure(E_ExecutionError.TIMEOUT, 'Termination unconfirmed; resources retained');
         END_IF
+
+E_ExecutionState.COMPLETED, E_ExecutionState.ABORTED, E_ExecutionState.FAILED, E_ExecutionState.REJECTED: _stateEntry := _stateEntry; // Terminal records were already excluded by ExecutionActive.
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+SetExecutionFailure(E_ExecutionError.INVALID_STATE, 'Unknown or inactive execution state in active execution driver', 38602);
 END_CASE
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmStopped" Id="{d13abf27-6f0e-4acd-934b-71106d6ba226}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmStopped := NOT ExecutionActive();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := NOT ExecutionActive();
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmRecovered" Id="{9cec9dee-d4aa-4fcc-804b-754cc75150d2}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmRecovered := NOT ExecutionActive();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := NOT ExecutionActive();
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnValidateExecution" Id="{fea0832e-4f56-405a-ab77-0a3a9248fbe9}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnValidateExecution := TRUE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{61a6b2cc-6dc6-4eaa-b31c-85e2498739da}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnAcceptParameters : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnAcceptParameters := TRUE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+OnAcceptParameters := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnStart" Id="{8d82b59e-d72f-4640-bddf-bbda83e79d69}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[OnStart := TRUE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+OnStart := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="SupportsExecutionPause" Id="{500d8c3b-2c5d-4068-9d50-8aaadcdd14f2}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED SupportsExecutionPause : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[SupportsExecutionPause := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+SupportsExecutionPause := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="CanResumeExecution" Id="{59874ebb-f507-4f68-89c0-c01aeefa0f0c}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED CanResumeExecution : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanResumeExecution := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanResumeExecution := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmExecutionPaused" Id="{2ffeb9aa-a1e3-4351-9eb4-73b408833a76}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionPaused : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmExecutionPaused := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmExecutionPaused := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmExecutionResumed" Id="{f34debd4-1e85-4ae5-b2e3-5279a893ac0a}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionResumed : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmExecutionResumed := FALSE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmExecutionResumed := FALSE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmExecutionCompleted" Id="{91740c0e-26d3-443d-92c3-2d59f1d65b0a}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionCompleted : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmExecutionCompleted := TRUE;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmExecutionCompleted := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConfirmExecutionStopped" Id="{a410c761-a8fa-41e3-b8d4-951446ab9e65}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED ConfirmExecutionStopped : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[ConfirmExecutionStopped := NOT _startedApplication;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmExecutionStopped := NOT _startedApplication;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{13c975d5-d8d6-41fd-a24e-cc1d8075cc9e}" FolderPath="01_Execution\">
@@ -712,7 +942,8 @@ END_CASE
     <Method Name="OnExecute" Id="{23abc65e-184c-46b8-b55f-31921842d5d6}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED OnExecute
 ]]></Declaration>
-      <Implementation><ST><![CDATA[Fail('No execution implementation provided');
+      <Implementation><ST><![CDATA[// Failure 31000: first execution cause is retained and logged once.
+Fail('No execution implementation provided', nDiagnosticId := 31000);
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnPauseExecution" Id="{5e1671d4-4f52-4435-afb9-9c9613c181f5}" FolderPath="01_Execution\">
@@ -757,7 +988,8 @@ BeginExecutionRecovery := TRUE;
       <Declaration><![CDATA[METHOD PROTECTED OnRecoverExecution
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Derived implementation must validate continuation and explicitly complete recovery.
-Fail('No recovery implementation provided');
+// Failure 31001: first execution cause is retained and logged once.
+Fail('No recovery implementation provided', nDiagnosticId := 31001);
 ]]></ST></Implementation>
     </Method>
     <Method Name="CompleteExecutionRecovery" Id="{546582a0-2312-4cac-90a9-f56e4629a4f6}" FolderPath="01_Execution\">
@@ -785,14 +1017,17 @@ END_VAR
       <Implementation><ST><![CDATA[IF NOT ExecutionActive() THEN RETURN; END_IF
 IF (_exec.stError.eCode = E_ExecutionError.NONE) AND (stError.eCode <> E_ExecutionError.NONE) THEN
     _exec.stError := stError;
+    MESSENGER.Error(sSource := MESSENGER.sDefaultSource, Category := 'EXECUTION',
+        sMessage := CONCAT(CONCAT(CONCAT('Execution ', ULINT_TO_STRING(_exec.nExecutionId)), ': '), _exec.stError.sMessage));
 END_IF
-SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Subordinate execution failed');
+SetExecutionFailure(E_ExecutionError.EXECUTION_ERROR, 'Subordinate execution failed; subordinate interface supplied no detail');
 ]]></ST></Implementation>
     </Method>
     <Method Name="GetExecutionSettings" Id="{ecd1f099-6c84-4bc9-861e-6bd42258ba54}" FolderPath="01_Execution\">
       <Declaration><![CDATA[METHOD PROTECTED GetExecutionSettings : ST_Settings_Execution
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetExecutionSettings := _executionSettings;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetExecutionSettings := _executionSettings;
 ]]></ST></Implementation>
     </Method>
     <Folder Name="HMI" Id="{4371aa92-2e03-4073-b9b2-318889a54f2f}" />
@@ -841,6 +1076,10 @@ VAR
     receipt : ST_ExecutionReceipt;
     nFlags : UINT;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[// Consume the mailbox once, never pulse a command directly into the execution FSM.
 c := HMI_EXECUTABLE_V2_C;
@@ -849,11 +1088,26 @@ HMI_EXECUTABLE_V2_C.bPause := FALSE;
 HMI_EXECUTABLE_V2_C.bResume := FALSE;
 HMI_EXECUTABLE_V2_C.bAbort := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bExecute OR c.bPause OR c.bResume OR c.bAbort) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_E1_Executable', mailboxDiagnostic);
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+END_IF
+
 IF NOT (c.bExecute OR c.bPause OR c.bResume OR c.bAbort) THEN RETURN; END_IF
 cfg := GetBaseSettings();
 IF (c.nRequestId = 0) OR (c.nRequestId <= HMI_ExecutionRequestFloor(cfg.nHmiCallerId)) THEN
-    // Ignore stale/replayed mailbox requests; do not overwrite their retained receipt.
-    RETURN;
+    // Preserve the retained receipt while exposing the invalid attempt separately.
+// Rejection 30530: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+mailboxDiagnostic.nDeviceCode := 30530;
+mailboxDiagnostic.sMessage := 'Execution HMI request ID is zero, stale or already used; retained receipt remains available';
+HMI_RecordRejection(c.nRequestId, 'Execution control', mailboxDiagnostic); HMI_ReadControl := TRUE; RETURN;
 END_IF
 _hmiExecutionLastRequestId := c.nRequestId;
 receipt.nRequestId := c.nRequestId;
@@ -866,17 +1120,25 @@ IF c.bResume THEN nFlags := nFlags + 1; END_IF
 IF c.bAbort THEN nFlags := nFlags + 1; END_IF
 IF HMI_ReadControl THEN
     receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38740: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38740; END_IF
     receipt.stError.sMessage := 'Component lifecycle request has priority';
 ELSIF (nFlags <> 1) OR (c.nComponentId = 0) OR (c.nComponentId <> component.stIdentity.nComponentId)
     OR (c.bExecute AND (c.nExecutionId <> 0))
     OR (NOT c.bExecute AND (c.nExecutionId = 0)) THEN
     receipt.stError.eCode := E_ExecutionError.INVALID_REQUEST;
+// Admission 38741: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38741; END_IF
     receipt.stError.sMessage := 'Invalid HMI execution request or component identity';
 ELSIF NOT HMI_ControlPermitted() THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38742: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38742; END_IF
     receipt.stError.sMessage := 'HMI control is not permitted';
 ELSIF (c.bExecute OR c.bResume) AND ((component.nActiveRequestId <> 0) OR HasPendingFault()) THEN
     receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38743: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38743; END_IF
     receipt.stError.sMessage := 'Component lifecycle request or fault pending';
 ELSIF c.bExecute THEN
     req.nRequestId := c.nRequestId;
@@ -886,9 +1148,13 @@ ELSIF c.bExecute THEN
     receipt := StartExecution(req);
 ELSIF NOT ExecutionActive() OR (c.nExecutionId <> _exec.nExecutionId) THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+// Admission 38744: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38744; END_IF
     receipt.stError.sMessage := 'No matching active execution';
 ELSIF NOT HMI_OwnsExecution(cfg.nHmiCallerId) THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38745: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38745; END_IF
     receipt.stError.sMessage := 'Execution is owned by another caller or parent';
 ELSE
     ctrl.nRequestId := c.nRequestId;
@@ -902,6 +1168,7 @@ ELSE
     END_IF
     receipt := Control(ctrl);
 END_IF
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (receipt.stError.nDeviceCode = 0) THEN receipt.stError.nDeviceCode := 30531; END_IF
 HMI_EXECUTABLE_V2_S.stLastReceipt := receipt;
 HMI_ReadControl := TRUE;
 ]]></ST></Implementation>
@@ -938,6 +1205,18 @@ HMI_EXECUTABLE_V2_S.bCanResume := permitted AND HMI_EXECUTABLE_V2_S.bHmiOwnsExec
     AND (component.nActiveRequestId = 0);
 HMI_EXECUTABLE_V2_S.bCanAbort := permitted AND HMI_EXECUTABLE_V2_S.bHmiOwnsExecution
     AND HMI_EXECUTABLE_V2_S.stExecution.bCanAbort;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiCategory" Id="{9f863276-80a5-4c00-97bf-7e196a0566bb}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'EXECUTION';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{112a91d5-19cc-4f53-a502-3b9ebbc7a015}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'SKILL';
 ]]></ST></Implementation>
     </Method>
   </POU>

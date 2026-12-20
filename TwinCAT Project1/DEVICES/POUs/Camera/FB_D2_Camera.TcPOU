@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D2_Camera" Id="{f39b82d1-70a4-4a9e-8d63-0000000000a9}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_Camera, I_ReservedCamera, I_CameraCommands
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D2_Camera EXTENDS FB_D1_Device IMPLEMENTS I_Camera, I_ReservedCamera, I_CameraCommands
 VAR_INPUT
     SET_CAM : POINTER TO ST_Settings_Camera;
 END_VAR
@@ -49,7 +50,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit hardware access.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Configuration" Id="{7eec2abd-72f5-4f17-8925-00000000006a}" />
@@ -63,15 +64,22 @@ END_VAR
 VAR_INPUT
     stContext : ST_SetupContext;
 END_VAR
+
+VAR resolved : ST_SetupContext; END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF COMM = 0 THEN Setup.sReason := 'Camera communication required';
+        <ST><![CDATA[resolved := ResolveSetupContext(stContext);
+IF COMM = 0 THEN // Check rejection 28014: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28014;
+Setup.sReason := 'Camera communication required';
     RETURN;
 END_IF
-IF _bound AND (COMM <> _boundComm) THEN Setup.sReason := 'Rebinding not supported';
+IF _bound AND (COMM <> _boundComm) THEN // Check rejection 28015: stable condition code accompanies the explicit reason.
+Setup.nDiagnosticId := 28015;
+Setup.sReason := 'Rebinding not supported';
     RETURN;
 END_IF
-Setup                        := SUPER^.Setup(stContext);
+Setup                        := SUPER^.Setup(resolved);
 IF Setup.bPassed THEN _bound := TRUE;
     _boundComm := COMM;
 END_IF
@@ -86,7 +94,9 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _bound OR (COMM <> _boundComm) OR NOT DeviceEnabled() THEN RETURN;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF NOT _bound OR (COMM <> _boundComm) OR NOT DeviceEnabled() THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 status       := _boundComm.GetControllerStatus();
 commStatus   := _boundComm.GetCommunicationStatus();
@@ -107,11 +117,14 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd          := stCommand;
 cmd.eCommand := E_Commands.Measure;
-Measure      := SubmitCamera(cmd);
+Measure      := SubmitCamera(cmd, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -124,11 +137,14 @@ END_VAR
 VAR
     cmd : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[cmd          := stCommand;
 cmd.eCommand := E_Commands.SwitchScene;
-SwitchScene  := SubmitCamera(cmd);
+SwitchScene  := SubmitCamera(cmd, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -142,17 +158,52 @@ END_VAR
 VAR
     empty : ST_CameraResponse;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF (_skillCameraOwner <> 0) AND (nOwnerId <> _skillCameraOwner) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22001;
+stDiagnostic.sMessage := 'Camera command blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
+IF (_skillCameraOwner <> 0) AND (nOwnerId <> _skillCameraOwner) THEN
+// Rejection 22002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22002;
+stDiagnostic.sMessage := 'Camera command caller does not own the reserved camera';
+END_IF
+RETURN;
 END_IF
 IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending OR _capturePending OR (_stopRequestId <> 0)
-    OR (cmd.stSettings.ID = 0) OR (cmd.stSettings.ID <= _lastId) THEN RETURN;
+    OR (cmd.stSettings.ID = 0) OR (cmd.stSettings.ID <= _lastId) THEN
+// Rejection 22003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22003;
+stDiagnostic.sMessage := 'Camera command requires active ready device, no pending capture/stop and a fresh nonzero command ID';
 END_IF
-IF NOT _boundComm.CanAcceptCommand(cmd) THEN RETURN;
+RETURN;
 END_IF
-SubmitCamera                 := _boundComm.SubmitCommand(cmd);
+IF NOT _boundComm.CanAcceptCommand(cmd) THEN
+// Rejection 22004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22004;
+stDiagnostic.sMessage := 'Camera communication cannot currently admit command';
+END_IF
+RETURN;
+END_IF
+SubmitCamera                 := _boundComm.SubmitCommand(cmd, stError => stDiagnostic);
 IF SubmitCamera THEN _lastId := cmd.stSettings.ID;
     _pending         := TRUE;
     _measurePending  := cmd.eCommand = E_Commands.Measure;
@@ -164,15 +215,43 @@ END_IF
     </Method>
     <Method Name="TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000af}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC TakePicture : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22005;
+stDiagnostic.sMessage := 'Picture capture blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
 IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR _pending
-    OR _capturePending THEN RETURN;
+    OR _capturePending THEN
+// Rejection 22006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22006;
+stDiagnostic.sMessage := 'Picture capture requires active ready camera and no pending command/capture';
 END_IF
-IF (_skillCameraOwner <> 0) AND NOT _resourceBridge THEN RETURN;
+RETURN;
 END_IF
-TakePicture                         := HW_TakePicture();
+IF (_skillCameraOwner <> 0) AND NOT _resourceBridge THEN
+// Rejection 22007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22007;
+stDiagnostic.sMessage := 'Picture capture blocked by skill camera ownership';
+END_IF
+RETURN;
+END_IF
+TakePicture                         := HW_TakePicture(stDiagnostic => stDiagnostic);
 IF TakePicture THEN _capturePending := TRUE;
     _captureElapsed := T#0S;
 END_IF
@@ -181,9 +260,22 @@ END_IF
     </Method>
     <Method Name="HW_TakePicture" Id="{f39b82d1-70a4-4a9e-8d63-0000000000b0}" FolderPath="02_Commands\">
       <Declaration><![CDATA[METHOD PROTECTED HW_TakePicture : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[HW_TakePicture := FALSE; // Native acquisition implementation required.
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+HW_TakePicture := FALSE; // Native acquisition implementation required.
+// Rejection 22018: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 22018;
+stDiagnostic.sMessage := 'Native picture capture is not implemented by this camera adapter';
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -202,7 +294,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _bound AND (COMM = _boundComm) THEN GetCommandResult := _boundComm.GetCommandResult(nCommandId);
 END_IF
 ]]></ST>
       </Implementation>
@@ -214,7 +307,8 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _response.bValid AND (_response.CommandID = nCommandId) THEN GetCameraResponse := _response;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF _response.bValid AND (_response.CommandID = nCommandId) THEN GetCameraResponse := _response;
 END_IF
 ]]></ST>
       </Implementation>
@@ -251,7 +345,8 @@ IF _bound AND (COMM = _boundComm) THEN
                     ReportFault(333, 'Camera response timeout');
                 END_IF
             ELSIF (result.eProgress = E_Progress.ABORTED) OR (result.eProgress = E_Progress.FINALIZED) THEN _pending := FALSE;
-                ReportFault(330, 'Camera command aborted');
+                IF LEN(result.sReason) = 0 THEN result.sReason := 'Camera command aborted; transport supplied no detail'; END_IF
+                    ReportFault(330, result.sReason);
             END_IF
         END_IF
     END_IF
@@ -276,13 +371,18 @@ IF ((GetState() = E_ComponentState.STOPPING) OR (GetState() = E_ComponentState.F
         req.nCallerId    := ident.nComponentId;
         receipt          := _boundComm.Stop(req);
         _stopRequestId   := req.nRequestId;
-        IF NOT receipt.bAccepted THEN ReportFault(332, 'Camera stop rejected');
+        IF NOT receipt.bAccepted THEN IF LEN(receipt.sReason) = 0 THEN receipt.sReason := 'Camera stop rejected; communication interface supplied no detail'; END_IF
+ReportFault(332, receipt.sReason);
         END_IF
     END_IF
 END_IF
 IF (_stopRequestId <> 0) AND _bound AND (COMM = _boundComm) THEN
     rr := _boundComm.GetRequestResult(_stopRequestId);
-    IF rr.bValid AND (rr.eState = E_RequestState.Completed) THEN _pending := FALSE;
+    IF rr.bValid AND (rr.eState = E_RequestState.Failed) THEN
+IF LEN(rr.sReason) = 0 THEN rr.sReason := 'Camera stop failed; communication result supplied no detail'; END_IF
+ReportFault(335, rr.sReason);
+END_IF
+IF rr.bValid AND (rr.eState = E_RequestState.Completed) AND (rr.eResult = E_Result.SUCCESS) THEN _pending := FALSE;
         _stopRequestId := 0;
     END_IF
 END_IF
@@ -296,7 +396,8 @@ HMI_UpdateStatus();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmStopped := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0);
 ]]></ST>
       </Implementation>
     </Method>
@@ -304,7 +405,8 @@ HMI_UpdateStatus();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmRecovered := ConfirmStopped() AND OnReadyCheck();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := ConfirmStopped() AND OnReadyCheck();
 ]]></ST>
       </Implementation>
     </Method>
@@ -314,7 +416,8 @@ VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CameraAvailable := (nOwnerId <> 0) AND ((_skillCameraOwner = 0) OR (_skillCameraOwner = nOwnerId))
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CameraAvailable := (nOwnerId <> 0) AND ((_skillCameraOwner = 0) OR (_skillCameraOwner = nOwnerId))
                    AND NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND (GetState()
                    = E_ComponentState.EXECUTING) AND OnReadyCheck();
 ]]></ST></Implementation>
@@ -324,9 +427,30 @@ END_VAR
 VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF NOT CameraAvailable(nOwnerId) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22008;
+stDiagnostic.sMessage := 'Camera reservation blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
+IF NOT CameraAvailable(nOwnerId) THEN
+// Rejection 22009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22009;
+stDiagnostic.sMessage := 'Camera is not available for this caller';
+END_IF
+RETURN;
 END_IF
 _skillCameraOwner := nOwnerId;
 ReserveCamera     := TRUE;
@@ -342,7 +466,9 @@ VAR
     cs : ST_CommunicationStatus;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (nOwnerId = 0) OR (_skillCameraOwner <> nOwnerId) OR NOT _bound OR (COMM <> _boundComm) THEN RETURN;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF (nOwnerId = 0) OR (_skillCameraOwner <> nOwnerId) OR NOT _bound OR (COMM <> _boundComm) THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 cs            := _boundComm.GetCommunicationStatus();
 CameraSettled := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND cs.bFeedbackFresh
@@ -354,9 +480,30 @@ CameraSettled := NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) A
 VAR_INPUT
     nOwnerId : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF ManagedResourceActive() AND NOT _resourceBridge THEN RETURN; END_IF
-IF NOT CameraSettled(nOwnerId) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ManagedResourceActive() AND NOT _resourceBridge THEN
+// Rejection 22010: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22010;
+stDiagnostic.sMessage := 'Camera release blocked by managed resource ownership';
+END_IF
+RETURN; END_IF
+IF NOT CameraSettled(nOwnerId) THEN
+// Rejection 22011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22011;
+stDiagnostic.sMessage := 'Camera release requires matching owner and reconciled native outcome';
+END_IF
+RETURN;
 END_IF
 _skillCameraOwner := 0;
 ReleaseCamera     := TRUE;
@@ -375,19 +522,47 @@ VAR
     last   : UINT;
     cmd    : ST_CommandRequest;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF (_skillCameraOwner <> nOwnerId) OR NOT CameraAvailable(nOwnerId) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (_skillCameraOwner <> nOwnerId) OR NOT CameraAvailable(nOwnerId) THEN
+// Rejection 22012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22012;
+stDiagnostic.sMessage := 'Camera skill submission requires matching owner and available camera';
 END_IF
-IF (eCommand <> E_Commands.Measure) AND (eCommand <> E_Commands.SwitchScene) THEN RETURN;
+RETURN;
+END_IF
+IF (eCommand <> E_Commands.Measure) AND (eCommand <> E_Commands.SwitchScene) THEN
+// Rejection 22013: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22013;
+stDiagnostic.sMessage := 'Camera skill supports Measure and SwitchScene only';
+END_IF
+RETURN;
 END_IF
 native := _boundComm.GetCommandStatus();
 last   := MAX(_lastId, native.nCommandID);
-IF last = 65535 THEN RETURN;
+IF last = 65535 THEN
+// Rejection 22014: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22014;
+stDiagnostic.sMessage := 'Camera command ID space exhausted';
+END_IF
+RETURN;
 END_IF
 cmd.eCommand                                          := eCommand;
 cmd.stSettings                                        := stSettings;
 cmd.stSettings.ID                                     := last + 1;
-IF SubmitCamera(cmd, nOwnerId) THEN SubmitSkillCamera := cmd.stSettings.ID;
+IF SubmitCamera(cmd, nOwnerId, stDiagnostic => stDiagnostic) THEN SubmitSkillCamera := cmd.stSettings.ID;
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -410,24 +585,60 @@ VAR
     last : UINT;
     cmd : ST_CommandRequest;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_CAMERA_C;
 HMI_CAMERA_C.bTakePicture := FALSE;
 HMI_CAMERA_C.bMeasure := FALSE;
 HMI_CAMERA_C.bSelectScene := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bTakePicture OR c.bMeasure OR c.bSelectScene) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_D2_Camera', mailboxDiagnostic);
+HMI_CAMERA_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_CAMERA_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_D2_Camera';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl OR NOT (c.bTakePicture OR c.bMeasure OR c.bSelectScene) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 HMI_CAMERA_S.bLastAccepted := FALSE;
-IF c.bTakePicture THEN HMI_CAMERA_S.bLastAccepted := TakePicture(); RETURN; END_IF
-IF NOT _bound OR (COMM <> _boundComm) THEN RETURN; END_IF
+IF c.bTakePicture THEN HMI_CAMERA_S.bLastAccepted := TakePicture(stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic); RETURN; END_IF
+IF NOT _bound OR (COMM <> _boundComm) THEN
+// Rejection 30520: first violated prerequisite; returned through HMI_COMPONENT_S.stControlDiagnostic.
+HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NOT_READY;
+HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 30520;
+HMI_COMPONENT_S.stControlDiagnostic.sMessage := 'Camera HMI command requires a valid unchanged communication binding';
+RETURN; END_IF
 native := _boundComm.GetCommandStatus();
 last := MAX(_lastId, native.nCommandID);
-IF last = 65535 THEN RETURN; END_IF
+IF last = 65535 THEN
+// Rejection 30521: first violated prerequisite; returned through HMI_COMPONENT_S.stControlDiagnostic.
+HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 30521;
+HMI_COMPONENT_S.stControlDiagnostic.sMessage := 'Camera command ID space exhausted; no new command can be correlated';
+RETURN; END_IF
 cmd.stSettings := c.stSettings;
 cmd.stSettings.ID := last + 1;
-IF c.bMeasure THEN HMI_CAMERA_S.bLastAccepted := Measure(cmd);
-ELSE HMI_CAMERA_S.bLastAccepted := SwitchScene(cmd); END_IF
+IF c.bMeasure THEN HMI_CAMERA_S.bLastAccepted := Measure(cmd, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic);
+ELSE HMI_CAMERA_S.bLastAccepted := SwitchScene(cmd, stDiagnostic => HMI_COMPONENT_S.stControlDiagnostic); END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="BindSettings" Id="{a9f682c0-74b5-4ba6-b31f-000000000032}">
@@ -451,7 +662,8 @@ VAR
     id : ST_ComponentIdentity;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetReservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetReservation := _resource.GetReservation();
 IF GetReservation.nResourceId = 0 THEN
     id := GetIdentity();
     GetReservation.nResourceId := id.nComponentId;
@@ -464,7 +676,8 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CanUseResource := _resource.CanUseResource(stRequest) AND (_skillCameraOwner <> 0);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CanUseResource := _resource.CanUseResource(stRequest) AND (_skillCameraOwner <> 0);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ReserveResource" Id="{362b16c3-2da8-412f-a4ab-8aa620c11e60}" FolderPath="10_Resources\">
@@ -479,16 +692,41 @@ VAR
     ok : BOOL;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22300: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22300;
+ReserveResource.stError.sMessage := 'Device execution or resource rollback is active';
+RETURN; END_IF
 id := GetIdentity();
-IF NOT _resource.BindResource(id.nComponentId) THEN RETURN; END_IF
+IF NOT _resource.BindResource(id.nComponentId) THEN
+// Rejection 22301: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22301;
+ReserveResource.stError.sMessage := 'Device resource binding is invalid';
+RETURN; END_IF
 IF CanUseResource(stRequest) THEN ReserveResource := _resource.GetReservation(); RETURN; END_IF
 current := _resource.GetReservation();
-IF current.eState <> E_ResourceState.FREE THEN RETURN; END_IF
-IF NOT (NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND _bound AND (COMM = _boundComm)) THEN RETURN; END_IF
-IF _skillCameraOwner <> 0 THEN RETURN; END_IF
+IF current.eState <> E_ResourceState.FREE THEN
+// Rejection 22302: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22302;
+ReserveResource.stError.sMessage := 'Resource is already owned by another execution';
+RETURN; END_IF
+IF NOT (NOT _pending AND NOT _capturePending AND (_stopRequestId = 0) AND _bound AND (COMM = _boundComm)) THEN
+// Rejection 22303: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22303;
+ReserveResource.stError.sMessage := 'Device must be idle with reconciled stop/capture/actuation evidence';
+RETURN; END_IF
+IF _skillCameraOwner <> 0 THEN
+// Rejection 22304: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22304;
+ReserveResource.stError.sMessage := 'Device legacy skill reservation is already owned';
+RETURN; END_IF
 candidate := _resource.ReserveResource(stRequest);
-IF candidate.nReservationId = 0 THEN RETURN; END_IF
+IF candidate.nReservationId = 0 THEN ReserveResource := candidate; RETURN; END_IF
 _resourceBridge := TRUE;
 ok := ReserveCamera(stRequest.nCallerId);
 _resourceBridge := FALSE;
@@ -498,7 +736,14 @@ ELSE
     // Native acquisition was not granted; no actuation was submitted.
     rollback := stRequest;
     rollback.nReservationId := candidate.nReservationId;
-    _resource.ReleaseResource(rollback);
+    IF _resource.ReleaseResource(rollback) <> E_Result.SUCCESS THEN
+        ReportDiagnostic(22306, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0, 'Native reservation rollback failed');
+    END_IF
+// Rejection 22307: first violated prerequisite; returned through ReserveResource.stError.
+ReserveResource.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+ReserveResource.stError.nDeviceCode := 22307;
+ReserveResource.stError.sMessage := 'Legacy native device reservation rejected; no lower diagnostic supplied';
+
 END_IF
 ]]></ST></Implementation>
     </Method>
@@ -510,21 +755,36 @@ END_VAR
 VAR
     nativeResult : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() AND NOT _commandReleasing THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
 ReleaseResource := E_Result.FAILURE;
-IF NOT _resource.MatchesGrant(stRequest) THEN RETURN; END_IF
+IF NOT _resource.MatchesGrant(stRequest) THEN
+// Rejection 22308: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+stDiagnostic.nDeviceCode := 22308;
+stDiagnostic.sMessage := 'Release resource grant does not match caller/execution/context';
+END_IF
+RETURN; END_IF
 IF NOT CameraSettled(_skillCameraOwner) THEN ReleaseResource := E_Result.NONE; RETURN; END_IF
 IF NOT _resource.IsRootGrant() THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
     RETURN;
 END_IF
-_resource.MarkReleasing(stRequest);
+_resource.MarkReleasing(stRequest, stDiagnostic => stDiagnostic);
+IF stDiagnostic.eCode <> E_ExecutionError.NONE THEN ReleaseResource := E_Result.FAILURE; RETURN; END_IF
 _resourceBridge := TRUE;
 IF ReleaseCamera(stRequest.nCallerId) THEN nativeResult := E_Result.SUCCESS; ELSE nativeResult := E_Result.NONE; END_IF
 _resourceBridge := FALSE;
 IF nativeResult = E_Result.SUCCESS THEN
-    ReleaseResource := _resource.ReleaseResource(stRequest);
+    ReleaseResource := _resource.ReleaseResource(stRequest, stDiagnostic => stDiagnostic);
 ELSE
     // Keep grant and resource unavailable until native release is confirmed.
     ReleaseResource := E_Result.NONE;
@@ -538,10 +798,31 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
-IF NOT CameraSettled(_skillCameraOwner) THEN RETURN; END_IF
-DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22310: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22310;
+stDiagnostic.sMessage := 'Resource ownership change blocked by active device execution or rollback';
+END_IF
+RETURN; END_IF
+IF NOT CameraSettled(_skillCameraOwner) THEN
+// Rejection 22311: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22311;
+stDiagnostic.sMessage := 'Resource ownership change requires confirmed settled device';
+END_IF
+RETURN; END_IF
+DelegateResource := _resource.DelegateResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="RevokeResource" Id="{590b60bc-4c3e-4625-b8d5-db895d8d485a}" FolderPath="10_Resources\">
@@ -551,10 +832,31 @@ VAR_INPUT
     nChildId : UDINT;
     nChildExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() OR _commandRollback THEN RETURN; END_IF
-IF NOT CameraSettled(_skillCameraOwner) THEN RETURN; END_IF
-RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId);
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() OR _commandRollback THEN
+// Rejection 22312: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22312;
+stDiagnostic.sMessage := 'Resource ownership change blocked by active device execution or rollback';
+END_IF
+RETURN; END_IF
+IF NOT CameraSettled(_skillCameraOwner) THEN
+// Rejection 22313: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 22313;
+stDiagnostic.sMessage := 'Resource ownership change requires confirmed settled device';
+END_IF
+RETURN; END_IF
+RevokeResource := _resource.RevokeResource(stRequest, nChildId, nChildExecutionId, stDiagnostic => stDiagnostic);
 ]]></ST></Implementation>
     </Method>
     <Method Name="ManagedResourceActive" Id="{096a4bae-ecc5-464c-813c-6ce4a419f7e4}" FolderPath="10_Resources\">
@@ -563,7 +865,8 @@ VAR
     reservation : ST_ResourceReservation;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[reservation := _resource.GetReservation();
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+reservation := _resource.GetReservation();
 ManagedResourceActive := reservation.nReservationId <> 0;
 ]]></ST></Implementation>
     </Method>
@@ -574,11 +877,32 @@ VAR_INPUT
     eCommand : E_Commands;
     stSettings : ST_Command_Settings;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF _commandExecution.Active() THEN RETURN; END_IF
-IF NOT CanUseResource(stRequest) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _commandExecution.Active() THEN
+// Rejection 22015: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22015;
+stDiagnostic.sMessage := 'Camera execution is already active';
+END_IF
+RETURN; END_IF
+IF NOT CanUseResource(stRequest) THEN
+// Rejection 22016: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 22016;
+stDiagnostic.sMessage := 'Camera resource grant does not match caller/execution/context';
+END_IF
+RETURN; END_IF
 _resourceBridge := TRUE;
-SubmitReservedCamera := SubmitSkillCamera(_skillCameraOwner, eCommand, stSettings);
+SubmitReservedCamera := SubmitSkillCamera(_skillCameraOwner, eCommand, stSettings, stDiagnostic => stDiagnostic);
 _resourceBridge := FALSE;
 ]]></ST></Implementation>
     </Method>
@@ -597,14 +921,18 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[AcquireExecutionGrant := empty;
 IF ((request.nCallerExecutionId = 0) <> (request.nContextId = 0)) THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.INVALID_REQUEST; AcquireExecutionGrant.nDeviceCode := 22320;
+AcquireExecutionGrant.sMessage := 'Caller execution and context must be supplied together'; RETURN;
 END_IF
 IF _commandExecution.Active() OR _commandRollback THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.BUSY; AcquireExecutionGrant.nDeviceCode := 22321;
+AcquireExecutionGrant.sMessage := 'Another device execution or cleanup is active'; RETURN;
 END_IF
-IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; RETURN; END_IF
+IF _commandExecution.NextId() = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.EXECUTION_ERROR; AcquireExecutionGrant.nDeviceCode := 22322;
+AcquireExecutionGrant.sMessage := 'Device execution ID space exhausted'; RETURN; END_IF
 IF NOT (CameraAvailable(request.nCallerId) OR (ManagedResourceActive() AND CameraAvailable(_skillCameraOwner))) THEN
-    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; RETURN;
+    AcquireExecutionGrant.eCode := E_ExecutionError.NOT_READY; AcquireExecutionGrant.nDeviceCode := 22323;
+AcquireExecutionGrant.sMessage := 'Device operation readiness/standstill/permission prerequisites are not met'; RETURN;
 END_IF
 reservation := GetReservation();
 identity := GetIdentity();
@@ -615,15 +943,20 @@ grant.nContextId := request.nContextId;
 _commandOwnGrant := FALSE;
 IF reservation.nReservationId <> 0 THEN
     grant.nReservationId := reservation.nReservationId;
-    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF NOT CanUseResource(grant) THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22324;
+AcquireExecutionGrant.sMessage := 'Resource grant is not owned by this caller/execution/context'; RETURN; END_IF
 ELSE
-    IF _skillCameraOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+    IF _skillCameraOwner <> 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22325;
+AcquireExecutionGrant.sMessage := 'Legacy skill already owns the device'; RETURN; END_IF
     IF grant.nContextId = 0 THEN
         grant.nExecutionId := _commandExecution.NextId();
         grant.nContextId := UDINT_TO_ULINT(identity.nComponentId) * ULINT#4294967296 + grant.nExecutionId;
     END_IF
     reservation := ReserveResource(grant);
-    IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; RETURN; END_IF
+        IF reservation.stError.eCode <> E_ExecutionError.NONE THEN AcquireExecutionGrant := reservation.stError; END_IF
+    IF (reservation.nReservationId = 0) AND (reservation.stError.eCode <> E_ExecutionError.NONE) THEN AcquireExecutionGrant := reservation.stError; RETURN; END_IF
+        IF reservation.nReservationId = 0 THEN AcquireExecutionGrant.eCode := E_ExecutionError.RESOURCE_CONFLICT; AcquireExecutionGrant.nDeviceCode := 22326;
+AcquireExecutionGrant.sMessage := 'Device resource reservation rejected'; RETURN; END_IF
     grant.nReservationId := reservation.nReservationId;
     _commandOwnGrant := TRUE;
 END_IF
@@ -668,23 +1001,36 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT _commandExecution.BeginCommandRequest(request.nCallerId, request.nCallerExecutionId, request.nContextId,
     request.nRequestId, 0, USINT_TO_ULINT(kind), receipt => receipt) THEN SubmitDeviceExecution := receipt; RETURN; END_IF
+IF NOT ((kind = 1) OR (kind = 2) OR (kind = 3)) THEN
+// Rejection 30540: first violated prerequisite; returned through receipt.stError.
+receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+receipt.stError.nDeviceCode := 30540;
+receipt.stError.sMessage := 'Unsupported native device execution kind';
+
+ELSE
 receipt.stError := AcquireExecutionGrant(request);
+END_IF
 IF receipt.stError.eCode = E_ExecutionError.NONE THEN
     CASE kind OF
         1:
             settings.Name := Param.sName;
-            nativeId := SubmitReservedCamera(_commandGrant, E_Commands.Measure, settings);
+            nativeId := SubmitReservedCamera(_commandGrant, E_Commands.Measure, settings, stDiagnostic => receipt.stError);
             accepted := nativeId <> 0;
         2:
             IF (Param.nValue >= -32768) AND (Param.nValue <= 32767) THEN
                 settings.Name := Param.sName;
                 settings.nValue := DINT_TO_INT(Param.nValue);
-                nativeId := SubmitReservedCamera(_commandGrant, E_Commands.SwitchScene, settings);
+                nativeId := SubmitReservedCamera(_commandGrant, E_Commands.SwitchScene, settings, stDiagnostic => receipt.stError);
                 accepted := nativeId <> 0;
-            END_IF
+            ELSE
+// Rejection 30541: first violated prerequisite; returned through receipt.stError.
+receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+receipt.stError.nDeviceCode := 30541;
+receipt.stError.sMessage := CONCAT('Camera scene value outside signed INT range [-32768,32767]: ', DINT_TO_STRING(Param.nValue));
+END_IF
         3:
             _resourceBridge := TRUE;
-            accepted := TakePicture();
+            accepted := TakePicture(stDiagnostic => receipt.stError);
             _resourceBridge := FALSE;
     END_CASE
     IF accepted THEN
@@ -692,13 +1038,22 @@ IF receipt.stError.eCode = E_ExecutionError.NONE THEN
         _commandFinal := E_ExecutionState.IDLE;
         receipt.nExecutionId := _commandExecution.Start(request, _commandGrant.nContextId, nativeId);
         receipt.bAccepted := receipt.nExecutionId <> 0;
+        IF NOT receipt.bAccepted THEN
+            receipt.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+// Admission 38700: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38700; END_IF
+            receipt.stError.sMessage := 'Native work was submitted but execution registration failed; outcome remains unresolved';
+        END_IF
     ELSE
-        receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
-        receipt.stError.sMessage := 'Native command rejected';
+        IF receipt.stError.eCode = E_ExecutionError.NONE THEN
+            receipt.stError.eCode := E_ExecutionError.INVALID_PARAMETERS;
+// Admission 38701: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38701; END_IF
+            receipt.stError.sMessage := 'Native device command rejected; lower device interface supplied no detail';
+        END_IF
         IF NOT ReleaseExecutionGrant() THEN
             _commandRollback := TRUE;
-            receipt.stError.eCode := E_ExecutionError.RESOURCE_CONFLICT;
-            receipt.stError.sMessage := 'Rejected command resource cleanup pending';
+            ReportDiagnostic(22327, COMMON.E_Severity.Warning, E_MessageCategories.NotAllowed, 0, 'Rejected device command resource cleanup pending');
         END_IF
     END_IF
 END_IF
@@ -760,7 +1115,8 @@ VAR_INPUT
     nExecutionId : ULINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetExecutionResultById := _commandExecution.GetResult(nExecutionId);
 ]]></ST></Implementation>
     </Method>
     <Method Name="Control" Id="{c2867eeb-f63f-4283-87ed-b47436ab57eb}" FolderPath="11_Commands\">
@@ -781,15 +1137,34 @@ receipt.nExecutionId := stRequest.nExecutionId;
 status := _commandExecution.GetStatus(stRequest.nExecutionId);
 IF NOT status.bValid OR NOT _commandExecution.Active() THEN
     receipt.stError.eCode := E_ExecutionError.UNKNOWN_EXECUTION;
+// Admission 38702: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38702; END_IF
 ELSIF NOT _commandExecution.OwnsControl(stRequest) OR NOT CanUseResource(_commandGrant) THEN
     receipt.stError.eCode := E_ExecutionError.NOT_AUTHORIZED;
+// Admission 38703: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38703; END_IF
 ELSIF _commandFinal <> E_ExecutionState.IDLE THEN receipt.stError.eCode := E_ExecutionError.INVALID_STATE;
+// Admission 38704: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38704; END_IF
 ELSE
     // Camera commands already submitted to the transport are atomic. No generic cancellation guarantee.
     receipt.stError.eCode := E_ExecutionError.NOT_SUPPORTED;
+// Admission 38705: this existing rejection has no lower numeric code; retain any supplied native cause.
+IF receipt.stError.nDeviceCode = 0 THEN receipt.stError.nDeviceCode := 38705; END_IF
 END_IF
 IF NOT receipt.bAccepted AND (receipt.stError.eCode = E_ExecutionError.NOT_SUPPORTED) THEN
     receipt.stError.sMessage := 'Control cannot be confirmed by this device command';
+END_IF
+// Complete the existing typed receipt contract; a detailed lower cause always wins.
+IF NOT receipt.bAccepted AND (receipt.stError.eCode <> E_ExecutionError.NONE) AND (LEN(receipt.stError.sMessage) = 0) THEN
+    CASE receipt.stError.eCode OF
+        E_ExecutionError.UNKNOWN_EXECUTION: receipt.stError.sMessage := 'Control target is not the active execution';
+        E_ExecutionError.NOT_AUTHORIZED: receipt.stError.sMessage := 'Control caller, parent execution, context or resource grant does not own this execution';
+        E_ExecutionError.NOT_SUPPORTED: receipt.stError.sMessage := 'Control action is unsupported by this device or command contract';
+        E_ExecutionError.INVALID_STATE: receipt.stError.sMessage := 'Control action is not allowed in the current execution/lifecycle state';
+    ELSE receipt.stError.sMessage := CONCAT('Control rejected with code ', TO_STRING(receipt.stError.eCode));
+    END_CASE
+    receipt.stError.sMessage := CONCAT(receipt.stError.sMessage, CONCAT('; execution ', ULINT_TO_STRING(stRequest.nExecutionId)));
 END_IF
 _commandExecution.RetainCommandReceipt(stRequest.nCallerId, stRequest.nCallerExecutionId, stRequest.nContextId,
     kind, stRequest.nExecutionId, receipt);
@@ -805,9 +1180,12 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF nExecutionId = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF nExecutionId = 0 THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 FOR i := 1 TO 16 DO
-    IF _cameraResponseIds[i] = nExecutionId THEN GetCameraExecutionResponse := _cameraResponses[i]; RETURN; END_IF
+    IF _cameraResponseIds[i] = nExecutionId THEN GetCameraExecutionResponse := _cameraResponses[i]; // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN; END_IF
 END_FOR
 ]]></ST></Implementation>
     </Method>
@@ -829,6 +1207,12 @@ _commandExecution.Tick(tCycle);
 IF _commandFinal <> E_ExecutionState.IDLE THEN FinishDeviceExecution(_commandFinal); RETURN; END_IF
 status := _commandExecution.Current();
 IF status.eState = E_ExecutionState.ACCEPTED THEN _commandExecution.ChangeState(E_ExecutionState.EXECUTING); END_IF
+// Correlated native failure precedes consequential readiness/lifecycle faults.
+native := GetCommandResult(status.nNativeCommandId);
+IF native.bValid AND (native.nCommandId = status.nNativeCommandId) AND
+    ((native.eProgress = E_Progress.ABORTED) OR (native.eProgress = E_Progress.FINALIZED)) AND (native.eResult <> E_Result.SUCCESS) THEN
+    _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, native.sReason, native.nErrorId);
+END_IF
 IF NOT _bound OR (COMM <> _boundComm) OR (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() THEN
     _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Camera communication or device state lost');
 END_IF
@@ -841,7 +1225,7 @@ ELSE
         AND ((native.eProgress = E_Progress.FINALIZED) OR (native.eProgress = E_Progress.ABORTED));
     success := terminal AND (native.eProgress = E_Progress.FINALIZED) AND (native.eResult = E_Result.SUCCESS);
     IF terminal AND NOT success THEN
-        _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, 'Camera native command failed', native.nErrorId);
+        _commandExecution.Fail(E_ExecutionError.DEVICE_ERROR, native.sReason, native.nErrorId);
     END_IF
     IF _commandKind = 1 AND success THEN
         response := GetCameraResponse(status.nNativeCommandId);
@@ -860,6 +1244,12 @@ ELSIF success AND CameraSettled(_skillCameraOwner) THEN
     END_IF
     FinishDeviceExecution(E_ExecutionState.COMPLETED);
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{286c950b-1734-4956-8444-ddd8c0a59b4e}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'CAMERA';
 ]]></ST></Implementation>
     </Method>
   </POU>

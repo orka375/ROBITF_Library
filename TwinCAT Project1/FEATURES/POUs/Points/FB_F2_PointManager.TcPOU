@@ -1,12 +1,16 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_F2_PointManager" Id="{b77b901e-415b-43ea-b5c0-00000000007b}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_F2_PointManager EXTENDS FB_F1_Feature
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_F2_PointManager EXTENDS FB_F1_Feature
 VAR
     _settingsName : STRING(80);
 END_VAR
 VAR_INPUT
     SET : POINTER TO ST_Settings_PointManager;
+    pJointLimits : POINTER TO ST_Settings_MotionLimits;
+    bSixAxis, bHintSupported, bTeachingAvailable : BOOL;
+    stTeachingFeedback : ST_MotionStatus;
 END_VAR
 
 VAR
@@ -58,9 +62,12 @@ VAR_OUTPUT
     {attribute 'OPC.UA.DA.Access' := '3'}
     HMI_POINTMANAGER_C : ST_HMI_POINTMANAGER_C;
 END_VAR
+VAR
+    _fileDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit cyclic entry point; no implicit FB body work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-0000000000ac}" />
@@ -75,15 +82,37 @@ END_VAR
 VAR_INPUT
     nId : DINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR _editing OR (nId < 1) OR (nId > 10) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR _editing OR (nId < 1) OR (nId > 10) THEN
+// Rejection 16001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16001;
+stDiagnostic.sMessage := 'Point edit requires idle file service, no active edit and point ID 1..10';
+END_IF
+RETURN;
 END_IF
 IF _points[nId].id = nId THEN _edit := _points[nId];
     _editing    := TRUE;
     _selectedId := nId;
     RefreshSelection();
     BeginEdit := TRUE;
+END_IF
+IF NOT BeginEdit THEN
+// Rejection 16046: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16046;
+stDiagnostic.sMessage := 'Requested edit point does not exist';
+END_IF
 END_IF
 ]]></ST>
       </Implementation>
@@ -97,60 +126,292 @@ END_VAR
 VAR
     idx : UINT;
     p   : ST_StoredPoint;
+    jointFlag : STRING(1);
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_size := 0;
-IF NOT PutField('id', FALSE) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_size := 0;
+IF NOT PutField('id', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
 END_IF
-IF NOT PutField('name', FALSE) THEN RETURN;
 END_IF
-IF NOT PutField('pose_kind', FALSE) THEN RETURN;
+RETURN;
 END_IF
-IF NOT PutField('ref_frame', FALSE) THEN RETURN;
+IF NOT PutField('name', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
 END_IF
-IF NOT PutField('x', FALSE) THEN RETURN;
 END_IF
-IF NOT PutField('y', FALSE) THEN RETURN;
+RETURN;
 END_IF
-IF NOT PutField('z', FALSE) THEN RETURN;
+IF NOT PutField('pose_kind', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
 END_IF
-IF NOT PutField('rx', FALSE) THEN RETURN;
 END_IF
-IF NOT PutField('ry', FALSE) THEN RETURN;
+RETURN;
 END_IF
-IF NOT PutField('rz', FALSE) THEN RETURN;
+IF NOT PutField('ref_frame', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
 END_IF
-IF NOT PutField('unit_version', TRUE) THEN RETURN;
 END_IF
+RETURN;
+END_IF
+IF NOT PutField('x', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('y', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('z', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('rx', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('ry', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('rz', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('unit_version', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT PutField('joints_valid', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j1', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j2', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j3', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j4', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j5', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('j6', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+IF NOT PutField('joint_mode', TRUE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
 IF NOT bEmpty THEN
     FOR idx := 1 TO 10 DO
         p := _points[idx];
         IF p.id <> 0 THEN
-            IF NOT ValidName(p.name) THEN RETURN;
+            IF NOT ValidName(p.name) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(DINT_TO_STRING(p.id), FALSE) THEN RETURN;
+            IF NOT PutField(DINT_TO_STRING(p.id), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(p.name, FALSE) THEN RETURN;
+            IF NOT PutField(p.name, FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(p.pose_kind, FALSE) THEN RETURN;
+            IF NOT PutField(p.pose_kind, FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(DINT_TO_STRING(p.ref_frame), FALSE) THEN RETURN;
+            IF NOT PutField(DINT_TO_STRING(p.ref_frame), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.x), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.x), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.y), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.y), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.z), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.z), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.rx), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.rx), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.ry), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.ry), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField(LREAL_TO_STRING(p.rz), FALSE) THEN RETURN;
+            IF NOT PutField(LREAL_TO_STRING(p.rz), FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
-            IF NOT PutField('mm_rad_v1', TRUE) THEN RETURN;
+            IF NOT PutField('mm_rad_v3', FALSE, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16200: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16200;
+stDiagnostic.sMessage := 'Point CSV serialisation rejected invalid point name or exhausted buffer';
+END_IF
+END_IF
+RETURN;
             END_IF
+            IF p.bJointsValid THEN jointFlag := '1'; ELSE jointFlag := '0'; END_IF
+            IF NOT PutField(jointFlag, FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint1), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint2), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint3), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint4), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint5), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(LREAL_TO_STRING(p.stJoints.joint6), FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF NOT PutField(DINT_TO_STRING(TO_DINT(p.eJointMode)), TRUE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
         END_IF
     END_FOR
 END_IF
@@ -171,7 +432,8 @@ RefreshSelection();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmRecovered : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmRecovered := TRUE;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmRecovered := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
@@ -179,7 +441,8 @@ RefreshSelection();
       <Declaration><![CDATA[METHOD PROTECTED ConfirmStopped : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ConfirmStopped := TRUE; // RAM store owns no motion.
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+ConfirmStopped := TRUE; // RAM store owns no motion.
 ]]></ST>
       </Implementation>
     </Method>
@@ -194,10 +457,24 @@ END_VAR
 VAR
     i : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR NOT ValidName(sName) OR (frameId = E_RefFrame.TRF)
-    OR HasPoint(sName) OR _editing THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR NOT ValidName(sName) OR (frameId = E_RefFrame.TRF)
+    OR HasPoint(sName) OR _editing THEN
+// Rejection 16002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16002;
+stDiagnostic.sMessage := 'Point creation requires idle loaded database, valid unique name, supported frame and no active edit';
+END_IF
+RETURN;
 END_IF
 FOR i := 1 TO 10 DO
     IF _points[i].id = 0 THEN
@@ -218,6 +495,12 @@ FOR i := 1 TO 10 DO
         RETURN;
     END_IF
 END_FOR
+// Rejection 16047: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
+stDiagnostic.nDeviceCode := 16047;
+stDiagnostic.sMessage := 'All 10 point slots are occupied';
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -230,11 +513,32 @@ END_VAR
 VAR
     empty : ST_StoredPoint;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR _editing OR (nId < 1) OR (nId > 10) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR _editing OR (nId < 1) OR (nId > 10) THEN
+// Rejection 16003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16003;
+stDiagnostic.sMessage := 'Point deletion requires idle loaded database, no edit and ID 1..10';
 END_IF
-IF _points[nId].id <> nId THEN RETURN;
+RETURN;
+END_IF
+IF _points[nId].id <> nId THEN
+// Rejection 16004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16004;
+stDiagnostic.sMessage := 'Requested point ID does not exist';
+END_IF
+RETURN;
 END_IF
 _points[nId]                          := empty;
 nPointCount                           := nPointCount - 1;
@@ -247,23 +551,30 @@ DeleteById := TRUE;
     </Method>
     <Method Name="DeleteSelected" Id="{c90a9d0f-f011-4544-a24b-000000000004}" FolderPath="02_Database\">
       <Declaration><![CDATA[METHOD PUBLIC DeleteSelected : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[DeleteSelected := DeleteById(_selectedId);
+        <ST><![CDATA[DeleteSelected := DeleteById(_selectedId, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="EditSelected" Id="{c90a9d0f-f011-4544-a24b-000000000003}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC EditSelected : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[EditSelected := BeginEdit(_selectedId);
+        <ST><![CDATA[EditSelected := BeginEdit(_selectedId, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="ExportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000d}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC ExportSnapshot : BOOL
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     aPoints : ARRAY[1..10] OF ST_StoredPoint;
 END_VAR
 
@@ -272,7 +583,18 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _editing THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _editing THEN
+// Rejection 16005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16005;
+stDiagnostic.sMessage := 'Snapshot export is unavailable while an edit is active';
+END_IF
+RETURN;
 END_IF
 FOR idx := 1 TO 10 DO aPoints[idx] := _points[idx];
 END_FOR
@@ -291,7 +613,9 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[FOR i := 1 TO 10 DO
+        <ST><![CDATA[// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+FOR i := 1 TO 10 DO
     IF (_points[i].id <> 0) AND (_points[i].name = sName) THEN FindIndex := i;
         RETURN;
     END_IF
@@ -306,7 +630,11 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _editing THEN RETURN;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+IF NOT _editing THEN // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 stPoint := _edit;
 GetEdit := TRUE;
@@ -320,7 +648,10 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (nId >= 1) AND (nId <= 10) THEN GetPoint := _points[nId];
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+IF (nId >= 1) AND (nId <= 10) THEN GetPoint := _points[nId];
 END_IF
 ]]></ST>
       </Implementation>
@@ -332,7 +663,9 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[HasPoint := FindIndex(sName) <> 0;
+        <ST><![CDATA[// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+HasPoint := FindIndex(sName) <> 0;
 ]]></ST>
       </Implementation>
     </Method>
@@ -346,21 +679,61 @@ VAR
     idx, j : UINT;
     count  : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _editing OR (bFileBusy AND (_state <> 60)) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _editing OR (bFileBusy AND (_state <> 60)) THEN
+// Rejection 16006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16006;
+stDiagnostic.sMessage := 'Snapshot import is blocked by an edit or unrelated file transaction';
+END_IF
+RETURN;
 END_IF
 FOR idx := 1 TO 10 DO
     IF aPoints[idx].id <> 0 THEN
         IF (aPoints[idx].id <> UINT_TO_DINT(idx)) OR NOT ValidName(aPoints[idx].name)
-            OR (aPoints[idx].pose_kind <> 'POSE_3D') OR (aPoints[idx].ref_frame = E_RefFrame.TRF) THEN RETURN;
+            OR (aPoints[idx].pose_kind <> 'POSE_3D') OR (aPoints[idx].ref_frame = E_RefFrame.TRF) THEN
+// Rejection 16007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16007;
+stDiagnostic.sMessage := 'Imported point must match its slot, have a valid name, POSE_3D kind and supported frame';
+END_IF
+RETURN;
         END_IF
         IF NOT ValidCoordinate(aPoints[idx].x) OR NOT ValidCoordinate(aPoints[idx].y)
             OR NOT ValidCoordinate(aPoints[idx].z) OR NOT ValidCoordinate(aPoints[idx].rx)
-            OR NOT ValidCoordinate(aPoints[idx].ry) OR NOT ValidCoordinate(aPoints[idx].rz) THEN RETURN;
+            OR NOT ValidCoordinate(aPoints[idx].ry) OR NOT ValidCoordinate(aPoints[idx].rz) THEN
+// Rejection 16008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16008;
+stDiagnostic.sMessage := 'Imported point contains non-finite or out-of-range coordinates';
+END_IF
+RETURN;
+        END_IF
+        IF NOT ValidJointData(aPoints[idx]) THEN
+            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+            stDiagnostic.nDeviceCode := 16149;
+            stDiagnostic.sMessage := 'Invalid joint mode, missing joint reference or non-finite/out-of-range joint data'; RETURN;
         END_IF
         FOR j := 1 TO 10 DO IF (j <> idx) AND (aPoints[j].id <> 0) AND (aPoints[j].name
-                    = aPoints[idx].name) THEN RETURN;
+                    = aPoints[idx].name) THEN
+// Rejection 16009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16009;
+stDiagnostic.sMessage := 'Imported point names must be unique';
+END_IF
+RETURN;
             END_IF END_FOR
         count := count + 1;
     END_IF
@@ -378,15 +751,36 @@ ImportSnapshot := TRUE;
 VAR_INPUT
     sName : STRING(80);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[Initialise := E_Result.FAILURE;
-IF bFileBusy OR (_handle <> 0) OR _editing OR _dirty OR NOT IsValidDatabaseName(sName) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+Initialise := E_Result.FAILURE;
+IF bFileBusy OR (_handle <> 0) OR _editing OR _dirty OR NOT IsValidDatabaseName(sName) THEN
+// Rejection 16010: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16010;
+stDiagnostic.sMessage := 'Point database initialisation requires idle file service, no open handle, no dirty/edit state and a valid database name';
+END_IF
+RETURN;
 END_IF
 _settingsName := sName;
 IF SET <> 0 THEN
     _path := ResolveSettingsPath();
-    IF _path = '' THEN RETURN; END_IF
+    IF _path = '' THEN
+// Rejection 16011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16011;
+stDiagnostic.sMessage := 'Point database directory/filename settings cannot resolve a valid path';
+END_IF
+RETURN; END_IF
 ELSE
     _path := CONCAT(CONCAT('C:\Users\Public\Documents\', sName), '_saved_points.txt');
 END_IF
@@ -406,9 +800,13 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IsValidDatabaseName := FALSE;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+IsValidDatabaseName := FALSE;
 IF (sValue = '') OR (sValue = '.') OR (sValue = '..') THEN
-    RETURN;
+    // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 IF (FIND(sValue, '\') <> 0)
     OR (FIND(sValue, '/') <> 0)
@@ -421,7 +819,8 @@ IF (FIND(sValue, '\') <> 0)
     OR (FIND(sValue, '|') <> 0)
     OR (RIGHT(sValue, 1) = '.')
     OR (RIGHT(sValue, 1) = ' ') THEN
-    RETURN;
+    // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 
 IsValidDatabaseName := TRUE;
@@ -446,10 +845,14 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IsValidLrealText := FALSE;
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+IsValidLrealText := FALSE;
 nLength          := INT_TO_UINT(LEN(sValue));
 IF nLength = 0 THEN
-    RETURN;
+    // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 
 FOR i := 1 TO nLength DO
@@ -467,21 +870,25 @@ FOR i := 1 TO nLength DO
         ELSIF bExponentSignAllowed THEN
             bExponentSignAllowed := FALSE;
         ELSE
-            RETURN;
+            // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
         END_IF
     ELSIF sChar = '.' THEN
         IF bDecimalPoint OR bExponent THEN
-            RETURN;
+            // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
         END_IF
         bDecimalPoint := TRUE;
     ELSIF (sChar = 'E') OR (sChar = 'e') THEN
         IF bExponent OR NOT bMantissaDigit THEN
-            RETURN;
+            // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
         END_IF
         bExponent            := TRUE;
         bExponentSignAllowed := TRUE;
     ELSE
-        RETURN;
+        // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 
@@ -500,23 +907,49 @@ VAR
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     LoadedTarget : ST_Target;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[idx  := FindIndex(sName);
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+idx  := FindIndex(sName);
 Load := E_Result.FAILURE;
-IF idx = 0 THEN RETURN;
+IF idx = 0 THEN
+// Rejection 16012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16012;
+stDiagnostic.sMessage := 'Requested point name does not exist';
 END_IF
-Load := LoadById(UINT_TO_DINT(idx), LoadedTarget => LoadedTarget);
+RETURN;
+END_IF
+Load := LoadById(UINT_TO_DINT(idx), LoadedTarget => LoadedTarget, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="LoadAllFromFile" Id="{b752a6c1-9b7e-4b21-9ef3-000000000009}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC LoadAllFromFile : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR (_handle <> 0) OR _editing OR _dirty OR (_path = '') THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR (_handle <> 0) OR _editing OR _dirty OR (_path = '') THEN
+// Rejection 16015: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16015;
+stDiagnostic.sMessage := 'File load requires idle file service, closed handle, no edit/dirty state and a configured path';
+END_IF
+RETURN;
 END_IF
 _autoLoadPending := FALSE;
 _write           := FALSE;
@@ -543,16 +976,38 @@ VAR
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     LoadedTarget : ST_Target;
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[LoadById     := E_Result.FAILURE;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+LoadById     := E_Result.FAILURE;
 LoadedTarget := empty;
-IF (nId < 1) OR (nId > 10) THEN RETURN;
+IF (nId < 1) OR (nId > 10) THEN
+// Rejection 16013: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16013;
+stDiagnostic.sMessage := 'Point load ID must be 1..10';
 END_IF
-IF _points[nId].id <> nId THEN RETURN;
+RETURN;
 END_IF
+IF _points[nId].id <> nId THEN
+// Rejection 16014: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16014;
+stDiagnostic.sMessage := 'Requested point load ID does not exist';
+END_IF
+RETURN;
+END_IF
+LoadedTarget.stJoints := _points[nId].stJoints;
+LoadedTarget.bJointsValid := _points[nId].bJointsValid;
+LoadedTarget.eJointMode := _points[nId].eJointMode;
 LoadedTarget.ref_frame  := _points[nId].ref_frame;
 LoadedTarget.pose.x     := _points[nId].x;
 LoadedTarget.pose.y     := _points[nId].y;
@@ -568,80 +1023,367 @@ LoadById                := E_Result.SUCCESS;
       <Declaration><![CDATA[METHOD PRIVATE ParseLoadBuffer : BOOL
 VAR
     sField        : STRING(255);
-    bEnd, legacy  : BOOL;
+    bEnd, legacy, extended : BOOL;
+    column : INT;
+    expected : STRING(20);
     p             : ST_StoredPoint;
     idx, j, frame : DINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[_cursor := 0;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_cursor := 0;
 FOR idx := 1 TO 10 DO _candidatePoints[idx] := _emptyPoint;
 END_FOR
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16100: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16100;
+stDiagnostic.sMessage := 'CSV header is truncated before id';
 END_IF
-IF sField <> 'id' OR bEnd THEN RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+RETURN;
 END_IF
-IF sField <> 'name' OR bEnd THEN RETURN;
+IF sField <> 'id' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16101: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16101;
+stDiagnostic.sMessage := 'CSV header expected id with correct separator';
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
 END_IF
-IF sField <> 'pose_kind' OR bEnd THEN RETURN;
+RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16102: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16102;
+stDiagnostic.sMessage := 'CSV header is truncated before name';
 END_IF
-IF (sField <> 'ref_frame' AND sField <> 'frame_id') OR bEnd THEN RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+RETURN;
 END_IF
-IF sField <> 'x' OR bEnd THEN RETURN;
+IF sField <> 'name' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16103: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16103;
+stDiagnostic.sMessage := 'CSV header expected name with correct separator';
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
 END_IF
-IF sField <> 'y' OR bEnd THEN RETURN;
+RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16104: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16104;
+stDiagnostic.sMessage := 'CSV header is truncated before pose_kind';
 END_IF
-IF sField <> 'z' OR bEnd THEN RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+RETURN;
 END_IF
-IF sField <> 'rx' OR bEnd THEN RETURN;
+IF sField <> 'pose_kind' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16105;
+stDiagnostic.sMessage := 'CSV header expected pose_kind with correct separator';
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
 END_IF
-IF sField <> 'ry' OR bEnd THEN RETURN;
+RETURN;
 END_IF
-IF NOT ReadField(sField => sField, bEnd => bEnd) THEN RETURN;
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16106: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16106;
+stDiagnostic.sMessage := 'CSV header is truncated before ref_frame/frame_id';
 END_IF
-IF sField <> 'rz' THEN RETURN;
+END_IF
+RETURN;
+END_IF
+IF (sField <> 'ref_frame' AND sField <> 'frame_id') OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16107: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16107;
+stDiagnostic.sMessage := 'CSV header expected ref_frame/frame_id with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16108: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16108;
+stDiagnostic.sMessage := 'CSV header is truncated before x';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'x' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16109: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16109;
+stDiagnostic.sMessage := 'CSV header expected x with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16110: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16110;
+stDiagnostic.sMessage := 'CSV header is truncated before y';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'y' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16111: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16111;
+stDiagnostic.sMessage := 'CSV header expected y with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16112: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16112;
+stDiagnostic.sMessage := 'CSV header is truncated before z';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'z' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16113: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16113;
+stDiagnostic.sMessage := 'CSV header expected z with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16114: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16114;
+stDiagnostic.sMessage := 'CSV header is truncated before rx';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'rx' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16115: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16115;
+stDiagnostic.sMessage := 'CSV header expected rx with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16116: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16116;
+stDiagnostic.sMessage := 'CSV header is truncated before ry';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'ry' OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16117: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16117;
+stDiagnostic.sMessage := 'CSV header expected ry with correct separator';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16118: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16118;
+stDiagnostic.sMessage := 'CSV header is truncated before rz';
+END_IF
+END_IF
+RETURN;
+END_IF
+IF sField <> 'rz' THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16119: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16119;
+stDiagnostic.sMessage := 'CSV header expected rz with correct separator';
+END_IF
+END_IF
+RETURN;
 END_IF
 legacy := bEnd;
 IF NOT legacy THEN
-    IF NOT ReadField(sField => sField, bEnd => bEnd) OR (sField <> 'unit_version') OR NOT bEnd THEN RETURN;
+    IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) OR (sField <> 'unit_version') THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16120: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16120;
+stDiagnostic.sMessage := 'CSV header requires unit_version after rz';
+END_IF
+END_IF
+RETURN;
     END_IF
+END_IF
+extended := NOT legacy AND NOT bEnd;
+IF extended THEN
+    FOR column := 1 TO 8 DO
+        CASE column OF
+            1: expected := 'joints_valid';
+            2: expected := 'j1'; 3: expected := 'j2'; 4: expected := 'j3';
+            5: expected := 'j4'; 6: expected := 'j5'; 7: expected := 'j6';
+            8: expected := 'joint_mode';
+        END_CASE
+        IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+        IF (sField <> expected) OR (bEnd <> (column = 8)) THEN
+            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+            stDiagnostic.nDeviceCode := 16145;
+            stDiagnostic.sMessage := 'Extended CSV joint header is incomplete or invalid'; RETURN;
+        END_IF
+    END_FOR
 END_IF
 WHILE _cursor < _size DO
     p := _emptyPoint;
     IF NOT ReadField(sField => sField,
-                     bEnd   => bEnd) OR bEnd OR (LEN(sField) > 2) OR (LEN(sField) = 0) THEN RETURN;
+                     bEnd   => bEnd, stDiagnostic => stDiagnostic) OR bEnd OR (LEN(sField) > 2) OR (LEN(sField) = 0) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16121: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16121;
+stDiagnostic.sMessage := 'Point ID field is missing, empty, too long or has a wrong separator';
+END_IF
+END_IF
+RETURN;
     END_IF
-    FOR j := 1 TO LEN(sField) DO IF FIND('0123456789', MID(sField, 1, DINT_TO_INT(j))) = 0 THEN RETURN;
+    FOR j := 1 TO LEN(sField) DO IF FIND('0123456789', MID(sField, 1, DINT_TO_INT(j))) = 0 THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16122: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16122;
+stDiagnostic.sMessage := 'Point ID must contain decimal digits only';
+END_IF
+END_IF
+RETURN;
         END_IF END_FOR
     p.id := STRING_TO_DINT(sField);
-    IF (p.id < 1) OR (p.id > 10) THEN RETURN;
+    IF (p.id < 1) OR (p.id > 10) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16123: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16123;
+stDiagnostic.sMessage := 'Point ID is outside 1..10';
+END_IF
+END_IF
+RETURN;
     END_IF
-    IF _candidatePoints[p.id].id <> 0 THEN RETURN;
+    IF _candidatePoints[p.id].id <> 0 THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16124: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16124;
+stDiagnostic.sMessage := 'Duplicate point ID in CSV';
+END_IF
+END_IF
+RETURN;
     END_IF
-    IF NOT ReadField(sField => sField, bEnd => bEnd) OR bEnd OR (LEN(sField) > 80) THEN RETURN;
+    IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) OR bEnd OR (LEN(sField) > 80) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16125: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16125;
+stDiagnostic.sMessage := 'Point name field is missing, exceeds 80 characters or has wrong separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.name := sField;
-    IF NOT ValidName(p.name) THEN RETURN;
+    IF NOT ValidName(p.name) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16126: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16126;
+stDiagnostic.sMessage := 'Invalid point name in CSV';
+END_IF
+END_IF
+RETURN;
     END_IF
-    IF NOT ReadField(sField => sField, bEnd => bEnd) OR bEnd OR (sField <> 'POSE_3D') THEN RETURN;
+    IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) OR bEnd OR (sField <> 'POSE_3D') THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16127: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16127;
+stDiagnostic.sMessage := 'CSV pose_kind must be POSE_3D';
+END_IF
+END_IF
+RETURN;
     END_IF p.pose_kind := sField;
-    IF NOT ReadField(sField => sField, bEnd => bEnd) OR bEnd THEN RETURN;
+    IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16128: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16128;
+stDiagnostic.sMessage := 'CSV reference frame field is missing';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF sField = '0' THEN
         p.ref_frame := E_RefFrame.BRF;
@@ -649,59 +1391,237 @@ WHILE _cursor < _size DO
         p.ref_frame := E_RefFrame.WRF;
     ELSIF sField = '3' THEN
         p.ref_frame := E_RefFrame.CRF;
-    ELSE RETURN;
+    ELSE
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16129: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16129;
+stDiagnostic.sMessage := 'CSV reference frame must be BRF(0), WRF(1) or CRF(3)';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN RETURN;
+                     bEnd => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16130: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16130;
+stDiagnostic.sMessage := 'CSV x must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.x := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.x) THEN RETURN;
+    IF NOT ValidCoordinate(p.x) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16131: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16131;
+stDiagnostic.sMessage := 'CSV x must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN RETURN;
+                     bEnd => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16132: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16132;
+stDiagnostic.sMessage := 'CSV y must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.y := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.y) THEN RETURN;
+    IF NOT ValidCoordinate(p.y) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16133: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16133;
+stDiagnostic.sMessage := 'CSV y must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN RETURN;
+                     bEnd => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16134: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16134;
+stDiagnostic.sMessage := 'CSV z must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.z := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.z) THEN RETURN;
+    IF NOT ValidCoordinate(p.z) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16135: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16135;
+stDiagnostic.sMessage := 'CSV z must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN RETURN;
+                     bEnd => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16136: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16136;
+stDiagnostic.sMessage := 'CSV rx must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.rx := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.rx) THEN RETURN;
+    IF NOT ValidCoordinate(p.rx) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16137: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16137;
+stDiagnostic.sMessage := 'CSV rx must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN RETURN;
+                     bEnd => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) OR bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16138: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16138;
+stDiagnostic.sMessage := 'CSV ry must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.ry := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.ry) THEN RETURN;
+    IF NOT ValidCoordinate(p.ry) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16139: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16139;
+stDiagnostic.sMessage := 'CSV ry must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF NOT ReadField(sField => sField,
-                     bEnd   => bEnd) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) THEN RETURN;
+                     bEnd   => bEnd, stDiagnostic => stDiagnostic) OR NOT IsValidLrealText(sField) OR (LEN(sField) > 40) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16140: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16140;
+stDiagnostic.sMessage := 'CSV rz must contain a valid number of at most 40 characters with correct separator';
+END_IF
+END_IF
+RETURN;
     END_IF
     p.rz := STRING_TO_LREAL(sField);
-    IF NOT ValidCoordinate(p.rz) THEN RETURN;
+    IF NOT ValidCoordinate(p.rz) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16141: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16141;
+stDiagnostic.sMessage := 'CSV rz must be finite and within the supported coordinate range';
+END_IF
+END_IF
+RETURN;
     END_IF
     IF legacy THEN
-        IF NOT bEnd THEN RETURN;
+        IF NOT bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16142: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16142;
+stDiagnostic.sMessage := 'Legacy CSV row must end after rz';
+END_IF
+END_IF
+RETURN;
         END_IF
         p.x := p.x * 1000.0;
         p.y := p.y * 1000.0;
         p.z := p.z * 1000.0;
     ELSE
-        IF bEnd THEN RETURN;
+        IF bEnd THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16143: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16143;
+stDiagnostic.sMessage := 'Versioned CSV row must contain unit_version after rz';
+END_IF
+END_IF
+RETURN;
         END_IF
-        IF NOT ReadField(sField => sField, bEnd => bEnd) OR NOT bEnd OR (sField <> 'mm_rad_v1') THEN RETURN;
+        IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) OR (bEnd = extended) OR ((NOT extended OR (sField <> 'mm_rad_v3')) AND (extended OR (sField <> 'mm_rad_v1'))) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 16144: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16144;
+stDiagnostic.sMessage := 'CSV unit marker and column layout must match mm_rad_v1 or mm_rad_v3';
+END_IF
+END_IF
+RETURN;
         END_IF
+    END_IF
+    IF extended THEN
+        FOR column := 1 TO 8 DO
+            IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+            IF (bEnd <> (column = 8)) OR NOT IsValidLrealText(sField) THEN
+                stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+                stDiagnostic.nDeviceCode := 16146;
+                stDiagnostic.sMessage := 'Extended CSV joint data is incomplete or nonnumeric'; RETURN;
+            END_IF
+            CASE column OF
+                1:
+                    IF (sField <> '0') AND (sField <> '1') THEN
+                        stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+                        stDiagnostic.nDeviceCode := 16147;
+                        stDiagnostic.sMessage := 'joints_valid must be 0 or 1'; RETURN;
+                    END_IF
+                    p.bJointsValid := sField = '1';
+                2: p.stJoints.joint1 := STRING_TO_LREAL(sField);
+                3: p.stJoints.joint2 := STRING_TO_LREAL(sField);
+                4: p.stJoints.joint3 := STRING_TO_LREAL(sField);
+                5: p.stJoints.joint4 := STRING_TO_LREAL(sField);
+                6: p.stJoints.joint5 := STRING_TO_LREAL(sField);
+                7: p.stJoints.joint6 := STRING_TO_LREAL(sField);
+                8:
+                    IF sField = '0' THEN p.eJointMode := E_JointTargetMode.Automatic;
+                        ELSIF sField = '1' THEN p.eJointMode := E_JointTargetMode.PreferStored;
+                        ELSIF sField = '2' THEN p.eJointMode := E_JointTargetMode.ExplicitJoints;
+                        ELSE
+                            stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+                            stDiagnostic.nDeviceCode := 16148;
+                            stDiagnostic.sMessage := 'Unknown joint_mode; expected 0, 1 or 2'; RETURN;
+                    END_IF
+            END_CASE
+        END_FOR
     END_IF
     _candidatePoints[p.id] := p;
 END_WHILE
-ParseLoadBuffer := ImportSnapshot(_candidatePoints);
+ParseLoadBuffer := ImportSnapshot(_candidatePoints, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -716,10 +1636,24 @@ VAR
     idx, n : UDINT;
     pText  : POINTER TO BYTE;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[n := INT_TO_UDINT(LEN(sField));
-IF _size + n + 2 > SIZEOF(_buffer) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+n := INT_TO_UDINT(LEN(sField));
+IF _size + n + 2 > SIZEOF(_buffer) THEN
+// Rejection 16016: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16016;
+stDiagnostic.sMessage := 'CSV serialisation exceeds the fixed file buffer capacity';
+END_IF
+RETURN;
 END_IF
 pText                 := ADR(sField);
 IF n > 0 THEN FOR idx := 0 TO n - 1 DO _buffer[_size] := pText[idx];
@@ -738,6 +1672,7 @@ PutField := TRUE;
     <Method Name="ReadField" Id="{b752a6c1-9b7e-4b21-9ef3-000000000007}" FolderPath="05_Serialization\">
       <Declaration><![CDATA[METHOD PRIVATE ReadField : BOOL
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     sField : STRING(255);
     bEnd   : BOOL;
 END_VAR
@@ -750,11 +1685,22 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[sField := '';
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+sField := '';
 bEnd   := FALSE;
 n      := 0;
 pText  := ADR(sField);
-IF _cursor >= _size THEN RETURN;
+IF _cursor >= _size THEN
+// Rejection 16017: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16017;
+stDiagnostic.sMessage := 'CSV field is missing at end of buffer';
+END_IF
+RETURN;
 END_IF
 quoted                 := _buffer[_cursor] = 34;
 IF quoted THEN _cursor := _cursor + 1;
@@ -765,9 +1711,23 @@ WHILE _cursor < _size DO
     IF quoted AND NOT closed AND (ch = 34) THEN closed := TRUE;
     ELSIF (NOT quoted OR closed) AND (ch = 59 OR ch = 13 OR ch = 10) THEN
         IF ch = 13 THEN
-            IF _cursor >= _size THEN RETURN;
+            IF _cursor >= _size THEN
+// Rejection 16018: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16018;
+stDiagnostic.sMessage := 'CSV carriage return has no following line feed';
+END_IF
+RETURN;
             END_IF
-            IF _buffer[_cursor] <> 10 THEN RETURN;
+            IF _buffer[_cursor] <> 10 THEN
+// Rejection 16019: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16019;
+stDiagnostic.sMessage := 'CSV carriage return must be followed by line feed';
+END_IF
+RETURN;
             END_IF
             _cursor := _cursor + 1;
         END_IF
@@ -776,12 +1736,25 @@ WHILE _cursor < _size DO
         ReadField := TRUE;
         RETURN;
     ELSE
-        IF closed OR (ch < 32) OR (ch = 34) OR (n >= 255) THEN RETURN;
+        IF closed OR (ch < 32) OR (ch = 34) OR (n >= 255) THEN
+// Rejection 16020: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16020;
+stDiagnostic.sMessage := 'CSV field contains invalid quote/control character or exceeds 255 bytes';
+END_IF
+RETURN;
         END_IF
         pText[n] := ch;
         n        := n + 1;
     END_IF
 END_WHILE
+// Rejection 16048: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16048;
+stDiagnostic.sMessage := 'CSV field is unterminated at end of buffer';
+END_IF
 ]]></ST>
       </Implementation>
     </Method>
@@ -826,12 +1799,33 @@ END_VAR
 VAR
     idx : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR NOT _editing OR NOT ValidName(sName) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR NOT _editing OR NOT ValidName(sName) THEN
+// Rejection 16021: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16021;
+stDiagnostic.sMessage := 'Rename requires idle file service, active edit and a valid name';
+END_IF
+RETURN;
 END_IF
 idx := FindIndex(sName);
-IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN RETURN;
+IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN
+// Rejection 16022: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16022;
+stDiagnostic.sMessage := 'Point name is already used by another point';
+END_IF
+RETURN;
 END_IF
 _edit.name := sName;
 RefreshSelection();
@@ -845,20 +1839,48 @@ VAR_INPUT
     stPose : ST_Pose;
     eFrame : E_RefFrame;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _editing OR NOT F_IsFinitePose(stPose) OR (eFrame = E_RefFrame.TRF) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _editing OR NOT F_IsFinitePose(stPose) OR (eFrame = E_RefFrame.TRF) THEN
+// Rejection 16023: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16023;
+stDiagnostic.sMessage := 'Replacing pose requires an active edit, finite pose and a supported non-tool frame';
+END_IF
+RETURN;
 END_IF
 _edit.ref_frame := eFrame;
-ReplaceEditPose := Touchup(stPose);
+ReplaceEditPose := Touchup(stPose, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
     <Method Name="RetryFileClose" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000c}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC RetryFileClose : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR (_handle = 0) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR (_handle = 0) THEN
+// Rejection 16024: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16024;
+stDiagnostic.sMessage := 'Retry close requires idle file service and an unresolved open handle';
+END_IF
+RETURN;
 END_IF
 _failed        := TRUE;
 _closeRetries  := 0;
@@ -870,13 +1892,34 @@ RetryFileClose := TRUE;
     </Method>
     <Method Name="RetryPersistence" Id="{c90a9d0f-f011-4544-a24b-000000000006}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC RetryPersistence : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR (_handle <> 0) OR (_path = '') THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR (_handle <> 0) OR (_path = '') THEN
+// Rejection 16025: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16025;
+stDiagnostic.sMessage := 'Persistence retry requires idle file service, closed handle and a configured path';
 END_IF
-IF _databaseLoaded THEN IF NOT _dirty THEN RETURN;
-    END_IF RetryPersistence := SaveAllToFile();
-ELSE RetryPersistence := LoadAllFromFile();
+RETURN;
+END_IF
+IF _databaseLoaded THEN IF NOT _dirty THEN
+// Rejection 16026: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16026;
+stDiagnostic.sMessage := 'No dirty point data exists to persist';
+END_IF
+RETURN;
+    END_IF RetryPersistence := SaveAllToFile(stDiagnostic => stDiagnostic);
+ELSE RetryPersistence := LoadAllFromFile(stDiagnostic => stDiagnostic);
 END_IF
 IF RetryPersistence THEN _autoSaveBlocked := FALSE;
 END_IF
@@ -888,16 +1931,49 @@ END_IF
 VAR
     idx : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR NOT _editing OR (_edit.id < 1) OR (_edit.id > 10) OR NOT ValidName(_edit.name) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR NOT _editing OR (_edit.id < 1) OR (_edit.id > 10) OR NOT ValidName(_edit.name) THEN
+// Rejection 16027: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16027;
+stDiagnostic.sMessage := 'Point save requires idle file service, an active edit with ID 1..10 and valid name';
+END_IF
+RETURN;
+END_IF
+IF NOT ValidJointData(_edit) THEN
+    stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    stDiagnostic.nDeviceCode := 16149;
+    stDiagnostic.sMessage := 'Invalid joint mode or joint data'; RETURN;
 END_IF
 IF NOT ValidCoordinate(_edit.x) OR NOT ValidCoordinate(_edit.y) OR NOT ValidCoordinate(_edit.z)
     OR NOT ValidCoordinate(_edit.rx) OR NOT ValidCoordinate(_edit.ry)
-    OR NOT ValidCoordinate(_edit.rz) THEN RETURN;
+    OR NOT ValidCoordinate(_edit.rz) THEN
+// Rejection 16028: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16028;
+stDiagnostic.sMessage := 'Edited point coordinates must be finite and within the stored coordinate range';
+END_IF
+RETURN;
 END_IF
 idx := FindIndex(_edit.name);
-IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN RETURN;
+IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN
+// Rejection 16029: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16029;
+stDiagnostic.sMessage := 'Edited point name is used by another point';
+END_IF
+RETURN;
 END_IF
 IF _points[_edit.id].id = 0 THEN nPointCount := nPointCount + 1;
 END_IF
@@ -912,11 +1988,32 @@ Save := TRUE;
     </Method>
     <Method Name="SaveAllToFile" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000a}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC SaveAllToFile : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bFileBusy OR (_handle <> 0) OR _editing OR (_path = '') OR NOT _databaseLoaded THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bFileBusy OR (_handle <> 0) OR _editing OR (_path = '') OR NOT _databaseLoaded THEN
+// Rejection 16030: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16030;
+stDiagnostic.sMessage := 'File save requires idle file service, closed handle, no edit and a loaded database with configured path';
 END_IF
-IF NOT BuildSaveBuffer(FALSE) THEN RETURN;
+RETURN;
+END_IF
+IF NOT BuildSaveBuffer(FALSE, stDiagnostic => stDiagnostic) THEN
+// Rejection 16031: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16031;
+stDiagnostic.sMessage := 'CSV serialisation failed';
+END_IF
+RETURN;
 END_IF
 _write        := TRUE;
 _createEmpty  := FALSE;
@@ -932,9 +2029,12 @@ SaveAllToFile := TRUE;
     </Method>
     <Method Name="SaveEditedPoint" Id="{b752a6c1-9b7e-4b21-9ef3-00000000000d}" FolderPath="03_Editing\">
       <Declaration><![CDATA[METHOD PUBLIC SaveEditedPoint : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[SaveEditedPoint := Save();
+        <ST><![CDATA[SaveEditedPoint := Save(stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -943,18 +2043,46 @@ SaveAllToFile := TRUE;
 VAR_INPUT
     nId : DINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF _editing OR bFileBusy THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF _editing OR bFileBusy THEN
+// Rejection 16032: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16032;
+stDiagnostic.sMessage := 'Point selection is blocked by editing or an active file transaction';
+END_IF
+RETURN;
 END_IF
 IF nId = 0 THEN _selectedId := 0;
     RefreshSelection();
     SelectPoint := TRUE;
     RETURN;
 END_IF
-IF (nId < 1) OR (nId > 10) THEN RETURN;
+IF (nId < 1) OR (nId > 10) THEN
+// Rejection 16033: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16033;
+stDiagnostic.sMessage := 'Point selection ID must be 0..10';
 END_IF
-IF _points[nId].id <> nId THEN RETURN;
+RETURN;
+END_IF
+IF _points[nId].id <> nId THEN
+// Rejection 16034: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16034;
+stDiagnostic.sMessage := 'Selected point ID does not exist';
+END_IF
+RETURN;
 END_IF
 _selectedId := nId;
 RefreshSelection();
@@ -986,7 +2114,8 @@ IF (SET <> 0) AND NOT bFileBusy AND (_handle = 0) AND NOT _editing AND NOT _dirt
     proposedPath := ResolveSettingsPath();
     IF proposedPath = '' THEN
         bFileError := TRUE;
-        sLastOperation := 'Invalid point file settings';
+        RecordFileFailure(16301, 'Point database filename/directory settings are invalid');
+        sLastOperation := _fileDiagnostic.sMessage;
         RETURN;
     END_IF
     IF proposedPath <> _path THEN
@@ -998,12 +2127,12 @@ IF (SET <> 0) AND NOT bFileBusy AND (_handle = 0) AND NOT _editing AND NOT _dirt
 END_IF
 IF NOT bFileBusy THEN
     IF _autoLoadPending THEN
-        IF NOT LoadAllFromFile() THEN RETURN;
+        IF NOT LoadAllFromFile(stDiagnostic => _fileDiagnostic) THEN RETURN;
         END_IF
     ELSIF ReadAutoPersist() AND _dirty AND _databaseLoaded AND NOT _autoSaveBlocked AND NOT _editing THEN
-        IF NOT SaveAllToFile() THEN _autoSaveBlocked := TRUE;
+        IF NOT SaveAllToFile(stDiagnostic => _fileDiagnostic) THEN _autoSaveBlocked := TRUE;
             bFileError     := TRUE;
-            sLastOperation := 'Automatic save could not start';
+            sLastOperation := _fileDiagnostic.sMessage;
         END_IF
     END_IF
     RETURN;
@@ -1023,9 +2152,10 @@ CASE _state OF
         END_IF
         IF _open.bError THEN
             nFileError := _open.nErrId;
+            RecordFileFailure(16302, CONCAT('Point file open failed; native code ', UDINT_TO_STRING(_open.nErrId)));
             _open(bExecute := FALSE);
             IF NOT _write AND (nFileError = 16#70C) THEN
-                IF NOT BuildSaveBuffer(TRUE) THEN _failed := TRUE;
+                IF NOT BuildSaveBuffer(TRUE, stDiagnostic => _fileDiagnostic) THEN _failed := TRUE;
                     _state := 90;
                 ELSE _write := TRUE;
                     _createEmpty := TRUE;
@@ -1052,6 +2182,7 @@ CASE _state OF
         END_IF
         IF _read.bError THEN _failed := TRUE;
             nFileError := _read.nErrId;
+            RecordFileFailure(16303, CONCAT('Point file read failed; native code ', UDINT_TO_STRING(_read.nErrId)));
             _state     := 50;
         ELSE _size := _read.cbRead;
             _state := 30;
@@ -1066,8 +2197,10 @@ CASE _state OF
               tTimeout  := T#5S);
         IF _read.bBusy THEN RETURN;
         END_IF
+        IF _read.cbRead <> 0 THEN RecordFileFailure(16306, 'Point file exceeds fixed receive-buffer capacity'); END_IF
         IF _read.bError OR (_read.cbRead <> 0) THEN _failed := TRUE;
             nFileError := _read.nErrId;
+            RecordFileFailure(16303, CONCAT('Point file read failed; native code ', UDINT_TO_STRING(_read.nErrId)));
         END_IF
         _read(bExecute := FALSE);
         _state := 50;
@@ -1080,8 +2213,10 @@ CASE _state OF
                    tTimeout   := T#5S);
         IF _writeFile.bBusy THEN RETURN;
         END_IF
+        IF _writeFile.cbWrite <> _size THEN RecordFileFailure(16307, 'Point file write returned fewer bytes than requested'); END_IF
         IF _writeFile.bError OR (_writeFile.cbWrite <> _size) THEN _failed := TRUE;
             nFileError := _writeFile.nErrId;
+            RecordFileFailure(16304, CONCAT('Point file write failed; native code ', UDINT_TO_STRING(_writeFile.nErrId)));
         END_IF
         _writeFile(bExecute := FALSE);
         _state := 50;
@@ -1092,6 +2227,7 @@ CASE _state OF
         IF _close.bError THEN
             _failed    := TRUE;
             nFileError := _close.nErrId;
+            RecordFileFailure(16305, CONCAT('Point file close failed; native code ', UDINT_TO_STRING(_close.nErrId)));
             _close(bExecute := FALSE);
             _closeRetries                     := _closeRetries + 1;
             IF _closeRetries >= 3 THEN _state := 90;
@@ -1103,8 +2239,8 @@ CASE _state OF
     60:
         IF NOT _failed THEN
             IF _createEmpty THEN FOR idx := 1 TO 10 DO _candidatePoints[idx] := _emptyPoint;
-                END_FOR _failed := NOT ImportSnapshot(_candidatePoints);
-            ELSIF NOT _write THEN _failed := NOT ParseLoadBuffer();
+                END_FOR _failed := NOT ImportSnapshot(_candidatePoints, stDiagnostic => _fileDiagnostic);
+            ELSIF NOT _write THEN _failed := NOT ParseLoadBuffer(stDiagnostic => _fileDiagnostic);
             END_IF
         END_IF
         _state := 90;
@@ -1115,7 +2251,9 @@ CASE _state OF
         _state     := 0;
         IF _failed THEN
             _autoSaveBlocked := TRUE;
-            sLastOperation   := 'Point file transaction failed';
+            sLastOperation := _fileDiagnostic.sMessage;
+            IF LEN(sLastOperation) = 0 THEN sLastOperation := 'Point file transaction failed; native interface supplied no detail'; END_IF
+            MESSENGER.Warning(sSource := MESSENGER.sDefaultSource, Category := 'POINTS', sMessage := _fileDiagnostic.sMessage);
         ELSE
             _databaseLoaded  := TRUE;
             _dirty           := FALSE;
@@ -1124,6 +2262,10 @@ CASE _state OF
             sLastOperation   := 'Point file transaction completed';
         END_IF
         RefreshSelection();
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+RecordFileFailure(38601, 'Unknown point-file driver state; transaction failed'); _failed := TRUE; IF _handle <> 0 THEN _state := 50; ELSE _state := 90; END_IF
 END_CASE
 
 HMI_UpdateStatus();
@@ -1140,25 +2282,63 @@ END_VAR
 VAR
     idx : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF (GetState() <> E_ComponentState.EXECUTING) OR _editing OR (sName = '') OR (stTarget.ref_frame
-    <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF (GetState() <> E_ComponentState.EXECUTING) OR _editing OR (sName = '') OR (stTarget.ref_frame
+    <> E_RefFrame.BRF) OR NOT F_IsFinitePose(stTarget.pose) THEN
+// Rejection 16035: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16035;
+stDiagnostic.sMessage := 'Store measured point requires EXECUTING state, no edit, nonempty name and a finite BRF target';
+END_IF
+RETURN;
 END_IF
 idx := FindIndex(sName);
 IF idx <> 0 THEN
-    IF (_points[idx].ref_frame <> E_RefFrame.BRF) OR (_points[idx].pose_kind <> 'POSE_3D') THEN RETURN;
+    IF (_points[idx].ref_frame <> E_RefFrame.BRF) OR (_points[idx].pose_kind <> 'POSE_3D') THEN
+// Rejection 16036: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16036;
+stDiagnostic.sMessage := 'Existing measured point must use BRF and POSE_3D';
+END_IF
+RETURN;
     END_IF
-    IF NOT BeginEdit(UINT_TO_DINT(idx)) THEN RETURN;
+    IF NOT BeginEdit(UINT_TO_DINT(idx), stDiagnostic => stDiagnostic) THEN
+// Rejection 16037: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16037;
+stDiagnostic.sMessage := 'Measured point could not enter edit mode';
+END_IF
+RETURN;
     END_IF
-    IF NOT Touchup(stTarget.pose) THEN CancelEdit();
+    IF NOT Touchup(stTarget.pose, stDiagnostic => stDiagnostic) THEN CancelEdit();
         RETURN;
     END_IF
 ELSE
-    IF NOT Create(sName, stTarget.pose, E_RefFrame.BRF) THEN RETURN;
+    IF NOT Create(sName, stTarget.pose, E_RefFrame.BRF, stDiagnostic => stDiagnostic) THEN
+// Rejection 16038: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16038;
+stDiagnostic.sMessage := 'Measured point could not create a new slot';
+END_IF
+RETURN;
     END_IF
 END_IF
-StoreMeasuredPoint := Save();
+IF stTarget.bJointsValid THEN
+    IF NOT ReplaceEditJoints(stTarget.stJoints, TRUE, E_JointTargetMode.Automatic, stDiagnostic => stDiagnostic) THEN CancelEdit(); RETURN; END_IF
+END_IF
+StoreMeasuredPoint := Save(stDiagnostic => stDiagnostic);
 IF NOT StoreMeasuredPoint THEN CancelEdit();
 END_IF
 ]]></ST>
@@ -1169,11 +2349,31 @@ END_IF
 VAR_INPUT
     pose : ST_Pose;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[// Pose must already be expressed in the stored reference frame.
-IF bFileBusy OR NOT _editing OR NOT F_IsFinitePose(pose) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// Pose must already be expressed in the stored reference frame.
+IF bFileBusy OR NOT _editing OR NOT F_IsFinitePose(pose) THEN
+// Rejection 16039: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16039;
+stDiagnostic.sMessage := 'Touchup requires idle file service, an active edit and a finite pose in the stored frame';
 END_IF
+RETURN;
+END_IF
+// A new Cartesian measurement cannot certify previous joint feedback.
+_edit.bJointsValid := FALSE;
+_edit.eJointMode := E_JointTargetMode.Automatic;
+_edit.stJoints.joint1 := 0.0; _edit.stJoints.joint2 := 0.0;
+_edit.stJoints.joint3 := 0.0; _edit.stJoints.joint4 := 0.0;
+_edit.stJoints.joint5 := 0.0; _edit.stJoints.joint6 := 0.0;
 _edit.x  := pose.x;
 _edit.y  := pose.y;
 _edit.z  := pose.z;
@@ -1195,19 +2395,47 @@ END_VAR
 VAR
     idx : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT _editing OR bFileBusy OR NOT ValidName(sName) OR NOT F_IsFinitePose(stPose) THEN RETURN;
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT _editing OR bFileBusy OR NOT ValidName(sName) OR NOT F_IsFinitePose(stPose) THEN
+// Rejection 16040: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16040;
+stDiagnostic.sMessage := 'Updating point requires active edit, idle file service, valid name and finite pose';
+END_IF
+RETURN;
 END_IF
 idx := FindIndex(sName);
-IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN RETURN;
+IF (idx <> 0) AND (UINT_TO_DINT(idx) <> _edit.id) THEN
+// Rejection 16041: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16041;
+stDiagnostic.sMessage := 'Updated point name is already used';
+END_IF
+RETURN;
 END_IF
 IF NOT ValidCoordinate(stPose.x) OR NOT ValidCoordinate(stPose.y) OR NOT ValidCoordinate(stPose.z)
     OR NOT ValidCoordinate(stPose.roll) OR NOT ValidCoordinate(stPose.pitch)
-    OR NOT ValidCoordinate(stPose.yaw) THEN RETURN;
+    OR NOT ValidCoordinate(stPose.yaw) THEN
+// Rejection 16042: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16042;
+stDiagnostic.sMessage := 'Updated point coordinates exceed the stored range';
+END_IF
+RETURN;
 END_IF
 _edit.name        := sName;
-UpdateEditedPoint := Touchup(stPose);
+UpdateEditedPoint := Touchup(stPose, stDiagnostic => stDiagnostic);
 ]]></ST>
       </Implementation>
     </Method>
@@ -1218,7 +2446,10 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ValidCoordinate := (x = x) AND (ABS(x) <= 1.0E100);
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+ValidCoordinate := (x = x) AND (ABS(x) <= 1.0E100);
 ]]></ST>
       </Implementation>
     </Method>
@@ -1229,7 +2460,10 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[ValidName := (sName <> '') AND (FIND(sName,
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
+// Requesting mutations/load methods return the invocation-correlated failure.
+ValidName := (sName <> '') AND (FIND(sName,
                                      ';') = 0) AND (FIND(sName,
                                                          '"') = 0) AND (FIND(sName,
                                                                              '$R') = 0) AND (FIND(sName,
@@ -1243,6 +2477,17 @@ END_VAR
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
 HMI_POINTMANAGER_S.bDatabaseReady := bDatabaseReady;
 HMI_POINTMANAGER_S.bUnsavedChanges := bUnsavedChanges;
+HMI_POINTMANAGER_S.stMeasuredJoints := stTeachingFeedback.stJointPosition;
+HMI_POINTMANAGER_S.bMeasuredJointsValid := stTeachingFeedback.bJointFeedbackValid AND bSixAxis;
+HMI_POINTMANAGER_S.bCaptureJointsAllowed := bTeachingAvailable AND stTeachingFeedback.bJointFeedbackValid AND bSixAxis AND bEditActive AND NOT bFileBusy;
+HMI_POINTMANAGER_S.bJointHintSupported := bHintSupported;
+HMI_POINTMANAGER_S.bJointLimitsValid := FALSE;
+IF pJointLimits <> 0 THEN
+ HMI_POINTMANAGER_S.bJointLimitsValid := pJointLimits^.bEnforceJoints;
+ HMI_POINTMANAGER_S.stJointMin := pJointLimits^.stJointMin;
+ HMI_POINTMANAGER_S.stJointMax := pJointLimits^.stJointMax;
+END_IF
+HMI_POINTMANAGER_S.sJointFeedbackReason := stTeachingFeedback.sJointFeedbackReason;
 HMI_POINTMANAGER_S.bEditActive := bEditActive;
 HMI_POINTMANAGER_S.bPersistenceBlocked := bPersistenceBlocked;
 HMI_POINTMANAGER_S.nSelectedPointId := nSelectedPointId;
@@ -1255,6 +2500,7 @@ HMI_POINTMANAGER_S.bFileDone := bFileDone;
 HMI_POINTMANAGER_S.bFileError := bFileError;
 HMI_POINTMANAGER_S.nFileError := nFileError;
 HMI_POINTMANAGER_S.sLastOperation := sLastOperation;
+HMI_POINTMANAGER_S.stFileDiagnostic := _fileDiagnostic;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{8d953f7f-7522-4018-96a6-b47a1d58c279}" FolderPath="HMI\">
@@ -1263,10 +2509,15 @@ VAR
     c : ST_HMI_POINTMANAGER_C;
     req : ST_Request;
 END_VAR
+VAR
+    mailboxDiagnostic : ST_ExecutionError;
+    mailboxRequest : ST_Request;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[c := HMI_POINTMANAGER_C;
 HMI_POINTMANAGER_C.bSelect := FALSE;
 HMI_POINTMANAGER_C.bCreate := FALSE;
+HMI_POINTMANAGER_C.bCaptureJoints := FALSE;
 HMI_POINTMANAGER_C.bEdit := FALSE;
 HMI_POINTMANAGER_C.bUpdateEdit := FALSE;
 HMI_POINTMANAGER_C.bCancelEdit := FALSE;
@@ -1275,16 +2526,65 @@ HMI_POINTMANAGER_C.bDelete := FALSE;
 HMI_POINTMANAGER_C.bLoadFile := FALSE;
 HMI_POINTMANAGER_C.bSaveFile := FALSE;
 HMI_ReadControl := SUPER^.HMI_ReadControl();
+IF NOT HMI_ReadControl AND (c.bCaptureJoints OR c.bSelect OR c.bCreate OR c.bEdit OR c.bUpdateEdit OR c.bCancelEdit OR c.bSave OR c.bDelete OR c.bLoadFile OR c.bSaveFile) THEN
+    IF NOT HMI_ControlPermitted() THEN
+// Rejection 29003: first violated prerequisite; returned through mailboxDiagnostic.
+mailboxDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
+mailboxDiagnostic.nDeviceCode := 29003;
+mailboxDiagnostic.sMessage := 'HMI control is disabled, not set up or caller ownership is not authorized';
+HMI_RecordRejection(c.nRequestId, 'FB_F2_PointManager', mailboxDiagnostic);
+HMI_POINTMANAGER_S.bLastAccepted := FALSE;
+HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    IF NOT HMI_NewRequest(c.nRequestId, 0, req => mailboxRequest, stDiagnostic => mailboxDiagnostic) THEN
+HMI_POINTMANAGER_S.bLastAccepted := FALSE;
+        HMI_ReadControl := TRUE; RETURN; END_IF
+END_IF
+
+IF c.bCaptureJoints OR c.bSelect OR c.bCreate OR c.bEdit OR c.bUpdateEdit OR c.bSave OR c.bDelete OR c.bLoadFile OR c.bSaveFile OR c.bCancelEdit THEN
+    IF (c.nRequestId = 0) OR (c.nRequestId <= HMI_POINTMANAGER_S.nLastControlRequestId) THEN
+        // Duplicate mailbox requests are not executed or logged again.
+        HMI_POINTMANAGER_S.bLastAccepted := FALSE;
+        IF c.nRequestId = 0 THEN
+// Rejection 16400: first violated prerequisite; returned through HMI_POINTMANAGER_S.stControlDiagnostic.
+HMI_POINTMANAGER_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+HMI_POINTMANAGER_S.stControlDiagnostic.nDeviceCode := 16400;
+HMI_POINTMANAGER_S.stControlDiagnostic.sMessage := 'Point HMI control requires a fresh nonzero request ID';
+        END_IF
+        HMI_ReadControl := TRUE; RETURN;
+    END_IF
+    HMI_POINTMANAGER_S.nLastControlRequestId := c.nRequestId;
+    HMI_POINTMANAGER_S.bLastAccepted := FALSE;
+    HMI_POINTMANAGER_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_POINTMANAGER_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_POINTMANAGER_S.stControlDiagnostic.sMessage := '';
+END_IF
+
+IF c.nRequestId > HMI_COMPONENT_S.nDiagnosticRequestId THEN
+    HMI_COMPONENT_S.nDiagnosticRequestId := c.nRequestId;
+    HMI_COMPONENT_S.sDiagnosticAction := 'FB_F2_PointManager';
+    HMI_COMPONENT_S.stControlDiagnostic.eCode := E_ExecutionError.NONE;
+    HMI_COMPONENT_S.stControlDiagnostic.nDeviceCode := 0;
+    HMI_COMPONENT_S.stControlDiagnostic.sMessage := '';
+END_IF
 IF NOT HMI_ControlPermitted() OR HMI_ReadControl THEN RETURN; END_IF
-IF c.bCancelEdit THEN CancelEdit(); HMI_POINTMANAGER_S.bLastAccepted := TRUE;
-ELSIF c.bSelect THEN HMI_POINTMANAGER_S.bLastAccepted := SelectPoint(c.nSelectedPointId);
-ELSIF c.bCreate THEN HMI_POINTMANAGER_S.bLastAccepted := Create(c.sName, c.stPose, c.eFrame);
-ELSIF c.bEdit THEN HMI_POINTMANAGER_S.bLastAccepted := EditSelected();
-ELSIF c.bUpdateEdit THEN HMI_POINTMANAGER_S.bLastAccepted := UpdateEditedPoint(c.sName, c.stPose);
-ELSIF c.bSave THEN HMI_POINTMANAGER_S.bLastAccepted := SaveEditedPoint();
-ELSIF c.bDelete THEN HMI_POINTMANAGER_S.bLastAccepted := DeleteSelected();
-ELSIF c.bLoadFile THEN HMI_POINTMANAGER_S.bLastAccepted := LoadAllFromFile();
-ELSIF c.bSaveFile THEN HMI_POINTMANAGER_S.bLastAccepted := SaveAllToFile();
+IF (c.bUpdateEdit OR c.bSave OR c.bCaptureJoints) AND ((NOT _editing) OR (c.nEditedPointId <> _edit.id)) THEN
+ HMI_POINTMANAGER_S.stControlDiagnostic.eCode := E_ExecutionError.INVALID_REQUEST;
+ HMI_POINTMANAGER_S.stControlDiagnostic.nDeviceCode := 16155;
+ HMI_POINTMANAGER_S.stControlDiagnostic.sMessage := 'Edited point identity changed'; RETURN;
+END_IF
+IF c.bCaptureJoints THEN HMI_POINTMANAGER_S.bLastAccepted := CaptureCurrentJoints(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+    IF HMI_POINTMANAGER_S.bLastAccepted THEN HMI_POINTMANAGER_S.nLastCaptureRequestId := c.nRequestId; END_IF
+ELSIF c.bCancelEdit THEN CancelEdit(); HMI_POINTMANAGER_S.bLastAccepted := TRUE;
+ELSIF c.bSelect THEN HMI_POINTMANAGER_S.bLastAccepted := SelectPoint(c.nSelectedPointId, stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bCreate THEN HMI_POINTMANAGER_S.bLastAccepted := CreateJointPointDraft(c, stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bEdit THEN HMI_POINTMANAGER_S.bLastAccepted := EditSelected(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bUpdateEdit THEN
+    HMI_POINTMANAGER_S.bLastAccepted := UpdateJointPointDraft(c, stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bSave THEN HMI_POINTMANAGER_S.bLastAccepted := SaveEditedPoint(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bDelete THEN HMI_POINTMANAGER_S.bLastAccepted := DeleteSelected(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bLoadFile THEN HMI_POINTMANAGER_S.bLastAccepted := LoadAllFromFile(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
+ELSIF c.bSaveFile THEN HMI_POINTMANAGER_S.bLastAccepted := SaveAllToFile(stDiagnostic => HMI_POINTMANAGER_S.stControlDiagnostic);
 ELSE RETURN; END_IF
 HMI_ReadControl := TRUE;
 ]]></ST></Implementation>
@@ -1309,15 +2609,164 @@ VAR
     dir : STRING(255);
     fileName : STRING(80);
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET = 0 THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF SET = 0 THEN
+// Rejection 16043: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16043;
+stDiagnostic.sMessage := 'Point database settings binding is missing';
+END_IF
+RETURN; END_IF
 dir := SET^.sDirectory;
 fileName := SET^.sFileName;
 IF fileName = '' THEN fileName := CONCAT(_settingsName, '_saved_points.txt'); END_IF
-IF NOT IsValidDatabaseName(fileName) OR (dir = '') THEN RETURN; END_IF
+IF NOT IsValidDatabaseName(fileName) OR (dir = '') THEN
+// Rejection 16044: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16044;
+stDiagnostic.sMessage := 'Point filename is invalid or directory is empty';
+END_IF
+RETURN; END_IF
 IF (RIGHT(dir, 1) <> '\') AND (RIGHT(dir, 1) <> '/') THEN dir := CONCAT(dir, '\'); END_IF
-IF LEN(dir) + LEN(fileName) > 255 THEN RETURN; END_IF
+IF LEN(dir) + LEN(fileName) > 255 THEN
+// Rejection 16045: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 16045;
+stDiagnostic.sMessage := 'Resolved point database path exceeds 255 characters';
+END_IF
+RETURN; END_IF
 ResolveSettingsPath := CONCAT(dir, fileName);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RecordFileFailure" Id="{0bfc1006-05e9-4a33-acc0-22f12989b611}"><Declaration><![CDATA[METHOD PRIVATE RecordFileFailure
+VAR_INPUT
+    nCode : UDINT;
+    sReason : STRING(255);
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[// Preserve the first file-operation failure; close/recovery errors are consequences.
+IF _fileDiagnostic.eCode = E_ExecutionError.NONE THEN
+    _fileDiagnostic.eCode := E_ExecutionError.DEVICE_ERROR;
+    _fileDiagnostic.nDeviceCode := nCode;
+    _fileDiagnostic.sMessage := sReason;
+END_IF
+]]></ST></Implementation></Method>
+    <Method Name="ValidJointData" Id="{e23bb278-9b8c-46f6-a601-8f1687a79dd7}"><Declaration><![CDATA[METHOD PRIVATE ValidJointData : BOOL
+VAR_INPUT
+    point : ST_StoredPoint;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[
+ValidJointData := ((point.eJointMode = E_JointTargetMode.Automatic)
+    OR (point.eJointMode = E_JointTargetMode.PreferStored)
+    OR (point.eJointMode = E_JointTargetMode.ExplicitJoints))
+    AND ((point.eJointMode = E_JointTargetMode.Automatic) OR point.bJointsValid)
+    AND (ABS(point.stJoints.joint1) <= 1.0E4)
+    AND (ABS(point.stJoints.joint2) <= 1.0E4)
+    AND (ABS(point.stJoints.joint3) <= 1.0E4)
+    AND (ABS(point.stJoints.joint4) <= 1.0E4)
+    AND (ABS(point.stJoints.joint5) <= 1.0E4)
+    AND (ABS(point.stJoints.joint6) <= 1.0E4)
+;
+]]></ST></Implementation></Method>
+<Method Name="ReplaceEditJoints" Id="{6ac5eb22-d9f5-44b9-a225-48add3bd0308}"><Declaration><![CDATA[METHOD PUBLIC ReplaceEditJoints : BOOL
+VAR_INPUT
+    stJoints : ST_Joint6;
+    bValid : BOOL;
+    eMode : E_JointTargetMode;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    candidate : ST_StoredPoint;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[stDiagnostic.eCode := E_ExecutionError.NONE;
+candidate := _edit; candidate.stJoints := stJoints; candidate.bJointsValid := bValid; candidate.eJointMode := eMode;
+IF NOT _editing OR bFileBusy OR NOT ValidJointData(candidate) THEN
+    stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+    stDiagnostic.nDeviceCode := 16150; stDiagnostic.sMessage := 'Joint edit requires active edit, idle file service and valid joint data/mode'; RETURN;
+END_IF
+IF bValid THEN
+    IF NOT bSixAxis OR (pJointLimits = 0) THEN
+        stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+        stDiagnostic.nDeviceCode := 16151; stDiagnostic.sMessage := 'Six-axis device with configured joint limits required'; RETURN;
+    END_IF
+    IF NOT F_ValidJointReference(stJoints, pJointLimits^) THEN
+        stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+        stDiagnostic.nDeviceCode := 16152; stDiagnostic.sMessage := 'Joint draft violates configured limits or limits unavailable'; RETURN;
+    END_IF
+END_IF
+IF (eMode = E_JointTargetMode.PreferStored) AND NOT bHintSupported THEN
+    stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+    stDiagnostic.nDeviceCode := 16153; stDiagnostic.sMessage := 'Adapter does not support stored Cartesian configuration'; RETURN;
+END_IF
+_edit := candidate; RefreshSelection(); ReplaceEditJoints := TRUE;
+]]></ST></Implementation></Method>
+<Method Name="CaptureCurrentJoints" Id="{dae61378-d513-4799-a7ff-6aed096eb465}"><Declaration><![CDATA[METHOD PUBLIC CaptureCurrentJoints : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    previous : ST_StoredPoint;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT bTeachingAvailable OR NOT stTeachingFeedback.bFeedbackValid OR NOT stTeachingFeedback.bMotionStopped OR NOT stTeachingFeedback.bJointFeedbackValid OR NOT bSixAxis THEN
+    stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+    stDiagnostic.nDeviceCode := 16154;
+    stDiagnostic.sMessage := 'Capture requires confirmed stop and fresh six-axis pose/joint feedback'; RETURN;
+END_IF
+sLastOperation := 'Capture joints';
+previous := _edit;
+IF NOT Touchup(stTeachingFeedback.stTCPPosition, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+CaptureCurrentJoints := ReplaceEditJoints(stTeachingFeedback.stJointPosition, TRUE, E_JointTargetMode.Automatic, stDiagnostic => stDiagnostic);
+IF NOT CaptureCurrentJoints THEN _edit := previous; RefreshSelection(); END_IF
+]]></ST></Implementation></Method>
+<Method Name="UpdateJointPointDraft" Id="{248ec3e3-c59f-4254-8176-09ec8e75b617}"><Declaration><![CDATA[METHOD PRIVATE UpdateJointPointDraft : BOOL
+VAR_INPUT
+    c : ST_HMI_POINTMANAGER_C;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError;
+END_VAR
+VAR
+    previous : ST_StoredPoint;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[previous := _edit;
+IF NOT UpdateEditedPoint(c.sName, c.stPose, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+UpdateJointPointDraft := ReplaceEditJoints(c.stJoints, c.bJointsValid, c.eJointMode, stDiagnostic => stDiagnostic);
+IF NOT UpdateJointPointDraft THEN _edit := previous; RefreshSelection(); END_IF
+]]></ST></Implementation></Method>
+<Method Name="CreateJointPointDraft" Id="{8bf79aad-2208-415c-ae93-ce0492d1bfee}"><Declaration><![CDATA[METHOD PRIVATE CreateJointPointDraft : BOOL
+VAR_INPUT
+    c : ST_HMI_POINTMANAGER_C;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError;
+END_VAR
+]]></Declaration><Implementation><ST><![CDATA[IF NOT Create(c.sName, c.stPose, c.eFrame, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
+CreateJointPointDraft := ReplaceEditJoints(c.stJoints, c.bJointsValid, c.eJointMode, stDiagnostic => stDiagnostic);
+IF NOT CreateJointPointDraft THEN CancelEdit(); END_IF
+]]></ST></Implementation></Method>
+    <Method Name="GetHmiType" Id="{50f6890a-74b9-499b-aac2-3b9ffdd25d41}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'POINTMANAGER';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunDirectCycle" Id="{82087de7-a4d6-4ff1-bf16-dad610a2b10e}">
+      <Declaration><![CDATA[METHOD PROTECTED RunDirectCycle
+VAR_INPUT stContext : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[Cyclic(stContext);
+ServiceFiles(stContext);
 ]]></ST></Implementation>
     </Method>
   </POU>

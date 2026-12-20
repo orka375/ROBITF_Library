@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D1_Device" Id="{f39b82d1-70a4-4a9e-8d63-000000000001}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D1_Device EXTENDS FB_0_Component
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D1_Device EXTENDS FB_0_Component
 VAR_INPUT
     SET_D : POINTER TO ST_Settings_Device;
 END_VAR
@@ -21,7 +22,7 @@ VAR_OUTPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Lifecycle" Id="{7eec2abd-72f5-4f17-8925-00000000006f}" />
@@ -66,7 +67,8 @@ SUPER^.Cyclic(stContext);
       <Declaration><![CDATA[METHOD PROTECTED OnReadyCheck : BOOL
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[OnReadyCheck := DeviceEnabled();
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+OnReadyCheck := DeviceEnabled();
 ]]></ST>
       </Implementation>
     </Method>
@@ -88,9 +90,29 @@ SUPER^.BindSettings();
     <Method Name="DeviceEnabled" Id="{a9f682c0-74b5-4ba6-b31f-000000000026}">
       <Declaration><![CDATA[METHOD PUBLIC DeviceEnabled : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF SET_D <> 0 THEN DeviceEnabled := SET_D^.bEnabled;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_D <> 0 THEN DeviceEnabled := SET_D^.bEnabled;
 ELSE DeviceEnabled := bEnabled;
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiCategory" Id="{47a41d55-ebb4-414c-98a4-85c38b78cb80}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiCategory : STRING(16)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiCategory := 'UNIT';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{15ca1434-bb2a-4dcb-9386-b1bfe01934a2}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'DEVICE';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunDirectCycle" Id="{dc0955fc-b9de-45ba-af21-ec79b98391d5}">
+      <Declaration><![CDATA[METHOD PROTECTED RunDirectCycle
+VAR_INPUT stContext : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ServiceCycle(stContext);
 ]]></ST></Implementation>
     </Method>
   </POU>

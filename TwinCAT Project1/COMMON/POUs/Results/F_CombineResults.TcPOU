@@ -7,8 +7,21 @@ FUNCTION F_CombineResults : E_Result
 VAR_INPUT
     eFirst, eSecond : E_Result;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[IF (eFirst = E_Result.ERROR) OR (eSecond = E_Result.ERROR) THEN F_CombineResults         := E_Result.ERROR;
+    <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF ((eFirst <> E_Result.NONE) AND (eFirst <> E_Result.SUCCESS) AND (eFirst <> E_Result.FAILURE) AND (eFirst <> E_Result.ERROR)) OR ((eSecond <> E_Result.NONE) AND (eSecond <> E_Result.SUCCESS) AND (eSecond <> E_Result.FAILURE) AND (eSecond <> E_Result.ERROR)) THEN
+// Rejection 30653: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30653;
+stDiagnostic.sMessage := 'Cannot combine unknown result enum values';
+F_CombineResults := E_Result.ERROR; RETURN; END_IF
+IF (eFirst = E_Result.ERROR) OR (eSecond = E_Result.ERROR) THEN F_CombineResults         := E_Result.ERROR;
 ELSIF (eFirst = E_Result.FAILURE) OR (eSecond = E_Result.FAILURE) THEN F_CombineResults  := E_Result.FAILURE;
 ELSIF (eFirst = E_Result.SUCCESS) AND (eSecond = E_Result.SUCCESS) THEN F_CombineResults := E_Result.SUCCESS;
 ELSE F_CombineResults                                                                    := E_Result.NONE;

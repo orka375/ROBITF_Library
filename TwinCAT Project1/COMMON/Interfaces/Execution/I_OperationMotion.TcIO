@@ -7,6 +7,7 @@ VAR_INPUT
 sName : STRING(80);
 END_VAR
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 stTarget : ST_Target;
 END_VAR
 ]]></Declaration></Method>
@@ -16,10 +17,16 @@ eCommand : E_Commands;
 stSettings : ST_Command_Settings;
 nToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration></Method>
     <Method Name="RequestSkillHold" Id="{c8bc3c7b-095e-4b72-ae38-000000000009}"><Declaration><![CDATA[METHOD RequestSkillHold : BOOL
 VAR_INPUT
 nToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration></Method>
     <Method Name="SkillHoldConfirmed" Id="{c8bc3c7b-095e-4b72-ae38-000000000010}"><Declaration><![CDATA[METHOD SkillHoldConfirmed : BOOL
@@ -35,6 +42,9 @@ END_VAR
     <Method Name="ResumeSkillMotion" Id="{c8bc3c7b-095e-4b72-ae38-000000000012}"><Declaration><![CDATA[METHOD ResumeSkillMotion : BOOL
 VAR_INPUT
 nToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration></Method>
     <Method Name="CheckSkillReplan" Id="{c8bc3c7b-095e-4b72-ae38-000000000013}"><Declaration><![CDATA[METHOD CheckSkillReplan : BOOL

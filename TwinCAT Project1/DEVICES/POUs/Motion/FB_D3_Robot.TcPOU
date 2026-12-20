@@ -1,7 +1,8 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_D3_Robot" Id="{f39b82d1-70a4-4a9e-8d63-00000000001d}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_D3_Robot EXTENDS FB_D2_MotionDevice IMPLEMENTS I_Robot
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_D3_Robot EXTENDS FB_D2_MotionDevice IMPLEMENTS I_Robot
 VAR
     _appliedInstallationPose : ST_Pose;
     _installationConfigured : BOOL;
@@ -11,7 +12,7 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// Explicit ServiceCycle; no implicit device work.
+      <ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST>
     </Implementation>
     <Folder Name="01_Commands" Id="{7eec2abd-72f5-4f17-8925-000000000085}" />
@@ -21,6 +22,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     resolved : ST_CommandRequest;
 END_VAR
 
@@ -28,18 +30,43 @@ VAR
     targetPose : ST_Pose;
     status     : ST_MotionStatus;
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[IF NOT SUPER^.ResolveCommand(stCommand, resolved => resolved) THEN RETURN;
+]]></Declaration><Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT SUPER^.ResolveCommand(stCommand, resolved => resolved, stDiagnostic => stDiagnostic) THEN
+// Rejection 20105: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20105;
+stDiagnostic.sMessage := 'Base robot command resolution failed';
+END_IF
+RETURN;
 END_IF
 CASE resolved.eCommand OF
     E_Commands.MoveL, E_Commands.MoveJ:
-        IF NOT ResolveAbsoluteTarget(resolved.stSettings.Target, stResult => targetPose) THEN RETURN;
+        IF NOT ResolveAbsoluteTarget(resolved.stSettings.Target, stResult => targetPose, stDiagnostic => stDiagnostic) THEN
+// Rejection 20106: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20106;
+stDiagnostic.sMessage := 'Absolute robot frame resolution failed';
+END_IF
+RETURN;
         END_IF
         resolved.stSettings.Target.pose      := targetPose;
         resolved.stSettings.Target.ref_frame := E_RefFrame.BRF;
     E_Commands.MoveLRelativ, E_Commands.MoveJRelativ:
         IF NOT ResolveRelativeTarget(resolved.stSettings.Pose,
                                      resolved.stSettings.Target.ref_frame,
-                                     stResult => targetPose) THEN RETURN;
+                                     stResult => targetPose, stDiagnostic => stDiagnostic) THEN
+// Rejection 20107: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20107;
+stDiagnostic.sMessage := 'Relative robot frame resolution failed';
+END_IF
+RETURN;
         END_IF
         IF resolved.eCommand = E_Commands.MoveLRelativ THEN resolved.eCommand := E_Commands.MoveL;
         ELSE resolved.eCommand                                                := E_Commands.MoveJ;
@@ -50,7 +77,14 @@ CASE resolved.eCommand OF
         // Explicit joint-relative flag only; absolute remains default.
         IF resolved.stSettings.bValue THEN
             status := GetMotionStatus();
-            IF NOT status.bFeedbackValid OR NOT status.bMotionStopped THEN RETURN;
+            IF NOT status.bFeedbackValid OR NOT status.bMotionStopped OR NOT status.bJointFeedbackValid THEN
+// Rejection 20108: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20108;
+stDiagnostic.sMessage := 'Relative joint motion requires valid confirmed stationary joint feedback';
+END_IF
+RETURN;
             END_IF
             resolved.stSettings.Joints.joint1 := status.stJointPosition.joint1
                                                  + resolved.stSettings.Joints.joint1;
@@ -103,6 +137,12 @@ IF NOT _installationConfigured OR (pose.x <> _appliedInstallationPose.x)
         _installationConfigured := TRUE;
     END_IF
 END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiType" Id="{caf2e20a-e607-43f7-9178-94c304651584}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiType := 'ROBOT';
 ]]></ST></Implementation>
     </Method>
   </POU>

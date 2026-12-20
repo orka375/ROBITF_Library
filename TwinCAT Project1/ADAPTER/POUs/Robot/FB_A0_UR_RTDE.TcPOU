@@ -894,6 +894,10 @@ CASE nState OF
         bCloseExecute := TRUE;
         bCloseStarted := FALSE;
         nState        := 900;
+
+ELSE
+// Invalid driver state: explicit failure, never inferred success, stop or completion.
+Fail(nID := 16#E1FF, sText := 'Unknown RTDE protocol state');
 END_CASE
 
 rError(CLK := bError);
@@ -1212,13 +1216,27 @@ ParseData := TRUE;
     </Method>
     <Method Name="PauseStream" Id="{c87b349a-5123-44a0-aac0-0000000007e0}" FolderPath="03_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC PauseStream : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bStreaming THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bStreaming THEN
     bPauseRequest := TRUE;
     PauseStream   := TRUE;
 ELSE
     PauseStream := FALSE;
+// Rejection 25201: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25201;
+stDiagnostic.sMessage := 'RTDE PauseStream requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
 END_IF
 ]]></ST>
       </Implementation>
@@ -1303,6 +1321,9 @@ CASE nRxState OF
             END_IF
             nRxState := 0;
         END_IF
+ELSE
+// Unknown receive state is a protocol failure, never an empty/pending packet.
+Fail(nID := 16#E102, sText := 'Unknown RTDE packet-receive state'); RETURN;
 END_CASE
 IF ExtractPacket() THEN PollPacket := TRUE;
 END_IF
@@ -1311,13 +1332,27 @@ END_IF
     </Method>
     <Method Name="ResumeStream" Id="{c87b349a-5123-44a0-aac0-0000000007e2}" FolderPath="03_Connection\">
       <Declaration><![CDATA[METHOD PUBLIC ResumeStream : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bConnected AND bOperational AND NOT bStreaming THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bConnected AND bOperational AND NOT bStreaming THEN
     bResumeRequest := TRUE;
     ResumeStream   := TRUE;
 ELSE
     ResumeStream := FALSE;
+// Rejection 25202: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25202;
+stDiagnostic.sMessage := 'RTDE ResumeStream requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
 END_IF
 ]]></ST>
       </Implementation>
@@ -1360,13 +1395,27 @@ END_VAR
     </Method>
     <Method Name="SendCurrentInputs" Id="{c87b349a-5123-44a0-aac0-0000000007e5}" FolderPath="01_Commands\">
       <Declaration><![CDATA[METHOD PUBLIC SendCurrentInputs : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF bStreaming AND bUseInputs AND (byInputRecipeID <> 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bStreaming AND bUseInputs AND (byInputRecipeID <> 0) THEN
     bSendRequest      := TRUE;
     SendCurrentInputs := TRUE;
 ELSE
     SendCurrentInputs := FALSE;
+// Rejection 25203: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25203;
+stDiagnostic.sMessage := 'RTDE SendCurrentInputs requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
 END_IF
 ]]></ST>
       </Implementation>
@@ -1376,10 +1425,24 @@ END_IF
 VAR_INPUT
     nCommand : DINT; // - Command input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
     SetCommand := FALSE;
+// Rejection 25204: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25204;
+stDiagnostic.sMessage := 'RTDE SetCommand requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
     RETURN;
 END_IF
 nInputInt24  := nCommand;
@@ -1398,10 +1461,32 @@ VAR_INPUT
     Ry : LREAL; // - Ry input
     Rz : LREAL; // - Rz input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (F_IsFinite(X) AND F_IsFinite(Y) AND F_IsFinite(Z) AND F_IsFinite(Rx) AND F_IsFinite(Ry) AND F_IsFinite(Rz)) THEN
+// Rejection 25211: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 25211;
+stDiagnostic.sMessage := 'RTDE SetPoint requires finite numeric inputs';
+END_IF
+RETURN; END_IF
+IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
     SetPoint := FALSE;
+// Rejection 25205: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25205;
+stDiagnostic.sMessage := 'RTDE SetPoint requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
     RETURN;
 END_IF
 aPoint24_29[0] := X;
@@ -1420,10 +1505,32 @@ SetPoint       := bStreaming;
 VAR_INPUT
     fFraction : LREAL; // - Fraction input
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT (F_IsFinite(fFraction)) THEN
+// Rejection 25212: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 25212;
+stDiagnostic.sMessage := 'RTDE SetSpeedSlider requires finite numeric inputs';
+END_IF
+RETURN; END_IF
+IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
     SetSpeedSlider := FALSE;
+// Rejection 25206: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25206;
+stDiagnostic.sMessage := 'RTDE SetSpeedSlider requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
     RETURN;
 END_IF
 IF fFraction < 0.0 THEN
@@ -1449,14 +1556,42 @@ END_VAR
 VAR
     byMask : BYTE;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
       <Implementation>
-        <ST><![CDATA[IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
+        <ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bStreaming OR NOT bUseInputs OR (byInputRecipeID = 0) THEN
     SetStandardDigitalOutput := FALSE;
+// Rejection 25207: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25207;
+stDiagnostic.sMessage := 'RTDE SetStandardDigitalOutput requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
     RETURN;
 END_IF
 IF nOutput > 7 THEN
+    stDiagnostic.eCode := E_ExecutionError.NONE;
+// Rejection 25210: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 25210;
+stDiagnostic.sMessage := 'RTDE standard digital output index must be 0..7';
+END_IF
     SetStandardDigitalOutput := FALSE;
+// Rejection 25207: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_READY;
+stDiagnostic.nDeviceCode := 25207;
+stDiagnostic.sMessage := 'RTDE SetStandardDigitalOutput requires the corresponding streaming/connection state and enabled negotiated input recipe';
+END_IF
+
     RETURN;
 END_IF
 byMask                 := SHL(BYTE#1, nOutput);

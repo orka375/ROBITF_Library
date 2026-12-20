@@ -8,6 +8,10 @@ STRUCT
     tTimeoutFailure    : TIME := T#3S;
     tRobotReadyTimeout : TIME := T#10S;
     tTCPCommandTimeout : TIME := T#30S;
+    // Set FALSE only when the corresponding physical target sensor is absent.
+    bHasGripFeedback    : BOOL := TRUE;
+    bHasReleaseFeedback : BOOL := TRUE;
+    bHasPartFeedback    : BOOL := TRUE; // Independent workpiece sensor, if installed.
 
 END_STRUCT
 END_TYPE

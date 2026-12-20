@@ -28,10 +28,15 @@ STRUCT
     sInhibitReason : STRING(255);
     nLastHmiRequestId : UDINT;
     bLastHmiAccepted : BOOL;
+    stLastHmiError : ST_ExecutionError; // Correlated by nLastHmiRequestId.
     stLastReceipt : ST_ExecutionReceipt;
     stLastLifecycleReceipt : ST_RequestReceipt;
     aDevices : ARRAY[1..GVL_CELL.cMaxDevices] OF ST_HMI_CELL_ENTRY;
     aProcesses : ARRAY[1..GVL_CELL.cMaxProcesses] OF ST_HMI_CELL_ENTRY;
+    nCellRequestId : UDINT;
+    stLastCellReceipt : ST_RequestReceipt;
+    stCellRequestResult : ST_RequestResult;
+    nLastHmiAttemptId : UDINT; // Admission diagnostic belongs to this attempted ID, including stale/zero IDs.
 END_STRUCT
 END_TYPE
 ]]></Declaration></DUT>

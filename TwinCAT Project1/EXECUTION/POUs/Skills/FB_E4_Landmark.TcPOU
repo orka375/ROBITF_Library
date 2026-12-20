@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_E4_Landmark" Id="{62e35839-41d7-4bd1-ab61-3cc0b29d7b63}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_E4_Landmark EXTENDS FB_E3_Skill
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_E4_Landmark EXTENDS FB_E3_Skill
 VAR_INPUT
     ROBOT : I_MotionCommands;
     ROBOT_FEEDBACK : I_OperationMotion;
@@ -54,7 +55,7 @@ VAR
     _id : ULINT;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit inherited cycle.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Method Name="OnValidateExecution" Id="{321bbb87-5d1a-4350-a369-5833734e4a13}">
       <Declaration><![CDATA[METHOD PROTECTED OnValidateExecution : BOOL
@@ -62,19 +63,280 @@ VAR
     a,b,c : ST_ComponentIdentity;
     r1,r2 : ST_ResourceReservation;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed OR (ROBOT = 0) OR (ROBOT_FEEDBACK = 0)
-    OR (MANIPULATOR = 0) OR (ROBOT_RESOURCE = 0) OR (CAMERA = 0) OR (CAMERA_RESOURCE = 0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT bApplicationPermit THEN
+// Rejection 18500: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18500;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: NOT bApplicationPermit';
+END_IF
+RETURN;
+END_IF
+IF NOT bDocked THEN
+// Rejection 18501: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18501;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: NOT bDocked';
+END_IF
+RETURN;
+END_IF
+IF NOT bCalibrationConfirmed THEN
+// Rejection 18502: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18502;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: NOT bCalibrationConfirmed';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT = 0) THEN
+// Rejection 18503: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18503;
+stDiagnostic.sMessage := 'Landmark: required binding ROBOT is missing';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT_FEEDBACK = 0) THEN
+// Rejection 18504: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18504;
+stDiagnostic.sMessage := 'Landmark: required binding ROBOT_FEEDBACK is missing';
+END_IF
+RETURN;
+END_IF
+IF (MANIPULATOR = 0) THEN
+// Rejection 18505: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18505;
+stDiagnostic.sMessage := 'Landmark: required binding MANIPULATOR is missing';
+END_IF
+RETURN;
+END_IF
+IF (ROBOT_RESOURCE = 0) THEN
+// Rejection 18506: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18506;
+stDiagnostic.sMessage := 'Landmark: required binding ROBOT_RESOURCE is missing';
+END_IF
+RETURN;
+END_IF
+IF (CAMERA = 0) THEN
+// Rejection 18507: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18507;
+stDiagnostic.sMessage := 'Landmark: required binding CAMERA is missing';
+END_IF
+RETURN;
+END_IF
+IF (CAMERA_RESOURCE = 0) THEN
+// Rejection 18508: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18508;
+stDiagnostic.sMessage := 'Landmark: required binding CAMERA_RESOURCE is missing';
+END_IF
+RETURN;
+END_IF
+
 a := ROBOT.GetIdentity(); b := ROBOT_FEEDBACK.GetIdentity(); c := CAMERA.GetIdentity();
 r1 := ROBOT_RESOURCE.GetReservation(); r2 := CAMERA_RESOURCE.GetReservation();
-OnValidateExecution := (a.nComponentId <> 0) AND (a.nComponentId = b.nComponentId)
-    AND (a.nComponentId = r1.nResourceId) AND (c.nComponentId <> 0) AND (c.nComponentId = r2.nResourceId)
-    AND (sPhotoPoint <> '') AND (nScene >= 0) AND (fJointVelocity > 0.0) AND (fJointAcceleration > 0.0) AND (tStepTimeout > T#0S)
-    AND (MANIPULATOR.GetActiveToolId() <> 0) AND F_IsFinitePose(stFlangeCamera) AND F_IsFinitePose(stQRToCRF)
-    AND (fCameraDistanceMm > 0.0) AND (fMinPlaneDistanceMm > 0.0)
-    AND (fMaxPlaneDistanceMm > fMinPlaneDistanceMm) AND (fMaxOpticalTiltDeg > 0.0) AND (fMaxOpticalTiltDeg <= 15.0)
-    AND (tSettleTime >= T#0S) AND (NOT bApproachAfterMeasurement OR ((fTargetHeightMm > 0.0)
-    AND (fLinearVelocity > 0.0) AND (fLinearAcceleration > 0.0)));
+IF NOT ((a.nComponentId <> 0)) THEN
+// Rejection 18509: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18509;
+stDiagnostic.sMessage := CONCAT('Landmark: required (a.nComponentId <> 0); actual=', TO_STRING(a.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((a.nComponentId = b.nComponentId)) THEN
+// Rejection 18510: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18510;
+stDiagnostic.sMessage := CONCAT('Landmark: required (a.nComponentId = b.nComponentId); actual=', TO_STRING(a.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((a.nComponentId = r1.nResourceId)) THEN
+// Rejection 18511: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18511;
+stDiagnostic.sMessage := CONCAT('Landmark: required (a.nComponentId = r1.nResourceId); actual=', TO_STRING(a.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((c.nComponentId <> 0)) THEN
+// Rejection 18512: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18512;
+stDiagnostic.sMessage := CONCAT('Landmark: required (c.nComponentId <> 0); actual=', TO_STRING(c.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((c.nComponentId = r2.nResourceId)) THEN
+// Rejection 18513: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18513;
+stDiagnostic.sMessage := CONCAT('Landmark: required (c.nComponentId = r2.nResourceId); actual=', TO_STRING(c.nComponentId));
+END_IF
+RETURN;
+END_IF
+IF NOT ((sPhotoPoint <> '')) THEN
+// Rejection 18514: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18514;
+stDiagnostic.sMessage := 'Landmark requires a nonempty photo-point name';
+END_IF
+RETURN;
+END_IF
+IF NOT ((nScene >= 0)) THEN
+// Rejection 18515: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18515;
+stDiagnostic.sMessage := CONCAT('Landmark: required (nScene >= 0); actual=', TO_STRING(nScene));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fJointVelocity > 0.0)) THEN
+// Rejection 18516: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18516;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fJointVelocity > 0.0); actual=', TO_STRING(fJointVelocity));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fJointAcceleration > 0.0)) THEN
+// Rejection 18517: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18517;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fJointAcceleration > 0.0); actual=', TO_STRING(fJointAcceleration));
+END_IF
+RETURN;
+END_IF
+IF NOT ((tStepTimeout > T#0S)) THEN
+// Rejection 18518: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18518;
+stDiagnostic.sMessage := CONCAT('Landmark: required (tStepTimeout > T#0S); actual=', TO_STRING(tStepTimeout));
+END_IF
+RETURN;
+END_IF
+IF NOT ((MANIPULATOR.GetActiveToolId() <> 0)) THEN
+// Rejection 18519: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18519;
+stDiagnostic.sMessage := 'Landmark: required condition is false: (MANIPULATOR.GetActiveToolId() <> 0)';
+END_IF
+RETURN;
+END_IF
+IF NOT (F_IsFinitePose(stFlangeCamera)) THEN
+// Rejection 18520: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18520;
+stDiagnostic.sMessage := 'Landmark: required condition is false: F_IsFinitePose(stFlangeCamera)';
+END_IF
+RETURN;
+END_IF
+IF NOT (F_IsFinitePose(stQRToCRF)) THEN
+// Rejection 18521: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18521;
+stDiagnostic.sMessage := 'Landmark: required condition is false: F_IsFinitePose(stQRToCRF)';
+END_IF
+RETURN;
+END_IF
+IF NOT ((fCameraDistanceMm > 0.0)) THEN
+// Rejection 18522: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18522;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fCameraDistanceMm > 0.0); actual=', TO_STRING(fCameraDistanceMm));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fMinPlaneDistanceMm > 0.0)) THEN
+// Rejection 18523: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18523;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fMinPlaneDistanceMm > 0.0); actual=', TO_STRING(fMinPlaneDistanceMm));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fMaxPlaneDistanceMm > fMinPlaneDistanceMm)) THEN
+// Rejection 18524: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18524;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fMaxPlaneDistanceMm > fMinPlaneDistanceMm); actual=', TO_STRING(fMaxPlaneDistanceMm));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fMaxOpticalTiltDeg > 0.0)) THEN
+// Rejection 18525: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18525;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fMaxOpticalTiltDeg > 0.0); actual=', TO_STRING(fMaxOpticalTiltDeg));
+END_IF
+RETURN;
+END_IF
+IF NOT ((fMaxOpticalTiltDeg <= 15.0)) THEN
+// Rejection 18526: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18526;
+stDiagnostic.sMessage := CONCAT('Landmark: required (fMaxOpticalTiltDeg <= 15.0); actual=', TO_STRING(fMaxOpticalTiltDeg));
+END_IF
+RETURN;
+END_IF
+IF NOT ((tSettleTime >= T#0S)) THEN
+// Rejection 18527: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18527;
+stDiagnostic.sMessage := CONCAT('Landmark: required (tSettleTime >= T#0S); actual=', TO_STRING(tSettleTime));
+END_IF
+RETURN;
+END_IF
+IF NOT ((NOT bApproachAfterMeasurement OR ((fTargetHeightMm > 0.0)
+    AND (fLinearVelocity > 0.0) AND (fLinearAcceleration > 0.0)))) THEN
+// Rejection 18528: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18528;
+stDiagnostic.sMessage := 'Landmark: required condition is false: (NOT bApproachAfterMeasurement OR ((fTargetHeightMm > 0.0) AND (fLinearVelocity > 0.0) AND (fLinearAcceleration > 0.0)))';
+END_IF
+RETURN;
+END_IF
+OnValidateExecution := TRUE;
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnAcceptParameters" Id="{fc2d0909-9feb-4242-ab8f-368f390fe528}">
@@ -83,11 +345,28 @@ VAR
     taughtCamera, targetActive : ST_TransformMatrix;
     activeOffset : ST_Pose;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[_robot := ROBOT; _feedback := ROBOT_FEEDBACK; _rr := ROBOT_RESOURCE; _camera := CAMERA; _cr := CAMERA_RESOURCE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+_robot := ROBOT; _feedback := ROBOT_FEEDBACK; _rr := ROBOT_RESOURCE; _camera := CAMERA; _cr := CAMERA_RESOURCE;
 _manip := MANIPULATOR; _toolId := _manip.GetActiveToolId();
 activeOffset := _manip.GetActiveTCPOffset();
-IF NOT F_IsFinitePose(activeOffset) THEN RETURN; END_IF
+IF NOT F_IsFinitePose(activeOffset) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18560: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18560;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: NOT F_IsFinitePose(activeOffset)';
+END_IF
+END_IF
+RETURN;
+END_IF
 _initialOffset := activeOffset;
 _flangeCamera := F_PoseToTransform(stFlangeCamera); _flangeActive := F_PoseToTransform(activeOffset);
 _qrCRF := F_PoseToTransform(stQRToCRF);
@@ -95,15 +374,53 @@ _distance := fCameraDistanceMm; _minPlane := fMinPlaneDistanceMm; _maxPlane := f
 _maxTilt := fMaxOpticalTiltDeg; _height := fTargetHeightMm; _settle := tSettleTime; _expectedCode := sExpectedCode;
 _approach := bApproachAfterMeasurement; _finalMove.fVelocity := fLinearVelocity; _finalMove.fAcceleration := fLinearAcceleration;
 _runScene := nScene; _timeout := tStepTimeout; _move.fVelocity := fJointVelocity; _move.fAcceleration := fJointAcceleration;
-IF _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget) <> E_Result.SUCCESS THEN RETURN; END_IF
+IF _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18561: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18561;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: _feedback.LoadSkillPoint(sPhotoPoint, stTarget => _move.stTarget, stDiagnostic => stDiagnostic) <> E_Result.SUCCESS';
+END_IF
+END_IF
+RETURN;
+END_IF
 // V1 PHOTO was taught with the camera TCP. Convert to the current mounted TCP
 // without changing the controller's TCP or physical tool.
-IF (_move.stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(_move.stTarget.pose) THEN RETURN; END_IF
+IF (_move.stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(_move.stTarget.pose) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18562: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18562;
+stDiagnostic.sMessage := CONCAT('Landmark: rejected condition (_move.stTarget.ref_frame <> E_RefFrame.BRF) OR NOT F_IsFinitePose(_move.stTarget.pose); actual=', TO_STRING(_move.stTarget.ref_frame));
+END_IF
+END_IF
+RETURN;
+END_IF
 taughtCamera := F_PoseToTransform(_move.stTarget.pose);
 targetActive := F_TransformMultiply(F_TransformMultiply(taughtCamera, F_TransformInverse(_flangeCamera)), _flangeActive);
-IF NOT F_IsRigidTransform(targetActive) THEN RETURN; END_IF
+IF NOT F_IsRigidTransform(targetActive) THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 18563: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18563;
+stDiagnostic.sMessage := 'Landmark: violated prerequisite: NOT F_IsRigidTransform(targetActive)';
+END_IF
+END_IF
+RETURN;
+END_IF
 _move.stTarget.pose := F_TransformToPose(targetActive);
 OnAcceptParameters := F_IsFinitePose(_move.stTarget.pose);
+IF NOT OnAcceptParameters AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18578: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18578;
+stDiagnostic.sMessage := 'FB_E4_Landmark: OnAcceptParameters prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnDefineResources" Id="{1d963904-522e-429a-a632-00ccda388c04}">
@@ -114,9 +431,24 @@ OnAcceptParameters := F_IsFinitePose(_move.stTarget.pose);
     </Method>
     <Method Name="OnStart" Id="{78f545fc-2e8b-427e-a004-611599907465}">
       <Declaration><![CDATA[METHOD PROTECTED OnStart : BOOL
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[bResultValid := FALSE; sLandmarkId := ''; nMeasurementExecutionId := 0; nMeasurementContextId := 0; _id := 0;
-OnStart := bApplicationPermit AND bDocked AND bCalibrationConfirmed AND SetStep(0, 'Move to photo point');
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+bResultValid := FALSE; sLandmarkId := ''; nMeasurementExecutionId := 0; nMeasurementContextId := 0; _id := 0;
+OnStart := bApplicationPermit AND bDocked AND bCalibrationConfirmed AND SetStep(0, 'Move to photo point', stDiagnostic => stDiagnostic);
+IF NOT OnStart AND (stDiagnostic.eCode = E_ExecutionError.NONE) THEN
+// Rejection 18598: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 18598;
+stDiagnostic.sMessage := 'FB_E4_Landmark: OnStart prerequisite not confirmed; subordinate interface supplied no further detail';
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnExecute" Id="{af889d74-02a4-4f7c-a969-c968583a7a0d}">
@@ -130,39 +462,52 @@ VAR
     actualTCP, actualFlange : ST_TransformMatrix;
     activeOffset : ST_Pose;
 END_VAR
+VAR
+    geometryDiagnostic : ST_ExecutionError;
+END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF NOT bApplicationPermit OR NOT bDocked OR NOT bCalibrationConfirmed OR (_manip.GetActiveToolId() <> _toolId) THEN
-    bResultValid := FALSE; Fail('Landmark permit, docking or tool lost'); RETURN;
+    bResultValid := FALSE; // Failure 31076: first execution cause is retained and logged once.
+Fail('Landmark permit, docking or tool lost', nDiagnosticId := 31076); RETURN;
 END_IF
 activeOffset := _manip.GetActiveTCPOffset();
 IF NOT F_IsFinitePose(activeOffset) OR (ABS(activeOffset.x - _initialOffset.x) > 1.0E-8)
     OR (ABS(activeOffset.y - _initialOffset.y) > 1.0E-8) OR (ABS(activeOffset.z - _initialOffset.z) > 1.0E-8)
     OR (ABS(activeOffset.roll - _initialOffset.roll) > 1.0E-8) OR (ABS(activeOffset.pitch - _initialOffset.pitch) > 1.0E-8)
-    OR (ABS(activeOffset.yaw - _initialOffset.yaw) > 1.0E-8) THEN Fail('Active TCP changed'); RETURN; END_IF
-IF GetStepTime() >= _timeout THEN Fail('Landmark step timeout'); RETURN; END_IF
+    OR (ABS(activeOffset.yaw - _initialOffset.yaw) > 1.0E-8) THEN // Failure 31077: first execution cause is retained and logged once.
+Fail('Active TCP changed', nDiagnosticId := 31077); RETURN; END_IF
+IF GetStepTime() >= _timeout THEN // Failure 31078: first execution cause is retained and logged once.
+Fail('Landmark step timeout', nDiagnosticId := 31078); RETURN; END_IF
 CASE GetStep() OF
 0:
     IF IsFirstScan() THEN
-        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Photo move request unavailable'); RETURN; END_IF
+        req := NewRequest(); IF req.nRequestId = 0 THEN // Failure 31079: first execution cause is retained and logged once.
+Fail('Photo move request unavailable', nDiagnosticId := 31079); RETURN; END_IF
         rec := _robot.MoveJ(req, _move, 0); _id := rec.nExecutionId; RegisterExecution(_robot, rec);
     ELSIF WaitForExecution(_robot, _id) THEN SetStep(5, 'Settle at photo point'); END_IF
 5:
     motion := _feedback.GetMotionStatus();
-    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN // Failure 31080: first execution cause is retained and logged once.
+Fail('Photo station standstill lost', nDiagnosticId := 31080); RETURN; END_IF
     IF GetStepTime() >= _settle THEN
-        IF NOT F_IsFinitePose(motion.stTCPPosition) THEN Fail('Photo TCP feedback invalid'); RETURN; END_IF
+        IF NOT F_IsFinitePose(motion.stTCPPosition) THEN // Failure 31081: first execution cause is retained and logged once.
+Fail('Photo TCP feedback invalid', nDiagnosticId := 31081); RETURN; END_IF
         stPhotoTCP := motion.stTCPPosition; actualTCP := F_PoseToTransform(stPhotoTCP);
         _baseFlange := F_TransformMultiply(actualTCP, F_TransformInverse(_flangeActive));
-        IF NOT F_IsRigidTransform(_baseFlange) THEN Fail('Photo flange pose invalid'); RETURN; END_IF
+        IF NOT F_IsRigidTransform(_baseFlange) THEN // Failure 31082: first execution cause is retained and logged once.
+Fail('Photo flange pose invalid', nDiagnosticId := 31082); RETURN; END_IF
         SetStep(10, 'Select camera scene');
     END_IF
 10, 20:
     motion := _feedback.GetMotionStatus();
-    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN Fail('Photo station standstill lost'); RETURN; END_IF
+    IF NOT motion.bFeedbackValid OR NOT motion.bMotionStopped THEN // Failure 31083: first execution cause is retained and logged once.
+Fail('Photo station standstill lost', nDiagnosticId := 31083); RETURN; END_IF
     actualFlange := F_TransformMultiply(F_PoseToTransform(motion.stTCPPosition), F_TransformInverse(_flangeActive));
-    IF NOT SamePhotoPose(actualFlange) THEN Fail('Photo pose changed during acquisition'); RETURN; END_IF
+    IF NOT SamePhotoPose(actualFlange) THEN // Failure 31084: first execution cause is retained and logged once.
+Fail('Photo pose changed during acquisition', nDiagnosticId := 31084); RETURN; END_IF
     IF IsFirstScan() THEN
-        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Camera request unavailable'); RETURN; END_IF
+        req := NewRequest(); IF req.nRequestId = 0 THEN // Failure 31085: first execution cause is retained and logged once.
+Fail('Camera request unavailable', nDiagnosticId := 31085); RETURN; END_IF
         param.nValue := _runScene;
         IF GetStep() = 10 THEN rec := _camera.SwitchSceneCommand(req, param); ELSE rec := _camera.MeasureCommand(req, param); END_IF
         _id := rec.nExecutionId; RegisterExecution(_camera, rec);
@@ -171,22 +516,29 @@ CASE GetStep() OF
         ELSE
             status := GetRegisteredExecutionStatus(_camera, _id);
             Measurement := _camera.GetCameraExecutionResponse(_id);
-            IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN Fail('Camera response not correlated'); RETURN; END_IF
+            IF NOT Measurement.bValid OR (Measurement.CommandID <> status.nNativeCommandId) THEN // Failure 31086: first execution cause is retained and logged once.
+Fail('Camera response not correlated', nDiagnosticId := 31086); RETURN; END_IF
             nMeasurementExecutionId := _id;
             status := GetExecutionContext(); nMeasurementContextId := status.nContextId;
-            IF NOT DecodeResult() OR NOT ComputeFrame() THEN Fail('Landmark telegram or geometry invalid'); RETURN; END_IF
+            // Sequential decoding and geometry checks preserve the first actual failure.
+IF NOT DecodeResult(stDiagnostic => geometryDiagnostic) THEN FailWithExecutionError(geometryDiagnostic); RETURN; END_IF
+IF NOT ComputeFrame(stDiagnostic => geometryDiagnostic) THEN FailWithExecutionError(geometryDiagnostic); RETURN; END_IF
             IF _approach THEN SetStep(30, 'Approach measured landmark'); ELSE SetStep(40, 'Publish custom frame'); END_IF
         END_IF
     END_IF
 30:
     IF IsFirstScan() THEN
-        req := NewRequest(); IF req.nRequestId = 0 THEN Fail('Landmark approach unavailable'); RETURN; END_IF
+        req := NewRequest(); IF req.nRequestId = 0 THEN // Failure 31088: first execution cause is retained and logged once.
+Fail('Landmark approach unavailable', nDiagnosticId := 31088); RETURN; END_IF
         rec := _robot.MoveL(req, _finalMove, 0); _id := rec.nExecutionId; RegisterExecution(_robot, rec);
     ELSIF WaitForExecution(_robot, _id) THEN SetStep(40, 'Publish custom frame'); END_IF
 40:
-    IF NOT _robot.SetExecutionCustomFrame(GetResourceGrant(_rr), stBaseCRF) THEN Fail('Custom frame rejected'); RETURN; END_IF
+    IF NOT _robot.SetExecutionCustomFrame(GetResourceGrant(_rr), stBaseCRF, stDiagnostic => geometryDiagnostic) THEN
+FailWithExecutionError(geometryDiagnostic); RETURN; END_IF
+
     sLandmarkId := _decodedCode; bResultValid := TRUE; Complete();
-ELSE Fail('Unknown landmark step');
+ELSE // Failure 31090: first execution cause is retained and logged once.
+Fail('Unknown landmark step', nDiagnosticId := 31090);
 END_CASE
 ]]></ST></Implementation>
     </Method>
@@ -214,16 +566,33 @@ VAR
     numericValid : BOOL;
 END_VAR
 
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[DecodeResult := FALSE;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+DecodeResult := FALSE;
 telegram     := Measurement.sRawResponse;
 // VeriSens job 5 output:
 // RD + four ASCII hex bytes of payload length +
 // PartResult;CenterX_mm;CenterY_mm;Angle_deg;CodeResult;Code + CR.
 // Example: RD001BP;82.42;-69.99;179.88;P;113$R
-IF (LEFT(telegram, 2) <> 'RD') OR (LEN(telegram) < 10) THEN RETURN;
+IF (LEFT(telegram, 2) <> 'RD') OR (LEN(telegram) < 10) THEN
+// Rejection 30600: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30600;
+stDiagnostic.sMessage := 'Landmark response requires RD header and at least 10 characters';
+RETURN;
 END_IF;
-IF RIGHT(telegram, 1) <> '$R' THEN RETURN;
+IF RIGHT(telegram, 1) <> '$R' THEN
+// Rejection 30601: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30601;
+stDiagnostic.sMessage := 'Landmark response requires a final CR terminator';
+RETURN;
 END_IF;
 nPayload := 0;
 FOR i := 3 TO 6 DO
@@ -232,31 +601,61 @@ FOR i := 3 TO 6 DO
     IF sep = 0 THEN
         sep := FIND('0123456789abcdef', digit);
     END_IF;
-    IF sep = 0 THEN RETURN;
+    IF sep = 0 THEN
+// Rejection 30602: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30602;
+stDiagnostic.sMessage := 'Landmark payload length must contain four hexadecimal digits';
+RETURN;
     END_IF;
     nPayload := nPayload * 16 + INT_TO_UDINT(sep - 1);
 END_FOR;
-IF (nPayload = 0) OR (nPayload > 4088) THEN RETURN;
+IF (nPayload = 0) OR (nPayload > 4088) THEN
+// Rejection 30603: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30603;
+stDiagnostic.sMessage := 'Landmark payload length must be within 1..4088 bytes';
+RETURN;
 END_IF;
-IF LEN(telegram) <> TO_INT(nPayload) + 7 THEN RETURN;
+IF LEN(telegram) <> TO_INT(nPayload) + 7 THEN
+// Rejection 30604: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30604;
+stDiagnostic.sMessage := 'Landmark wire length differs from its declared payload length';
+RETURN;
 END_IF;
 payload := MID(telegram, TO_INT(nPayload), 7);
 remaining := payload;
 // Five separators create six fields. Reject missing/extra fields.
 FOR i := 1 TO 5 DO
     sep := FIND(remaining, ';');
-    IF (sep < 2) OR (sep > 255) THEN RETURN;
+    IF (sep < 2) OR (sep > 255) THEN
+// Rejection 30605: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30605;
+stDiagnostic.sMessage := 'Landmark payload requires five separators and nonempty fields no longer than 254 characters';
+RETURN;
     END_IF;
     fields[i] := LEFT(remaining, sep - 1);
     remaining := DELETE(remaining, sep, 1);
 END_FOR;
-IF (remaining = '') OR (LEN(remaining) > 255) OR (FIND(remaining, ';') <> 0) THEN RETURN;
+IF (remaining = '') OR (LEN(remaining) > 255) OR (FIND(remaining, ';') <> 0) THEN
+// Rejection 30606: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30606;
+stDiagnostic.sMessage := 'Landmark code field is empty, longer than 255 characters or has an extra separator';
+RETURN;
 END_IF;
 fields[6] := remaining;
 
 // Both features must have passed for the pose to be valid.
 // 'P' denotes the Pass result as configured in the VeriSens job.
-IF (fields[1] <> 'P') OR (fields[5] <> 'P') THEN RETURN;
+IF (fields[1] <> 'P') OR (fields[5] <> 'P') THEN
+// Rejection 30607: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30607;
+stDiagnostic.sMessage := 'Landmark PartResult and CodeResult must both report P (Pass)';
+RETURN;
 END_IF;
 
 // X, Y and angle are fields 2-4 (not fields 1-3 anymore).
@@ -279,17 +678,32 @@ FOR i := 2 TO 4 DO
             numericValid := FALSE;
         END_IF;
     END_FOR;
-    IF (digitCount = 0) OR NOT numericValid THEN RETURN;
+    IF (digitCount = 0) OR NOT numericValid THEN
+// Rejection 30608: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30608;
+stDiagnostic.sMessage := CONCAT('Landmark numeric field is malformed; field index=', INT_TO_STRING(i));
+RETURN;
     END_IF;
 END_FOR;
 _measuredX := STRING_TO_LREAL(fields[2]);
 _measuredY := STRING_TO_LREAL(fields[3]);
 _theta := STRING_TO_LREAL(fields[4]) * 3.14159265358979 / 180.0;
 IF (ABS(_measuredX) > 10000.0) OR (ABS(_measuredY) > 10000.0)
-    OR (ABS(_theta) > 6.28318530717959) THEN RETURN;
+    OR (ABS(_theta) > 6.28318530717959) THEN
+// Rejection 30609: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30609;
+stDiagnostic.sMessage := 'Landmark coordinates exceed +/-10000 mm or angle exceeds +/-2pi rad';
+RETURN;
 END_IF;
 _decodedCode := fields[6];
-IF (_expectedCode <> '') AND (_decodedCode <> _expectedCode) THEN RETURN; END_IF;
+IF (_expectedCode <> '') AND (_decodedCode <> _expectedCode) THEN
+// Rejection 30610: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.COMMUNICATION_ERROR;
+stDiagnostic.nDeviceCode := 30610;
+stDiagnostic.sMessage := CONCAT(CONCAT('Landmark code ', _decodedCode), CONCAT(' differs from expected ', _expectedCode));
+RETURN; END_IF;
 DecodeResult := TRUE;
 
 ]]></ST></Implementation>
@@ -317,19 +731,41 @@ VAR
     targetOffset, finalPose : ST_Pose;
     planeZ, expectedZ : LREAL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// V1 VeriSens X/Y are flange-relative, not camera-offset-relative.
-IF _baseFlange.r33 > -COS(_maxTilt * 3.14159265358979 / 180.0) THEN RETURN; END_IF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+// V1 VeriSens X/Y are flange-relative, not camera-offset-relative.
+IF _baseFlange.r33 > -COS(_maxTilt * 3.14159265358979 / 180.0) THEN
+// Rejection 30620: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30620;
+stDiagnostic.sMessage := 'Landmark flange tilt exceeds the configured maximum downward tilt';
+RETURN; END_IF
 baseCamera := F_TransformMultiply(_baseFlange, _flangeCamera);
 expectedZ := baseCamera.z - _distance;
 planeZ := (expectedZ - _baseFlange.z - _baseFlange.r31 * _measuredX - _baseFlange.r32 * _measuredY) / _baseFlange.r33;
-IF (planeZ < _minPlane) OR (planeZ > _maxPlane) THEN RETURN; END_IF
+IF (planeZ < _minPlane) OR (planeZ > _maxPlane) THEN
+// Rejection 30621: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30621;
+stDiagnostic.sMessage := CONCAT(CONCAT('Landmark plane ', LREAL_TO_STRING(planeZ)), CONCAT(CONCAT(' mm outside configured minimum ', LREAL_TO_STRING(_minPlane)), CONCAT(' and maximum mm ', LREAL_TO_STRING(_maxPlane))));
+RETURN; END_IF
 flangeQR := F_TransformIdentity();
 flangeQR.r11 := COS(_theta); flangeQR.r12 := -SIN(_theta);
 flangeQR.r21 := -SIN(_theta); flangeQR.r22 := -COS(_theta); flangeQR.r33 := -1.0;
 flangeQR.x := _measuredX; flangeQR.y := _measuredY; flangeQR.z := planeZ;
 _baseQR := F_TransformMultiply(_baseFlange, flangeQR); _baseCRF := F_TransformMultiply(_baseQR, _qrCRF);
-IF NOT F_IsRigidTransform(_baseQR) OR NOT F_IsRigidTransform(_baseCRF) THEN RETURN; END_IF
+IF NOT F_IsRigidTransform(_baseQR) OR NOT F_IsRigidTransform(_baseCRF) THEN
+// Rejection 30622: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30622;
+stDiagnostic.sMessage := 'Computed landmark or custom frame is not a finite rigid transform';
+RETURN; END_IF
 stBaseLandmark := F_TransformToPose(_baseQR); stBaseCRF := F_TransformToPose(_baseCRF); fPlaneDistanceMm := planeZ;
 IF _approach THEN
     targetOffset.z := _height;
@@ -338,10 +774,22 @@ IF _approach THEN
     alignedTool := F_TransformMultiply(_baseCRF, downward);
     finalPose := F_TransformToPose(alignedTool);
     finalPose.x := targetBase.x; finalPose.y := targetBase.y; finalPose.z := targetBase.z;
-    IF NOT F_IsFinitePose(finalPose) THEN RETURN; END_IF
+    IF NOT F_IsFinitePose(finalPose) THEN
+// Rejection 30623: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30623;
+stDiagnostic.sMessage := 'Computed landmark approach pose is not finite';
+RETURN; END_IF
     _finalMove.stTarget.ref_frame := E_RefFrame.BRF; _finalMove.stTarget.pose := finalPose;
 END_IF
 ComputeFrame := F_IsFinitePose(stBaseLandmark) AND F_IsFinitePose(stBaseCRF);
+
+IF NOT ComputeFrame THEN
+// Rejection 30624: first violated prerequisite; returned through stDiagnostic.
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 30624;
+stDiagnostic.sMessage := 'Computed landmark/custom-frame poses are not finite';
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="OnLifecycleObserved" Id="{b55fe198-3582-4e73-a8ef-4ba107659e04}">
@@ -355,6 +803,12 @@ exStatus := GetExecutionContext();
 IF NOT bDocked OR NOT bCalibrationConfirmed OR (exStatus.eState = E_ExecutionState.FAILED)
     OR (exStatus.eState = E_ExecutionState.ABORTED) OR (exStatus.eState = E_ExecutionState.FAILING)
     OR (exStatus.eState = E_ExecutionState.ABORTING) THEN bResultValid := FALSE; END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetHmiParameterSchema" Id="{222aa23a-8dd4-4a4f-9510-16c979c42421}">
+      <Declaration><![CDATA[METHOD PROTECTED GetHmiParameterSchema : STRING(32)
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetHmiParameterSchema := 'LANDMARK';
 ]]></ST></Implementation>
     </Method>
   </POU>

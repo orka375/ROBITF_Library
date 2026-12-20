@@ -9,6 +9,9 @@ VAR_INPUT
     stRequest : ST_ResourceRequest;
     bGrip : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
   </Itf>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.29">
+  <POU Name="F_ComponentCycleContext" Id="{d852ac5f-91a5-4ba1-be1a-11bcdf882c63}">
+    <Declaration><![CDATA[FUNCTION F_ComponentCycleContext : ST_CycleContext
+VAR_INPUT nComponentId : UDINT; END_VAR
+VAR idx : DINT; systemCycle, cycle100ns : UDINT; elapsed100ns : ULINT; END_VAR
+]]></Declaration>
+<Implementation><ST><![CDATA[// Context belongs to the PLC task; applications maintain no host/cycle counters.
+idx := Tc2_System.GETCURTASKINDEXEX();
+IF (idx < 1) OR (idx > 256) OR (nComponentId = 0) THEN RETURN; END_IF
+cycle100ns := TwinCAT_SystemInfoVarList._TaskInfo[idx].CycleTime;
+IF cycle100ns < 10000 THEN RETURN; END_IF // Existing TIME-based timers require >= 1 ms.
+systemCycle := TwinCAT_SystemInfoVarList._TaskInfo[idx].CycleCount;
+IF NOT GVL_COMPONENTS.aTaskCycles[idx].bKnown OR (GVL_COMPONENTS.aTaskCycles[idx].nSystemCycle <> systemCycle) THEN
+    GVL_COMPONENTS.aTaskCycles[idx].bKnown := TRUE;
+    GVL_COMPONENTS.aTaskCycles[idx].nSystemCycle := systemCycle;
+    GVL_COMPONENTS.aTaskCycles[idx].nSequence := GVL_COMPONENTS.aTaskCycles[idx].nSequence + 1;
+    IF GVL_COMPONENTS.aTaskCycles[idx].nSequence = 0 THEN GVL_COMPONENTS.aTaskCycles[idx].nSequence := 1; END_IF
+    // Preserve fractional milliseconds across tasks such as 1.5 ms; every component sees the same delta.
+    elapsed100ns := UDINT_TO_ULINT(cycle100ns) + GVL_COMPONENTS.aTaskCycles[idx].nRemainder100ns;
+    GVL_COMPONENTS.aTaskCycles[idx].tCycleTime := ULINT_TO_TIME(elapsed100ns / 10000);
+    GVL_COMPONENTS.aTaskCycles[idx].nRemainder100ns := ULINT_TO_UDINT(elapsed100ns MOD 10000);
+END_IF
+F_ComponentCycleContext.nCycleId := GVL_COMPONENTS.aTaskCycles[idx].nSequence;
+F_ComponentCycleContext.nHostId := nComponentId;
+F_ComponentCycleContext.tCycleTime := GVL_COMPONENTS.aTaskCycles[idx].tCycleTime;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

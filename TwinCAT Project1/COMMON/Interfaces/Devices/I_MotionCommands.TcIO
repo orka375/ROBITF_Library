@@ -38,6 +38,9 @@ VAR_INPUT
     nCallerId : UDINT;
     nNativeCommandId : UINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="GetIdentity" Id="{a01554bb-c8e2-4421-98dc-80f9cefb3083}">
@@ -50,6 +53,9 @@ VAR_INPUT
     stGrant : ST_ResourceRequest;
     nExecutionId : ULINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="SaveExecutionPoint" Id="{58e692da-06ea-f407-3e06-c5ebcd94bc4d}">
@@ -59,6 +65,9 @@ VAR_INPUT
     sName : STRING(80);
     stTarget : ST_Target;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="SetExecutionCustomFrame" Id="{06dea8b1-265d-47d3-a58e-b1d97d7f5a2a}">
@@ -66,6 +75,9 @@ END_VAR
 VAR_INPUT
     stGrant : ST_ResourceRequest;
     stPose : ST_Pose;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

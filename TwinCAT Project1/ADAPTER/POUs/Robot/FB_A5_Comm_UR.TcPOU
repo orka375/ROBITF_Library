@@ -1,12 +1,13 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
   <POU Name="FB_A5_Comm_UR" Id="{af64b3c9-82d1-4e95-a731-00000000002c}" SpecialFunc="None">
-    <Declaration><![CDATA[FUNCTION_BLOCK FB_A5_Comm_UR EXTENDS FB_A4_NativeUnitAdapter
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A5_Comm_UR EXTENDS FB_A4_NativeUnitAdapter
 VAR_INPUT
     SET_UR : POINTER TO ST_Settings_Comm_UR;
 END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// Explicit ServiceCycle inherited from FEATURES.
+    <Implementation><ST><![CDATA[SUPER^(); // Manual caller schedules this instance; base dispatches its virtual cycle.
 ]]></ST></Implementation>
     <Folder Name="03_Commands" Id="{7eec2abd-72f5-4f17-8925-00000000000f}" />
     <Folder Name="05_Protocol" Id="{7eec2abd-72f5-4f17-8925-000000000010}" />
@@ -37,11 +38,39 @@ VAR
     i    : INT;
     pose : ST_Pose;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eCommand OF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF stSettings.Target.eJointMode <> E_JointTargetMode.Automatic THEN
+    IF (eCommand <> E_Commands.MoveJ) OR (stSettings.Target.eJointMode <> E_JointTargetMode.PreferStored) OR NOT stSettings.Target.bJointsValid THEN
+        stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+        stDiagnostic.nDeviceCode := 17248;
+        stDiagnostic.sMessage := 'Joint hint requires Cartesian MoveJ and valid joint reference'; RETURN;
+    END_IF
+    stEncoded.bJointHint := TRUE;
+    stEncoded.aJointHint[1] := stSettings.Target.stJoints.joint1;
+    stEncoded.aJointHint[2] := stSettings.Target.stJoints.joint2;
+    stEncoded.aJointHint[3] := stSettings.Target.stJoints.joint3;
+    stEncoded.aJointHint[4] := stSettings.Target.stJoints.joint4;
+    stEncoded.aJointHint[5] := stSettings.Target.stJoints.joint5;
+    stEncoded.aJointHint[6] := stSettings.Target.stJoints.joint6;
+END_IF
+CASE eCommand OF
     E_Commands.MoveJJoints:
         IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6) OR NOT (stSettings.Acceleration
-            > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN RETURN;
+            > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN
+// Rejection 17240: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17240;
+stDiagnostic.sMessage := 'UR joint velocity/acceleration violate finite encoding range';
+END_IF
+RETURN;
         END_IF
         stEncoded.nOpcode       := 1;
         stEncoded.aArguments[1] := stSettings.Joints.joint1;
@@ -50,7 +79,14 @@ END_VAR
         stEncoded.aArguments[4] := stSettings.Joints.joint4;
         stEncoded.aArguments[5] := stSettings.Joints.joint5;
         stEncoded.aArguments[6] := stSettings.Joints.joint6;
-        FOR i                   := 1 TO 6 DO IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN RETURN;
+        FOR i                   := 1 TO 6 DO IF NOT (ABS(stEncoded.aArguments[i]) <= 1.0E6) THEN
+// Rejection 17241: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17241;
+stDiagnostic.sMessage := 'UR joint target must be finite and within +/-1000000 rad';
+END_IF
+RETURN;
             END_IF END_FOR
         stEncoded.fVelocity     := stSettings.Velocity;
         stEncoded.fAcceleration := stSettings.Acceleration;
@@ -58,11 +94,25 @@ END_VAR
         IF eCommand = E_Commands.SetTCP THEN pose := stSettings.Pose;
             stEncoded.nOpcode := 15;
         ELSE
-            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN RETURN;
+            IF stSettings.Target.ref_frame <> E_RefFrame.BRF THEN
+// Rejection 17242: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17242;
+stDiagnostic.sMessage := 'UR target must be resolved in BRF';
+END_IF
+RETURN;
             END_IF
             pose := stSettings.Target.pose;
             IF NOT (stSettings.Velocity > 0.0 AND stSettings.Velocity <= 1.0E6 AND stSettings.Acceleration
-                > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN RETURN;
+                > 0.0 AND stSettings.Acceleration <= 1.0E9) THEN
+// Rejection 17243: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17243;
+stDiagnostic.sMessage := 'UR Cartesian velocity/acceleration violate finite encoding range';
+END_IF
+RETURN;
             END_IF
             IF eCommand = E_Commands.MoveL THEN
                 stEncoded.nOpcode       := 0;
@@ -76,7 +126,14 @@ END_VAR
         END_IF
         IF NOT (ABS(pose.x) <= 1.0E6 AND ABS(pose.y) <= 1.0E6 AND ABS(pose.z) <= 1.0E6
             AND ABS(pose.roll) <= 6.283185307179586 AND ABS(pose.pitch) <= 6.283185307179586 AND ABS(pose.yaw)
-            <= 6.283185307179586) THEN RETURN;
+            <= 6.283185307179586) THEN
+// Rejection 17244: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17244;
+stDiagnostic.sMessage := 'UR pose violates finite position/orientation encoding range';
+END_IF
+RETURN;
         END_IF
         pose                    := F_UR_RpyToRotation(pose);
         stEncoded.aArguments[1] := pose.x;
@@ -86,7 +143,14 @@ END_VAR
         stEncoded.aArguments[5] := pose.pitch;
         stEncoded.aArguments[6] := pose.yaw;
     E_Commands.SetToolDO, E_Commands.ConfigureToolOutput:
-        IF stSettings.Pin > 1 THEN RETURN;
+        IF stSettings.Pin > 1 THEN
+// Rejection 17245: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17245;
+stDiagnostic.sMessage := 'UR tool pin must be 0..1';
+END_IF
+RETURN;
         END_IF
         IF eCommand = E_Commands.SetToolDO THEN stEncoded.nOpcode := 18;
         ELSE stEncoded.nOpcode                                    := 19;
@@ -95,7 +159,14 @@ END_VAR
         IF stSettings.bValue THEN stEncoded.aArguments[2] := 1.0;
         END_IF
     E_Commands.SetDO, E_Commands.ReadDI:
-        IF stSettings.Pin > 7 THEN RETURN;
+        IF stSettings.Pin > 7 THEN
+// Rejection 17246: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17246;
+stDiagnostic.sMessage := 'UR digital pin must be 0..7';
+END_IF
+RETURN;
         END_IF
         IF eCommand = E_Commands.SetDO THEN stEncoded.nOpcode := 4;
         ELSE stEncoded.nOpcode                                := 5;
@@ -103,7 +174,14 @@ END_VAR
         stEncoded.aArguments[1]                           := UINT_TO_LREAL(stSettings.Pin);
         IF stSettings.bValue THEN stEncoded.aArguments[2] := 1.0;
         END_IF
-    ELSE RETURN;
+    ELSE
+// Rejection 17247: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 17247;
+stDiagnostic.sMessage := 'Unsupported UR command';
+END_IF
+RETURN;
 END_CASE
 Encode := TRUE;
 ]]></ST></Implementation>
@@ -129,6 +207,8 @@ ELSIF stError.eSource = E_ErrorSource.Communication THEN
     CategorizeError.sDescription := 'UR communication fault; reconcile Dashboard and RTDE';
     CategorizeError.aRecovery[2] := E_ErrorRecovery.Reconnect;
 END_IF
+// Vendor/transport text is the root cause; classification must not replace it.
+IF LEN(stError.sDescription) > 0 THEN CategorizeError.sDescription := stError.sDescription; END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="SupportsRecoveryAction" Id="{ace376b4-d45f-4ada-981f-000000000008}" FolderPath="06_Recovery\">
@@ -137,7 +217,8 @@ VAR_INPUT
     eAction : E_ErrorRecovery;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eAction OF
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+CASE eAction OF
     E_ErrorRecovery.UnlockProtectiveStop : SupportsRecoveryAction := bTransportBound
         AND bNativeUnlockSupported;
     E_ErrorRecovery.RestartSafety : SupportsRecoveryAction := bTransportBound
@@ -154,5 +235,8 @@ END_CASE
 SUPER^.BindSettings();
 ]]></ST></Implementation>
     </Method>
+<Method Name="SupportsJointHint" Id="{56dbbdf4-7e5a-44bd-91a7-e9c99386269e}"><Declaration><![CDATA[METHOD PUBLIC SupportsJointHint : BOOL
+]]></Declaration><Implementation><ST><![CDATA[SupportsJointHint := TRUE;
+]]></ST></Implementation></Method>
   </POU>
 </TcPlcObject>

@@ -18,10 +18,31 @@ VAR_INPUT
     stWorldBase, stBaseCustom : ST_TransformMatrix;
     bWorld, bCustom           : BOOL;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF bWorld AND NOT F_IsRigidTransform(stWorldBase) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF bWorld AND NOT F_IsRigidTransform(stWorldBase) THEN
+// Rejection 20001: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20001;
+stDiagnostic.sMessage := 'Configured world transform is not a finite proper rigid transform';
 END_IF
-IF bCustom AND NOT F_IsRigidTransform(stBaseCustom) THEN RETURN;
+RETURN;
+END_IF
+IF bCustom AND NOT F_IsRigidTransform(stBaseCustom) THEN
+// Rejection 20002: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20002;
+stDiagnostic.sMessage := 'Configured custom transform is not a finite proper rigid transform';
+END_IF
+RETURN;
 END_IF
 _worldBase   := stWorldBase;
 _baseCustom  := stBaseCustom;
@@ -37,17 +58,43 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stFrame : ST_TransformMatrix;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[CASE eFrame OF
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+CASE eFrame OF
     E_RefFrame.BRF : stFrame := F_TransformIdentity();
-    E_RefFrame.WRF : IF NOT _worldValid THEN RETURN;
+    E_RefFrame.WRF : IF NOT _worldValid THEN
+// Rejection 20003: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20003;
+stDiagnostic.sMessage := 'World reference frame has not been configured';
+END_IF
+RETURN;
     END_IF stFrame := F_TransformInverse(_worldBase);
-    E_RefFrame.CRF : IF NOT _customValid THEN RETURN;
+    E_RefFrame.CRF : IF NOT _customValid THEN
+// Rejection 20004: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20004;
+stDiagnostic.sMessage := 'Custom reference frame has not been configured';
+END_IF
+RETURN;
     END_IF stFrame := _baseCustom;
 
-ELSE RETURN;
+ELSE
+// Rejection 20005: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.NOT_SUPPORTED;
+stDiagnostic.nDeviceCode := 20005;
+stDiagnostic.sMessage := 'Absolute conversion supports BRF, WRF or CRF; TRF/unknown absolute frames are not supported';
+END_IF
+RETURN;
 END_CASE
 FrameInBase := TRUE;
 ]]></ST></Implementation>
@@ -60,6 +107,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
 
@@ -67,12 +115,40 @@ VAR
     stFrame : ST_TransformMatrix;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT F_IsFinitePose(stPose) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT F_IsFinitePose(stPose) THEN
+// Rejection 20006: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20006;
+stDiagnostic.sMessage := 'Input pose must be finite';
 END_IF
-IF NOT FrameInBase(eFrame, stFrame => stFrame) THEN RETURN;
+RETURN;
+END_IF
+IF NOT FrameInBase(eFrame, stFrame => stFrame, stDiagnostic => stDiagnostic) THEN
+// Rejection 20007: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20007;
+stDiagnostic.sMessage := 'Requested reference frame is unavailable';
+END_IF
+RETURN;
 END_IF
 stResult         := F_TransformToPose(F_TransformMultiply(stFrame, F_PoseToTransform(stPose)));
 ConvertPoseToBRF := F_IsFinitePose(stResult);
+IF NOT ConvertPoseToBRF THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 20012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20012;
+stDiagnostic.sMessage := 'Frame composition produced a non-finite result';
+END_IF
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ConvertPoseFromBRF" Id="{d421c9a3-376b-4f3a-9f12-000000000004}" FolderPath="02_Transforms\">
@@ -83,6 +159,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
 
@@ -90,12 +167,40 @@ VAR
     stFrame : ST_TransformMatrix;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT F_IsFinitePose(stPose) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT F_IsFinitePose(stPose) THEN
+// Rejection 20008: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20008;
+stDiagnostic.sMessage := 'Input pose must be finite';
 END_IF
-IF NOT FrameInBase(eFrame, stFrame => stFrame) THEN RETURN;
+RETURN;
+END_IF
+IF NOT FrameInBase(eFrame, stFrame => stFrame, stDiagnostic => stDiagnostic) THEN
+// Rejection 20009: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20009;
+stDiagnostic.sMessage := 'Requested reference frame is unavailable';
+END_IF
+RETURN;
 END_IF
 stResult := F_TransformToPose(F_TransformMultiply(F_TransformInverse(stFrame), F_PoseToTransform(stPose)));
 ConvertPoseFromBRF := F_IsFinitePose(stResult);
+IF NOT ConvertPoseFromBRF THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 20012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20012;
+stDiagnostic.sMessage := 'Frame composition produced a non-finite result';
+END_IF
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="ResolveRelativeTarget" Id="{d421c9a3-376b-4f3a-9f12-000000000005}" FolderPath="02_Transforms\">
@@ -106,6 +211,7 @@ VAR_INPUT
 END_VAR
 
 VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
     stResult : ST_Pose;
 END_VAR
 
@@ -114,14 +220,32 @@ VAR
     stShift                                                        : ST_Vector3;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT F_IsFinitePose(stCurrent) OR NOT F_IsFinitePose(stDelta) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT F_IsFinitePose(stCurrent) OR NOT F_IsFinitePose(stDelta) THEN
+// Rejection 20010: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20010;
+stDiagnostic.sMessage := 'Current and relative pose must both be finite';
+END_IF
+RETURN;
 END_IF
 stCurrentMatrix := F_PoseToTransform(stCurrent);
 stDeltaMatrix   := F_PoseToTransform(stDelta);
 IF eFrame = E_RefFrame.TRF THEN
     stResultMatrix := F_TransformMultiply(stCurrentMatrix, stDeltaMatrix);
 ELSE
-    IF NOT FrameInBase(eFrame, stFrame => stFrame) THEN RETURN;
+    IF NOT FrameInBase(eFrame, stFrame => stFrame, stDiagnostic => stDiagnostic) THEN
+// Rejection 20011: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20011;
+stDiagnostic.sMessage := 'Requested relative-motion reference frame is unavailable';
+END_IF
+RETURN;
     END_IF
     // Rotate around current TCP, not the origin of the selected reference frame.
     stShift.x := stDelta.x;
@@ -142,6 +266,16 @@ ELSE
 END_IF
 stResult              := F_TransformToPose(stResultMatrix);
 ResolveRelativeTarget := F_IsFinitePose(stResult);
+IF NOT ResolveRelativeTarget THEN
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+// Rejection 20012: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 20012;
+stDiagnostic.sMessage := 'Frame composition produced a non-finite result';
+END_IF
+END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
     <Method Name="SetCustomFrame" Id="{782afb29-624e-48b1-9c13-000000000006}" FolderPath="01_Configuration\">
@@ -153,8 +287,22 @@ END_VAR
 VAR
     t : ST_TransformMatrix;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IF NOT F_IsFinitePose(stPose) THEN RETURN;
+      <Implementation><ST><![CDATA[// Each invocation starts with no failure; normal waiting/probes do not log.
+stDiagnostic.eCode := E_ExecutionError.NONE;
+stDiagnostic.nDeviceCode := 0;
+stDiagnostic.sMessage := '';
+IF NOT F_IsFinitePose(stPose) THEN
+// Rejection 26126: first violated prerequisite; returned through stDiagnostic.
+IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
+stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
+stDiagnostic.nDeviceCode := 26126;
+stDiagnostic.sMessage := 'Custom frame pose must be finite';
+END_IF
+RETURN;
 END_IF
 t := F_PoseToTransform(stPose);
 IF NOT F_IsRigidTransform(t) THEN RETURN;

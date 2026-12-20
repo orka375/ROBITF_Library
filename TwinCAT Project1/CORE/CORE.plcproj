@@ -9,7 +9,7 @@
     <WriteProductVersion>true</WriteProductVersion>
     <GenerateTpy>false</GenerateTpy>
     <Name>CORE</Name>
-    <ProgramVersion>3.1.4026.24</ProgramVersion>
+    <ProgramVersion>3.1.4026.29</ProgramVersion>
     <Application>{007faf0c-6c9b-4f60-bb86-a72fc3991459}</Application>
     <TypeSystem>{11f1f3f1-6eaa-430d-b454-68e15e4d2475}</TypeSystem>
     <Implicit_Task_Info>{bc3ec159-6fe9-4fe9-ad3b-ef9a285c0034}</Implicit_Task_Info>
@@ -18,12 +18,24 @@
     <LibraryReferences>{ad5a52df-a45b-4799-a903-1427f4ae6a7f}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>CORE</Title>
-    <ProjectVersion>0.1.0.4</ProjectVersion>
+    <ProjectVersion>0.1.0.13</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="POUs\Component\F_ComponentCycleContext.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="GVLs\GVL_COMPONENTS.TcGVL">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\Component\FB_U_ComponentIdentityRegistry.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="POUs\HMI\FB_U_HmiRegistry.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\Command\FB_U_AtomicCommand.TcPOU">
       <SubType>Code</SubType>
     </Compile>
@@ -50,6 +62,8 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
+    <Folder Include="GVLs" />
+    <Folder Include="POUs\HMI" />
     <Folder Include="POUs\Resource" />
     <Folder Include="POUs\Command" />
     <Folder Include="POUs" />
@@ -133,7 +147,10 @@
               <d n="Values" t="Hashtable" />
             </o>
           </d>
-          <d n="Values" t="Hashtable" />
+          <d n="Values" t="Hashtable" ckt="String" cvt="Boolean">
+            <v>PerformStaticAnalyse</v>
+            <v>False</v>
+          </d>
         </o>
         <v>{40450F57-0AA3-4216-96F3-5444ECB29763}</v>
         <o>

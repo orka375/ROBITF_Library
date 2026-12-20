@@ -9,6 +9,9 @@ VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="MoveJoint" Id="{d2d34f01-2c80-4bea-ae42-000000000062}">
@@ -16,6 +19,9 @@ END_VAR
 VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>
@@ -25,6 +31,9 @@ VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
 END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
+END_VAR
 ]]></Declaration>
     </Method>
     <Method Name="ReadDI" Id="{d2d34f01-2c80-4bea-ae42-000000000064}">
@@ -32,6 +41,9 @@ END_VAR
 VAR_INPUT
     stSettings : ST_Command_Settings;
     nMotionToken : UDINT;
+END_VAR
+VAR_OUTPUT
+    stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
 END_VAR
 ]]></Declaration>
     </Method>

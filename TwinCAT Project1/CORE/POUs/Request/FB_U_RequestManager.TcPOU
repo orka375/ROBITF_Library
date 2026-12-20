@@ -8,6 +8,7 @@ VAR
     _caller        : UDINT;
     _history       : ARRAY[1..16] OF ST_RequestResult;
     _historyCaller : ARRAY[1..16] OF UDINT;
+    _requestHigh   : UDINT; // Accepted IDs stay consumed after the 16-entry history is evicted.
     _cursor        : UINT;
     _count         : UINT;
 END_VAR
@@ -29,31 +30,57 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SubmitCore.nRequestId   := stRequest.nRequestId;
+CASE eType OF
+    E_RequestType.Configure, E_RequestType.Start, E_RequestType.Execute, E_RequestType.Pause,
+    E_RequestType.Resume, E_RequestType.Stop, E_RequestType.Reset, E_RequestType.Recover,
+    E_RequestType.Connect, E_RequestType.Disconnect, E_RequestType.Reconnect:
+        // Known request kinds continue through identity and lifecycle admission.
+        SubmitCore.nExecutionId := stRequest.nExecutionId;
+ELSE
+    SubmitCore.nDiagnosticId := 1204;
+    SubmitCore.sReason := 'Unsupported request type (including None)'; RETURN;
+END_CASE
 SubmitCore.nExecutionId := stRequest.nExecutionId;
 IF (stRequest.nRequestId = 0) OR (stRequest.nCallerId = 0) OR (NOT bExecution AND (stRequest.nExecutionId
     <> 0)) OR (bExecution AND (stRequest.nExecutionId = 0)) THEN
-    SubmitCore.sReason := 'Invalid component request identity';
+    // 10008: request prerequisite violated; receipt retains ID and reason for the caller.
+SubmitCore.nDiagnosticId := 10008;
+SubmitCore.sReason := 'Invalid component request identity';
     RETURN;
 END_IF
 IF _active.bValid AND (_active.nRequestId = stRequest.nRequestId) THEN
     SubmitCore.bAccepted := (_caller = stRequest.nCallerId) AND (_active.eType = eType)
                             AND (_active.nExecutionId = stRequest.nExecutionId);
+    IF NOT SubmitCore.bAccepted THEN
+        // Same ID with different caller/type/execution is a real collision, not a new command.
+        SubmitCore.nDiagnosticId := 1202; SubmitCore.sReason := 'Request ID collision: caller, type or execution differs';
+    END_IF
     RETURN;
 END_IF
 FOR i := 1 TO _count DO
     IF _history[i].nRequestId = stRequest.nRequestId THEN
         SubmitCore.bAccepted := (_historyCaller[i] = stRequest.nCallerId) AND (_history[i].eType = eType)
                                 AND (_history[i].nExecutionId = stRequest.nExecutionId);
+        IF NOT SubmitCore.bAccepted THEN
+            SubmitCore.nDiagnosticId := 1202; SubmitCore.sReason := 'Retained request ID collision: caller, type or execution differs';
+        END_IF
         RETURN;
     END_IF
 END_FOR
+// Old IDs outside bounded history cannot safely be replayed.
+IF stRequest.nRequestId <= _requestHigh THEN
+    SubmitCore.nDiagnosticId := 1205;
+    SubmitCore.sReason := 'Request ID expired from bounded history; use a strictly increasing ID'; RETURN;
+END_IF
 IF _active.bValid THEN
     IF (eType <> E_RequestType.Stop) AND NOT (bExecution AND (eType = E_RequestType.Pause) AND ((_active.eType
         = E_RequestType.Execute) OR (_active.eType = E_RequestType.Resume))) THEN
-        SubmitCore.sReason := 'Another request is pending';
+        // 10009: request prerequisite violated; receipt retains ID and reason for the caller.
+SubmitCore.nDiagnosticId := 10009;
+SubmitCore.sReason := 'Another request is pending';
         RETURN;
     END_IF
-    Complete(E_RequestState.Superseded, E_Result.FAILURE);
+    Complete(E_RequestState.Superseded, E_Result.FAILURE, 1206, 'Pending request superseded by newer Stop or Pause request');
 END_IF
 _active.bValid       := TRUE;
 _active.nRequestId   := stRequest.nRequestId;
@@ -62,6 +89,7 @@ _active.eType        := eType;
 _active.eState       := E_RequestState.Pending;
 _active.eResult      := E_Result.NONE;
 _caller              := stRequest.nCallerId;
+_requestHigh := stRequest.nRequestId;
 SubmitCore.bAccepted := TRUE;
 ]]></ST></Implementation>
     </Method>
@@ -75,7 +103,8 @@ VAR
     i : UINT;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[IsKnown := _active.bValid AND (_active.nRequestId = nRequestId);
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IsKnown := _active.bValid AND (_active.nRequestId = nRequestId);
 FOR i   := 1 TO _count DO
     IsKnown := IsKnown OR (_history[i].nRequestId = nRequestId);
 END_FOR
@@ -90,10 +119,28 @@ END_FOR
     <Method Name="Complete" Id="{4e6478dd-bde0-4a16-9f8b-000000000012}" FolderPath="01_Requests\">
       <Declaration><![CDATA[METHOD PUBLIC Complete
 VAR_INPUT
-    eState  : E_RequestState;
+    eState : E_RequestState;
     eResult : E_Result;
+    nDiagnosticId : UDINT := 0;
+    sReason : STRING(255) := '';
 END_VAR
-
+VAR
+    emptyFailure : ST_ExecutionError;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Preserve the established scalar API; each call supplies a fresh empty cause.
+CompleteWithFailure(eState, eResult, nDiagnosticId, sReason, emptyFailure);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CompleteWithFailure" Id="{799afe07-fa7a-57ac-861b-eab0e6b2accd}" FolderPath="01_Requests\">
+      <Declaration><![CDATA[METHOD PUBLIC CompleteWithFailure
+VAR_INPUT
+    eState : E_RequestState;
+    eResult : E_Result;
+    nDiagnosticId : UDINT := 0;
+    sReason : STRING(255) := '';
+    stFailure : ST_ExecutionError; // Explicit structured cause; always supplied by callers.
+END_VAR
 VAR
     _empty : ST_RequestResult;
 END_VAR
@@ -105,6 +152,26 @@ IF _count < 16 THEN _count := _count + 1;
 END_IF
 _active.eState          := eState;
 _active.eResult         := eResult;
+_active.nDiagnosticId := nDiagnosticId;
+_active.sReason := sReason;
+IF (eState = E_RequestState.Failed) OR (eState = E_RequestState.Rejected) OR (eState = E_RequestState.Superseded) THEN
+    // Older callers may have no detail. Never invent a native root cause.
+    IF _active.nDiagnosticId = 0 THEN _active.nDiagnosticId := 1203; END_IF
+    IF LEN(_active.sReason) = 0 THEN _active.sReason := 'Request terminated without success; completing interface supplied no detail'; END_IF
+END_IF
+IF stFailure.eCode <> E_ExecutionError.NONE THEN
+    _active.stError := stFailure;
+    IF stFailure.nDeviceCode <> 0 THEN _active.nDiagnosticId := stFailure.nDeviceCode; END_IF
+    // Retain real supplied text/code; absent detail must not erase the explicit fallback.
+    IF LEN(stFailure.sMessage) > 0 THEN _active.sReason := stFailure.sMessage; END_IF
+    IF LEN(_active.sReason) = 0 THEN _active.sReason := 'Typed request failure supplied no detail'; END_IF
+    IF _active.stError.nDeviceCode = 0 THEN _active.stError.nDeviceCode := _active.nDiagnosticId; END_IF
+    IF LEN(_active.stError.sMessage) = 0 THEN _active.stError.sMessage := _active.sReason; END_IF
+ELSIF (eState = E_RequestState.Failed) OR (eState = E_RequestState.Rejected) OR (eState = E_RequestState.Superseded) THEN
+    _active.stError.eCode := E_ExecutionError.EXECUTION_ERROR;
+    _active.stError.nDeviceCode := _active.nDiagnosticId;
+    _active.stError.sMessage := _active.sReason;
+END_IF
 _history[_cursor]       := _active;
 _historyCaller[_cursor] := _caller;
 _active                 := _empty;
@@ -121,13 +188,16 @@ VAR
     _empty : ST_RequestResult;
 END_VAR
 ]]></Declaration>
-      <Implementation><ST><![CDATA[GetResult                                                              := _empty;
+      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+GetResult                                                              := _empty;
 IF _active.bValid AND (_active.nRequestId = nRequestId) THEN GetResult := _active;
-    RETURN;
+    // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
 END_IF
 FOR i := 1 TO _count DO
     IF _history[i].nRequestId = nRequestId THEN GetResult := _history[i];
-        RETURN;
+        // Normal query short-circuit; absence is not a rejected action or a completion claim.
+RETURN;
     END_IF
 END_FOR
 ]]></ST></Implementation>
@@ -150,6 +220,13 @@ VAR_INPUT
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[SubmitExecution := SubmitCore(stRequest, eType, TRUE);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="NextRequestId" Id="{02154eb2-f1a0-4d15-87b8-b7ffc9525e51}">
+      <Declaration><![CDATA[METHOD PUBLIC NextRequestId : UDINT
+]]></Declaration>
+      <Implementation><ST><![CDATA[// A proposal only; admission still consumes the ID. Zero means exhausted.
+IF _requestHigh < 16#FFFFFFFF THEN NextRequestId := _requestHigh + 1; END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>
