@@ -27,10 +27,28 @@ $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 $sln = if ([IO.Path]::IsPathRooted($Solution)) { $Solution } else { Join-Path $root $Solution }
 if (-not (Test-Path -LiteralPath $sln -PathType Leaf)) { throw "Solution not found: $sln" }
 
-# Discover projects instead of maintaining a fixed list. Use XML namespaces explicitly.
+# Use the selected solution's TwinCAT configuration as the source of truth.
+# Explicit paths also work when Windows marks project directories as hidden.
+$solutionText = [IO.File]::ReadAllText($sln)
+$tsprojMatches = [regex]::Matches($solutionText, '(?im)^\s*Project\("[^"]+"\)\s*=\s*"[^"]+",\s*"([^"]+\.tsproj)"')
+if ($tsprojMatches.Count -ne 1) {
+    throw "Expected exactly one TwinCAT .tsproj in $sln; found $($tsprojMatches.Count)."
+}
+$tsproj = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $sln) $tsprojMatches[0].Groups[1].Value))
+if (-not (Test-Path -LiteralPath $tsproj -PathType Leaf)) {
+    throw "TwinCAT project file not found: $tsproj"
+}
+[xml]$configuration = [IO.File]::ReadAllText($tsproj)
+$plcEntries = @($configuration.SelectNodes('/TcSmProject/Project/Plc/Project[@PrjFilePath]'))
+if ($plcEntries.Count -eq 0) { throw "No PLC project references found in $tsproj" }
+
 $projects = @{}
-foreach ($file in (Get-ChildItem -LiteralPath $root -Filter '*.plcproj' -File -Recurse | Sort-Object FullName)) {
-    if ($file.FullName -match '[\\/](\.git|_Boot|_CompileInfo|\.component-call-validation)[\\/]') { continue }
+foreach ($entry in $plcEntries) {
+    $plcPath = [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $tsproj) $entry.GetAttribute('PrjFilePath')))
+    if (-not (Test-Path -LiteralPath $plcPath -PathType Leaf)) {
+        throw "PLC source file missing: $plcPath. Check that the Git checkout contains the PLC project sources."
+    }
+    $file = Get-Item -LiteralPath $plcPath -Force
     $source = [IO.File]::ReadAllText($file.FullName)
     [xml]$xml = $source
     $ns = New-Object Xml.XmlNamespaceManager($xml.NameTable)
@@ -72,6 +90,7 @@ while ($remaining.Count -gt 0) {
     foreach ($name in $ready) { $ordered.Add($remaining[$name]); $remaining.Remove($name) }
 }
 Write-Host "Solution: $sln"
+Write-Host "TwinCAT project: $tsproj"
 Write-Host "Order: $($ordered.Name -join ' -> ')"
 foreach ($project in $ordered) { Write-Host "$($project.Name): $($project.Old) -> $($project.New)" }
 if ($PlanOnly) { return }
