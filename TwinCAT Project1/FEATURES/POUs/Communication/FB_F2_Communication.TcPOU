@@ -44,6 +44,10 @@ VAR
     _feedbackFaultLatched  : BOOL;
     _authorityFaultLatched : BOOL;
     _syncFaultLatched      : BOOL;
+    _everConnected         : BOOL;
+    _everSynchronized      : BOOL;
+    _startupConnectWarned  : BOOL;
+    _startupSyncWarned     : BOOL;
     _nativeFaultCode       : UDINT;
     _errorPolicy           : ST_ErrorClassification;
     _plans                 : ARRAY[1..8] OF ST_ErrorPlan;
@@ -426,6 +430,11 @@ ProcessLink(stContext.tCycleTime);
 IF _connection <> previousConnection THEN
     CASE _connection OF
         E_CommState.eConnected:
+            _everConnected := TRUE;
+            IF _startupConnectWarned THEN
+                ResolveDiagnostic(212);
+                _startupConnectWarned := FALSE;
+            END_IF
             MESSENGER.Info(sSource := MESSENGER.sDefaultSource, Category := 'COMM', sMessage := 'Connected');
         E_CommState.eDisconnected:
             IF previousConnection = E_CommState.eConnected THEN
@@ -592,6 +601,18 @@ END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF nCode = 0 THEN nCode := 212; END_IF
 IF LEN(sReason) = 0 THEN sReason := 'Native link operation failed; adapter supplied no detail'; END_IF
+// A cold-start timeout leaves this device unavailable, but is not a running-device fault.
+// Preserve the failed request and all runtime/recovery/command failures.
+IF (nCode = 21501) AND (_linkPhase = 1) AND NOT _everConnected AND NOT _commandActive
+    AND NOT _unresolved AND NOT _errorPending AND (GetState() = E_ComponentState.READY) THEN
+    _wantConnected := FALSE;
+    _linkPhase := 0;
+    _connection := E_CommState.eDisconnected;
+    _linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR, nCode, sReason);
+    _startupConnectWarned := TRUE;
+    ReportDiagnostic(212, COMMON.E_Severity.Warning, E_MessageCategories.TimeoutFailure, nCode, sReason);
+    RETURN;
+END_IF
 _wantConnected := FALSE;
 _linkPhase     := 0;
 _linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR, nCode, sReason);
@@ -1166,18 +1187,27 @@ IF _controller.bOperational AND _feedback.bNativeQueueEmpty AND NOT _commandActi
     _sync             := E_SynchronizationState.Synchronized;
     _syncElapsed      := T#0S;
     _syncFaultLatched := FALSE;
+    _everSynchronized := TRUE;
+    _startupSyncWarned := FALSE;
     ResolveDiagnostic(233);
 ELSE
     IF _syncElapsed < cfgLive.tSynchronizationTimeout THEN _syncElapsed := _syncElapsed + dtt;
     END_IF
-    IF (_syncElapsed >= cfgLive.tSynchronizationTimeout) AND NOT _syncFaultLatched THEN
-        _syncFaultLatched := TRUE;
-        _sync             := E_SynchronizationState.Inconsistent;
-        ReportDiagnostic(233,
-                         COMMON.E_Severity.Error,
-                         E_MessageCategories.TimeoutFailure,
-                         0,
-                         'Native queue reconciliation timeout');
+    IF _syncElapsed >= cfgLive.tSynchronizationTimeout THEN
+        IF NOT _everSynchronized AND NOT _commandActive AND NOT _unresolved
+            AND NOT _errorPending AND (GetState() = E_ComponentState.READY) THEN
+            // Stay connected, waiting for verified queue state; dispatch remains blocked.
+            IF NOT _startupSyncWarned THEN
+                _startupSyncWarned := TRUE;
+                ReportDiagnostic(233, COMMON.E_Severity.Warning, E_MessageCategories.TimeoutFailure, 0,
+                                 'Waiting for initial native queue reconciliation; dispatch blocked');
+            END_IF
+        ELSIF NOT _syncFaultLatched THEN
+            _syncFaultLatched := TRUE;
+            _sync := E_SynchronizationState.Inconsistent;
+            ReportDiagnostic(233, COMMON.E_Severity.Error, E_MessageCategories.TimeoutFailure, 0,
+                             'Native queue reconciliation timeout');
+        END_IF
     END_IF
 END_IF
 ]]></ST></Implementation>
