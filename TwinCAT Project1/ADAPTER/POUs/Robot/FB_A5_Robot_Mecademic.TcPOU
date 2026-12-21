@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_A5_Robot_Mecademic" Id="{e735fac8-d848-5d06-9ff2-0090c85687e7}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A5_Robot_Mecademic EXTENDS FB_D4_Manipulator
+VAR
+    Channel : FB_A5_Comm_Mecademic;
+    Transport : FB_A0_Transport_Mecademic;
+    Lifecycle : FB_D1_DeviceLifecycle;
+    _managedId, _managedCycle : UDINT;
+    _managedEnabled : BOOL;
+    _managedPermissions : ST_DevicePermissions;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[SUPER^();]]></ST></Implementation>
+    <Method Name="SetupManaged" Id="{b18e6d5c-af77-5ee6-80d1-3ada8823e59e}">
+      <Declaration><![CDATA[METHOD PUBLIC SetupManaged : BOOL
+VAR_IN_OUT
+    cfg : ST_Settings_Mecademic;
+END_VAR
+VAR_INPUT
+    deviceId : UDINT;
+    deviceName : STRING(80);
+    caller : UDINT;
+END_VAR
+VAR request : ST_Request; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF Lifecycle.bAttempted THEN SetupManaged := Lifecycle.bInitialized; RETURN; END_IF
+IF (deviceId = 0) OR (deviceId > 16#FFFFFFFA) OR (caller = 0) THEN RETURN; END_IF
+Lifecycle.bAttempted := TRUE;
+Lifecycle.nCaller := caller;
+_managedId := deviceId;
+Channel.HMI_REGISTRY := HMI_REGISTRY;
+Channel.sHmiPath := CONCAT(sHmiPath, '.Channel');
+Channel.bHmiSimulation := bHmiSimulation;
+// 1. BIND SETTINGS / COMMUNICATION
+SET_R := ADR(cfg);
+Channel.SET_MECADEMIC := ADR(cfg.COMM);
+Transport.SET_MECADEMIC := ADR(cfg.COMM);
+COMM := Channel;
+Channel.bTransportBound := TRUE;
+IF NOT Channel.BindMotionAuthority(THIS^, stDiagnostic => Lifecycle.stDiagnostic) THEN RETURN; END_IF
+IF NOT Lifecycle.SetupComponent(Channel, deviceId + 1, CONCAT(deviceName, '_COMM'), deviceId) THEN RETURN; END_IF
+IF NOT Lifecycle.SetupComponent(THIS^, deviceId, deviceName, caller) THEN RETURN; END_IF
+
+// 2. SET UP COMPOSED FEATURES
+IF NOT SetupFeatures(deviceId + 2, deviceId + 3, deviceId + 4, deviceId + 5, caller, stDiagnostic => Lifecycle.stDiagnostic) THEN RETURN; END_IF
+
+// 3. EXPLICIT CONFIGURATION
+IF NOT Lifecycle.ConfigureComponent(THIS^, GetBaseSettings()) THEN RETURN; END_IF
+request.nCallerId := caller;
+request.nRequestId := Channel.NextRequestId();
+Lifecycle.stReceipt := Channel.ConfigConnection(request, Channel.GetCommunicationSettings());
+IF Lifecycle.stReceipt.bAccepted THEN Lifecycle.nConnectionConfig := Lifecycle.stReceipt.nRequestId; END_IF
+IF NOT Lifecycle.stReceipt.bAccepted THEN RETURN; END_IF
+IF NOT Lifecycle.ConfigureComponent(MOTION, MOTION.GetBaseSettings()) THEN RETURN; END_IF
+IF NOT Lifecycle.ConfigureComponent(SAFETY, SAFETY.GetBaseSettings()) THEN RETURN; END_IF
+IF NOT Lifecycle.ConfigureComponent(PM, PM.GetBaseSettings()) THEN RETURN; END_IF
+IF NOT Lifecycle.ConfigureComponent(JOG, JOG.GetBaseSettings()) THEN RETURN; END_IF
+
+Lifecycle.bInitialized := TRUE;
+
+SetupManaged := Lifecycle.bInitialized;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ApplyManagedPermissions" Id="{7385922c-c924-5b98-b408-10c9b8c0b612}">
+      <Declaration><![CDATA[METHOD PUBLIC ApplyManagedPermissions
+VAR_IN_OUT
+    cfg : ST_Settings_Mecademic;
+END_VAR
+VAR_INPUT
+    permissions : ST_DevicePermissions;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[cfg.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.nHmiCallerId := permissions.nHmiCallerId;
+cfg.COMM.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.COMM.nHmiCallerId := permissions.nHmiCallerId;
+cfg.MOTION.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.MOTION.nHmiCallerId := permissions.nHmiCallerId;
+cfg.PM.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.PM.nHmiCallerId := permissions.nHmiCallerId;
+cfg.JOG.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.JOG.nHmiCallerId := permissions.nHmiCallerId;
+cfg.SAFETY.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.SAFETY.nHmiCallerId := permissions.nHmiCallerId;
+cfg.bEnableJog := permissions.bEnableJog;
+bHmiJogHoldEnabled := permissions.bHmiJogHoldEnabled;
+MOTION.bHmiJogHoldEnabled := permissions.bHmiJogHoldEnabled;
+SAFETY.bHmiJogHoldEnabled := permissions.bHmiJogHoldEnabled;
+PM.bHmiJogHoldEnabled := permissions.bHmiJogHoldEnabled;
+JOG.bHmiJogHoldEnabled := permissions.bHmiJogHoldEnabled;
+Transport.bHardwareEnabled := permissions.bHardwareEnabled;
+Transport.bResetPermitted := permissions.bResetPermitted;
+Transport.bRemoteAuthority := permissions.bRemoteAuthority;
+Transport.bTCPConfigurationPermitted := permissions.bTCPConfigurationPermitted;
+Channel.pGlobalSpeedOverride := permissions.pGlobalSpeedOverride;
+_managedPermissions := permissions;
+Lifecycle.bHardware := permissions.bHardwareEnabled;
+_managedEnabled := cfg.bEnabled;
+Channel.bMaintainInitialConnection := _managedEnabled AND permissions.bHardwareEnabled;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunManaged" Id="{61bf6206-2d27-5624-8a5d-297a718eb672}">
+      <Declaration><![CDATA[METHOD PUBLIC RunManaged
+VAR_INPUT cycle : ST_CycleContext; END_VAR
+VAR ctx : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT Lifecycle.bInitialized OR (cycle.nCycleId = 0) OR (cycle.tCycleTime <= T#0S)
+    OR (cycle.nCycleId = _managedCycle) THEN RETURN; END_IF
+_managedCycle := cycle.nCycleId;
+ctx := cycle;
+Transport.bAutoPowerRequest := Lifecycle.AutoPowerOne(_managedPermissions.bAutoPowerOn, _managedPermissions.bPowerPermit, FALSE,
+    THIS^, Channel,
+    _managedEnabled, bApplicationMotionPermit,
+    HMI_COMPONENT_C.bStop OR HMI_MOTIONDEVICE_C.bStopMotion
+    OR Channel.HMI_COMPONENT_C.bStop OR Channel.HMI_UNITCOMMUNICATION_C.bStopMotion,
+    SAFETY.bOperationAllowed, SAFETY, MOTION);
+Transport.bMotionPermitted := bApplicationMotionPermit;
+Transport(stRequest := Channel.stNativeOut);
+Channel.stNativeIn := Transport.stFeedback;
+ctx.nHostId := _managedId + 1;
+Channel.ServiceCycle(ctx);
+ctx.nHostId := _managedId;
+ServiceCycle(ctx);
+Lifecycle.AutoStartDevice(_managedEnabled, Channel, THIS^, MOTION, SAFETY, PM, JOG, bApplicationMotionPermit);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

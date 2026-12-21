@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_C0_ComponentSetup" Id="{b2c40397-c236-5ea8-82d9-1264e2823ea0}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_C0_ComponentSetup
+VAR_INPUT
+    nCaller : UDINT;
+    stReceipt : ST_RequestReceipt;
+    stDiagnostic : ST_ExecutionError;
+END_VAR
+VAR_OUTPUT
+    stSetupResult : ST_CheckReport;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[]]></ST></Implementation>
+    <Method Name="SetupComponent" Id="{dcdcf0ac-06a0-5469-9ca8-22768ee273ec}">
+      <Declaration><![CDATA[METHOD PUBLIC SetupComponent : BOOL
+VAR_INPUT
+    Component : I_Component;
+    nId : UDINT;
+    sName : STRING(80);
+    nOwner : UDINT := 0;
+END_VAR
+VAR
+    ctx : ST_SetupContext;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[ctx.stIdentity.nComponentId := nId;
+ctx.stIdentity.sName := sName;
+ctx.nOwnerId := SEL(nOwner = 0, nOwner, nCaller);
+ctx.nCycleOwnerId := nCaller;
+stSetupResult := Component.Setup(ctx);
+SetupComponent := stSetupResult.bPassed;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ConfigureComponent" Id="{141725c1-e23b-5b8f-b1cd-c0cd6567071b}">
+      <Declaration><![CDATA[METHOD PUBLIC ConfigureComponent : BOOL
+VAR_INPUT
+    Component : I_Component;
+    settings : ST_Settings_Base;
+END_VAR
+VAR
+    request : ST_Request;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[request.nCallerId := nCaller;
+request.nRequestId := Component.NextRequestId();
+stReceipt := Component.Config(request, settings);
+ConfigureComponent := stReceipt.bAccepted;
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

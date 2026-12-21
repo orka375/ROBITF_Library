@@ -4,6 +4,7 @@
     <Declaration><![CDATA[{attribute 'reflection'}
 FUNCTION_BLOCK FB_D2_Tool EXTENDS FB_D1_Device IMPLEMENTS I_Tool
 VAR
+    _serviceStart : FB_C0_ServiceStart;
     _legacyToolSettings : ST_Settings_Tool;
     _autoToolConfigSubmitted : BOOL;
 END_VAR
@@ -12,6 +13,7 @@ VAR_INPUT
     SET_T : POINTER TO ST_Settings_Tool;
     bTCPConfirmed      : BOOL;
     bToolFeedbackValid : BOOL;
+    bAllowToolReadyWithoutFeedback : BOOL;
 END_VAR
 
 VAR
@@ -101,7 +103,15 @@ GetTCPOffset := _tcp;
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-TCPReady := _toolConfigValid AND DeviceEnabled() AND bTCPConfirmed AND bToolFeedbackValid AND (_toolConfigId = 0)
+TCPReady := bToolFeedbackValid AND ToolConfigurationReady();
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="ToolConfigurationReady" Id="{3bf73c74-05f2-431f-89de-f7831e53d6bc}" FolderPath="02_TCP\">
+      <Declaration><![CDATA[METHOD PROTECTED ToolConfigurationReady : BOOL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[ToolConfigurationReady := _toolConfigValid AND DeviceEnabled() AND bTCPConfirmed AND (_toolConfigId = 0)
             AND ((GetState() = E_ComponentState.READY) OR (GetState() = E_ComponentState.EXECUTING) OR (GetState()
             = E_ComponentState.NOT_READY) OR (GetState() = E_ComponentState.STARTING) OR (GetState()
             = E_ComponentState.RECOVERING));
@@ -152,7 +162,7 @@ IF SET_T <> 0 AND NOT _autoToolConfigSubmitted AND NOT _toolConfigValid AND (_to
     END_IF
 END_IF
 ProcessToolConfig();
-IF (GetState() = E_ComponentState.EXECUTING) AND NOT TCPReady() THEN ReportFault(320,
+IF (GetState() = E_ComponentState.EXECUTING) AND NOT OnReadyCheck() THEN ReportFault(320,
                                                                                  'Tool TCP or feedback invalid');
 END_IF
 SUPER^.Cyclic(stContext);
@@ -164,7 +174,8 @@ SUPER^.Cyclic(stContext);
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-OnReadyCheck := SUPER^.OnReadyCheck() AND TCPReady();
+OnReadyCheck := SUPER^.OnReadyCheck() AND ToolConfigurationReady()
+    AND (bToolFeedbackValid OR bAllowToolReadyWithoutFeedback);
 ]]></ST>
       </Implementation>
     </Method>
@@ -173,7 +184,8 @@ OnReadyCheck := SUPER^.OnReadyCheck() AND TCPReady();
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-ConfirmStopped := bToolFeedbackValid; // Passive tool only; actuated subclasses override.
+// A passive attachment has no actuator. Grippers override this with physical stop verification.
+ConfirmStopped := bToolFeedbackValid OR bAllowToolReadyWithoutFeedback;
 ]]></ST>
       </Implementation>
     </Method>
@@ -182,7 +194,7 @@ ConfirmStopped := bToolFeedbackValid; // Passive tool only; actuated subclasses 
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-ConfirmRecovered := TCPReady() AND ConfirmStopped();
+ConfirmRecovered := OnReadyCheck() AND ConfirmStopped();
 ]]></ST>
       </Implementation>
     </Method>
@@ -210,6 +222,7 @@ HMI_TOOL_S.stTCPOffset := GetTCPOffset();
 HMI_TOOL_S.bTCPReady := TCPReady();
 HMI_TOOL_S.bFeedbackValid := bToolFeedbackValid;
 HMI_TOOL_S.stLastResult := GetRequestResult(HMI_TOOL_S.stLastReceipt.nRequestId);
+HMI_TOOL_S.eToolCategory := GetToolCategory();
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{5213b122-e7c7-4f01-9479-20528d8c2b95}" FolderPath="HMI\">
@@ -272,6 +285,16 @@ IF SET_T <> 0 THEN GetToolSettings := SET_T^;
 ELSE GetToolSettings := _legacyToolSettings; END_IF
 ]]></ST></Implementation>
     </Method>
+    <Method Name="GetToolCategory" Id="{7c0fd8b8-80c9-4ad8-af6d-d6b2b4715cb6}" FolderPath="04_Status\">
+      <Declaration><![CDATA[METHOD PUBLIC GetToolCategory : E_ToolCategory
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF _appliedTool.bHasRawSensor THEN
+    GetToolCategory := E_ToolCategory.RawSensor;
+ELSE
+    GetToolCategory := E_ToolCategory.PassiveTCP;
+END_IF
+]]></ST></Implementation>
+    </Method>
     <Method Name="HasGripFeedback" Id="{2f5e07f2-8deb-47cc-a720-c5316c191a66}">
       <Declaration><![CDATA[METHOD PUBLIC HasGripFeedback : BOOL
 ]]></Declaration>
@@ -299,6 +322,29 @@ ELSE GetToolSettings := _legacyToolSettings; END_IF
     <Method Name="HasPartFeedback" Id="{38b5c81a-8206-43ce-a76b-a38850e913e8}">
       <Declaration><![CDATA[METHOD PUBLIC HasPartFeedback : BOOL
 ]]></Declaration><Implementation><ST><![CDATA[HasPartFeedback := _appliedTool.bHasPartFeedback;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunManaged" Id="{73a52a56-6df9-57bf-8247-8c09a8dc6a44}">
+      <Declaration><![CDATA[METHOD PUBLIC RunManaged
+VAR_INPUT
+    cycle : ST_CycleContext;
+    caller : UDINT;
+    hardwareEnabled : BOOL;
+END_VAR
+VAR ctx : ST_CycleContext; identity : ST_ComponentIdentity; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[identity := GetIdentity();
+ctx := cycle;
+ctx.nHostId := identity.nComponentId;
+IF (ctx.nHostId = 0) OR (ctx.nCycleId = 0) OR (ctx.tCycleTime <= T#0S) THEN RETURN; END_IF
+ServiceCycle(ctx);
+_serviceStart(Component := THIS^, nCaller := caller, bPermitted := hardwareEnabled AND DeviceEnabled() AND OnReadyCheck());
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanReturnToReady" Id="{84631765-d098-48da-96a6-8bd07ca1a88f}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanReturnToReady := OnReadyCheck() AND ConfirmStopped();
 ]]></ST></Implementation>
     </Method>
   </POU>

@@ -18,13 +18,19 @@
     <LibraryReferences>{ee4ed334-efc9-41df-97c2-9a6ce02b594d}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>COMMON</Title>
-    <ProjectVersion>0.1.0.13</ProjectVersion>
+    <ProjectVersion>0.1.0.16</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <DocFormat>TcDocGen</DocFormat>
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="DUTs\Component\ST_DevicePermissions.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\StateMachine\E_DeviceState.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\Results\F_GripperStateMatches.TcPOU"><SubType>Code</SubType></Compile>
     <Compile Include="DUTs\Component\ST_ComponentTaskCycle.TcDUT"><SubType>Code</SubType></Compile>
     <Compile Include="DUTs\Component\ST_ComponentIdentityEntry.TcDUT"><SubType>Code</SubType></Compile>
@@ -122,6 +128,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_Baumer.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="GVLs\GVL_Points.TcGVL">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="GVLs\GVL_Messaging.TcGVL">
@@ -599,6 +608,9 @@
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_Gripper_Skill.TcDUT">
+      <SubType>Code</SubType>
+    </Compile>
+    <Compile Include="DUTs\Settings\E_ToolCategory.TcDUT">
       <SubType>Code</SubType>
     </Compile>
     <Compile Include="DUTs\Settings\ST_Settings_Tool.TcDUT">

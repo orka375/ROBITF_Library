@@ -13,7 +13,7 @@ Defines an entry presented in the point list.
 TYPE ST_PointListEntry:
 STRUCT
     // Field names are intentionally lower-case: TcHmiCombobox SrcData expects
-    // id / text / value names. Real IDs are 1..10; placeholders are above 1000.
+    // id / text / value names. Real IDs are 1..20. Placeholders are above 1000.
     id    : UDINT;
     text  : STRING(120);
     value : DINT;

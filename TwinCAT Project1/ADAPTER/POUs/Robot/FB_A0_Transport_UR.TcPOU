@@ -16,6 +16,7 @@ VAR_INPUT
     bMotionPermitted : BOOL;
     bToolOutputConfigurationPermitted : BOOL; // Explicit electrical commissioning permission.
     bExclusiveProgramControl : BOOL; // Commission exclusive use of script channel and RTDE registers 24..27.
+    bAutoPowerRequest : BOOL;
     bPowerOnRequest : BOOL;
     bBrakeReleaseRequest : BOOL;
     bPowerOffRequest : BOOL;
@@ -82,16 +83,16 @@ IF NOT _connected THEN
     IF SET_UR <> 0 THEN _bound_sRobotIP := SET_UR^.sRobotIP; ELSE _bound_sRobotIP := sRobotIP; END_IF
 END_IF
 // Functional control only. A separate safety-rated system owns emergency stopping.
-_powerOnEdge(CLK := bPowerOnRequest);
-_brakeEdge(CLK := bBrakeReleaseRequest);
+_powerOnEdge(CLK := bPowerOnRequest OR bAutoPowerRequest);
+_brakeEdge(CLK := bBrakeReleaseRequest OR bAutoPowerRequest);
 _powerOffEdge(CLK := bPowerOffRequest);
 // Retain startup requests until connection/remote/idle prerequisites exist.
 // Power-off cancels queued startup; withdrawing a request also cancels its queue.
 IF _powerOnEdge.Q THEN _powerOnPending := TRUE; END_IF
 IF _brakeEdge.Q THEN _brakePending := TRUE; END_IF
 IF _powerOffEdge.Q THEN _powerOffPending := TRUE; END_IF
-IF NOT bPowerOnRequest THEN _powerOnPending := FALSE; END_IF
-IF NOT bBrakeReleaseRequest THEN _brakePending := FALSE; END_IF
+IF NOT bPowerOnRequest AND NOT bAutoPowerRequest THEN _powerOnPending := FALSE; END_IF
+IF NOT bBrakeReleaseRequest AND NOT bAutoPowerRequest THEN _brakePending := FALSE; END_IF
 IF NOT bPowerOffRequest THEN _powerOffPending := FALSE; END_IF
 IF bPowerOffRequest THEN _powerOnPending := FALSE; _brakePending := FALSE; END_IF
 _enabled := bHardwareEnabled AND (LEN(Read_sRobotIP()) > 0);
@@ -419,13 +420,14 @@ IF NOT _stopPending AND NOT _recoveryPending AND NOT _activeCommand AND _dashboa
             _powerOffPending := FALSE; _powerCommand := 3; _powerSample := _sample;
         END_IF
     ELSIF _powerOnPending AND (_powerCommand = 0) AND _idle AND bRemoteConfirmed AND NOT _faultLatched
-        AND bMotionPermitted THEN
+        AND bMotionPermitted AND (bPowerOnRequest OR (_rtde.nRobotMode = 3) OR _powered) THEN
         IF _powered THEN _powerOnPending := FALSE;
         ELSIF _dashboard.PowerOn() THEN
             _powerOnPending := FALSE; _powerCommand := 1; _powerSample := _sample;
         END_IF
     ELSIF _brakePending AND (_powerCommand = 0) AND _idle AND bRemoteConfirmed AND _powered
-        AND NOT _faultLatched AND bMotionPermitted THEN
+        AND NOT _faultLatched AND bMotionPermitted
+        AND (bBrakeReleaseRequest OR (_rtde.nRobotMode = 5) OR (_rtde.nRobotMode = 7)) THEN
         IF _rtde.nRobotMode = 7 THEN _brakePending := FALSE;
         ELSIF _dashboard.BrakeRelease() THEN
             _brakePending := FALSE; _powerCommand := 2; _powerSample := _sample;

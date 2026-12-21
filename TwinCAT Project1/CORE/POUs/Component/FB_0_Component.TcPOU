@@ -285,8 +285,8 @@ ELSE
 END_IF
 e := _fsm.GetState();
 IF req.bValid AND (_elapsed >= T#30S) THEN
-    _requests.Complete(E_RequestState.Failed, E_Result.ERROR, 104, 'Lifecycle request timeout after 30 s');
-    ReportFault(104, 'Lifecycle request timeout');
+    _requests.Complete(E_RequestState.Failed, E_Result.ERROR, 104, LifecycleTimeoutReason());
+    ReportFault(104, LifecycleTimeoutReason());
 END_IF
 IF _fault THEN
     _fault := FALSE;
@@ -296,6 +296,16 @@ IF _fault THEN
     _requests.CompleteWithFailure(E_RequestState.Failed, E_Result.ERROR, _lifecycleDiagnostic.nDeviceCode, _lifecycleDiagnostic.sMessage, _lifecycleDiagnostic);
 ELSIF req.bValid AND (req.eType = E_RequestType.Stop) AND (e <> E_ComponentState.STOPPING) THEN
     d := TRANSITION(E_ComponentState.STOPPING, E_TransitionCause.Request, stDiagnostic => transitionDiagnostic);
+ELSIF req.bValid AND (req.eType = E_RequestType.ReturnToReady) THEN
+    // A normal idle transition never acknowledges a fault or clears a functional stop.
+    IF (e <> E_ComponentState.EXECUTING) OR NOT _configValid OR NOT HMI_ControlPermitted() OR NOT CanReturnToReady() THEN
+        _requests.Complete(E_RequestState.Rejected, E_Result.FAILURE, 10007, 'Return to Ready requires an idle, available device at confirmed standstill');
+    ELSE
+        d := TRANSITION(E_ComponentState.READY, E_TransitionCause.Request, stDiagnostic => transitionDiagnostic);
+        IF (d = E_TransitionDecision.Allow) AND NOT _fault THEN
+            _requests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
+        END_IF
+    END_IF
 ELSIF RunExecutableLifecycle(req) THEN
     // Executable-specific behavior uses the same lifecycle FSM and dispatcher.
 ELSE
@@ -645,6 +655,8 @@ SubmitControl.sReason := 'Execution identity or lifecycle precondition invalid';
 END_IF
 e := _fsm.GetState();
 CASE eType OF
+    E_RequestType.ReturnToReady : bAllowed := (e = E_ComponentState.EXECUTING) AND _configValid AND NOT _fault
+        AND CanReturnToReady();
     E_RequestType.Start : bAllowed := (e = E_ComponentState.READY) AND _configValid AND NOT _fault;
     E_RequestType.Stop  : bAllowed := (e <> E_ComponentState.UNAVAILABLE) AND (e <> E_ComponentState.FAULTED)
         AND (e <> E_ComponentState.STOPPED);
@@ -925,6 +937,11 @@ GetCycleTime := _cycle.tCycleTime;
 HMI_COMPONENT_S.bControlEnabled := HMI_ControlPermitted();
 HMI_COMPONENT_S.stLastResult := GetRequestResult(HMI_COMPONENT_S.stLastReceipt.nRequestId);
 HMI_COMPONENT_S.bCanStart := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.READY) AND _configValid AND NOT _fault;
+HMI_COMPONENT_S.bCanReturnToReady := FALSE;
+IF HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.EXECUTING)
+    AND _configValid AND NOT _fault AND (HMI_COMPONENT_S.stStatus.nActiveRequestId = 0) THEN
+    HMI_COMPONENT_S.bCanReturnToReady := CanReturnToReady();
+END_IF
 HMI_COMPONENT_S.bCanStop := HMI_COMPONENT_S.bControlEnabled AND (GetState() <> E_ComponentState.UNAVAILABLE) AND (GetState() <> E_ComponentState.STOPPED);
 HMI_COMPONENT_S.bCanReset := HMI_COMPONENT_S.bControlEnabled AND ((GetState() = E_ComponentState.FAULTED) OR (GetState() = E_ComponentState.STOPPED));
 HMI_COMPONENT_S.bCanRecover := HMI_COMPONENT_S.bControlEnabled AND (GetState() = E_ComponentState.RECOVERY_REQUIRED);
@@ -962,6 +979,7 @@ HMI_COMPONENT_C.bStart := FALSE;
 HMI_COMPONENT_C.bStop := FALSE;
 HMI_COMPONENT_C.bReset := FALSE;
 HMI_COMPONENT_C.bRecover := FALSE;
+HMI_COMPONENT_C.bReturnToReady := FALSE;
 HMI_COMPONENT_C.bAcknowledge := FALSE;
 HMI_ReadControl := FALSE;
 // Diagnostic acknowledgement has a separate replay-protected mailbox.
@@ -1008,7 +1026,7 @@ _hmiAckDiagnostic.sMessage := 'Diagnostic acknowledgement requires authorized HM
 END_IF
 IF newAckRequest THEN _hmiLastAckDiagnostic := _hmiAckDiagnostic; END_IF
 IF NOT HMI_ControlPermitted() THEN
-    IF c.bStart OR c.bStop OR c.bReset OR c.bRecover OR c.bAcknowledge THEN
+    IF c.bStart OR c.bStop OR c.bReset OR c.bRecover OR c.bReturnToReady OR c.bAcknowledge THEN
 // Rejection 29012: first violated prerequisite; returned through controlDiagnostic.
 controlDiagnostic.eCode := E_ExecutionError.NOT_AUTHORIZED;
 controlDiagnostic.nDeviceCode := 29012;
@@ -1024,10 +1042,11 @@ controlDiagnostic.nDeviceCode := 29013;
 controlDiagnostic.sMessage := 'Index-based HMI acknowledgement is unsupported; use the instance/revision/session acknowledgement mailbox';
     HMI_RecordRejection(c.nRequestId, 'Legacy acknowledgement', controlDiagnostic);
 END_IF
-IF NOT (c.bStart OR c.bStop OR c.bReset OR c.bRecover) THEN RETURN; END_IF
+IF NOT (c.bStart OR c.bStop OR c.bReset OR c.bRecover OR c.bReturnToReady) THEN RETURN; END_IF
 HMI_ReadControl := TRUE;
 IF NOT HMI_NewRequest(c.nRequestId, c.nExecutionId, req => req) THEN RETURN; END_IF
 IF c.bStop THEN HMI_COMPONENT_S.stLastReceipt := Stop(req);
+ELSIF c.bReturnToReady THEN HMI_COMPONENT_S.stLastReceipt := SubmitControl(req, E_RequestType.ReturnToReady);
 ELSIF c.bReset THEN HMI_COMPONENT_S.stLastReceipt := Reset(req);
 ELSIF c.bRecover THEN HMI_COMPONENT_S.stLastReceipt := Recover(req);
 ELSIF c.bStart THEN HMI_COMPONENT_S.stLastReceipt := Start(req);
@@ -1318,6 +1337,18 @@ VAR_INPUT stContext : ST_CycleContext; END_VAR
       <Declaration><![CDATA[METHOD PROTECTED IsDirectCallMode : BOOL
 ]]></Declaration>
       <Implementation><ST><![CDATA[IsDirectCallMode := _directCallMode;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanReturnToReady" Id="{2b9fdcd8-1101-470b-aa5d-2bd33703e037}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanReturnToReady := FALSE; // Only device types with an idle check opt in.
+]]></ST></Implementation>
+    </Method>
+    <Method Name="LifecycleTimeoutReason" Id="{98c50f85-f4c0-417f-b6b5-1abebcb0c990}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED LifecycleTimeoutReason : STRING(255)
+]]></Declaration>
+      <Implementation><ST><![CDATA[LifecycleTimeoutReason := 'Lifecycle request timeout after 30 s';
 ]]></ST></Implementation>
     </Method>
   </POU>

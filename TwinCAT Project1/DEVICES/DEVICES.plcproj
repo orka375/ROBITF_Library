@@ -18,12 +18,15 @@
     <LibraryReferences>{d3b49283-0f10-4e79-980f-f02eff9782f5}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>DEVICES</Title>
-    <ProjectVersion>0.1.0.13</ProjectVersion>
+    <ProjectVersion>0.1.0.16</ProjectVersion>
     <EnableReferencedLibrary>true</EnableReferencedLibrary>
     <Released>false</Released>
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="POUs\Device\FB_D1_DeviceLifecycle.TcPOU">
+      <SubType>Code</SubType>
+    </Compile>
     <Compile Include="POUs\Device\FB_D1_Device.TcPOU">
       <SubType>Code</SubType>
     </Compile>

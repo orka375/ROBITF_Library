@@ -48,7 +48,6 @@ VAR
     _processError : BOOL;
     _processFailed : BOOL;
     _unexpectedActive : BOOL;
-    _previousRequiredError : BOOL;
     _previousProcessError : BOOL;
 END_VAR
 VAR
@@ -938,10 +937,9 @@ ELSIF NOT SET_CELL^.bEnabled THEN
     IF NOT _stopLatched THEN RequestStop(); END_IF
 END_IF
 IF _unexpectedActive OR (_anyActive AND (_stopLatched OR (eModeActive <> E_CellMode.Automatic) OR NOT _requiredReady OR _requiredError OR _processError OR NOT bMotionFeedbackValid))
-    OR (_requiredError AND NOT _previousRequiredError) OR (_processError AND NOT _previousProcessError) THEN
+    OR (_processError AND NOT _previousProcessError) THEN
     IF NOT _stopping THEN RequestStop(); END_IF
 END_IF
-_previousRequiredError := _requiredError;
 _previousProcessError := _processError;
 ReadCellHMI();
 IF _stopping THEN DriveStop();

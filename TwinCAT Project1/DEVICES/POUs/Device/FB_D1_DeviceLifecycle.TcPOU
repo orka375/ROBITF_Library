@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_D1_DeviceLifecycle" Id="{b0d80560-fffe-53ab-8454-4c0ac54dfe20}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_D1_DeviceLifecycle EXTENDS FB_C0_ComponentSetup
+VAR_INPUT
+    nConnectionConfig : UDINT;
+    bHardware, bInitialized, bAttempted : BOOL;
+END_VAR
+VAR
+    CommStart, MotionStart, SafetyStart, PointStart, JogStart, DeviceStart : FB_C0_ServiceStart;
+    _autoConnectHandled, _autoPowerIssued, _autoPowerHandled, bAutoPowerBlocked : BOOL;
+    _autoConnectConfigResult, _autoConnectResult : ST_RequestResult;
+    _autoConnectReceipt : ST_RequestReceipt;
+    _window : TON;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[]]></ST></Implementation>
+    <Method Name="AutoConnectOne" Id="{4b46bd5d-fd2b-5267-9e15-4be4f451d6d0}">
+      <Declaration><![CDATA[METHOD PRIVATE AutoConnectOne
+VAR_INPUT
+    Comm : I_Communication;
+    bDeviceEnabled : BOOL;
+END_VAR
+VAR
+    request : ST_Request;
+    result : ST_RequestResult;
+    eLink : E_CommState;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Retain the startup receipt and asynchronous outcome for online diagnosis.
+IF _autoConnectHandled THEN
+    IF _autoConnectReceipt.bAccepted THEN
+        result := Comm.GetRequestResult(_autoConnectReceipt.nRequestId);
+        IF result.bValid THEN _autoConnectResult := result; END_IF
+    END_IF
+    RETURN;
+END_IF
+
+IF NOT _autoConnectConfigResult.bValid THEN
+    IF nConnectionConfig = 0 THEN RETURN; END_IF
+    result := Comm.GetRequestResult(nConnectionConfig);
+    IF NOT result.bValid OR (result.eState = E_RequestState.Pending) THEN RETURN; END_IF
+    _autoConnectConfigResult := result;
+    _autoConnectHandled := (result.eState <> E_RequestState.Completed) OR (result.eResult <> E_Result.SUCCESS);
+    // Let ServiceCycle consume the completed configuration before calling Connect.
+    RETURN;
+END_IF
+
+IF NOT bDeviceEnabled OR NOT bHardware THEN RETURN; END_IF
+eLink := Comm.GetConnectionState();
+IF eLink <> E_CommState.eDisconnected THEN
+    // Do not compete with a connection already initiated by an operator.
+    _autoConnectHandled := TRUE;
+    RETURN;
+END_IF
+
+request.nCallerId := nCaller;
+request.nRequestId := Comm.NextRequestId();
+request.nExecutionId := 0;
+_autoConnectReceipt := Comm.Connect(request);
+// Retry only temporary configuration admission failures. Leave operator requests alone.
+_autoConnectHandled := _autoConnectReceipt.bAccepted OR
+    (_autoConnectReceipt.nDiagnosticId <> 10014);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AutoPowerOne" Id="{eeb44265-c2c4-51c1-b778-10898c9727aa}">
+      <Declaration><![CDATA[METHOD PUBLIC AutoPowerOne : BOOL
+VAR_INPUT
+    bAutoPower, bPowerPermit, bRequireControllerReady : BOOL;
+    Device : I_Motion;
+    Comm : I_UnitCommunication;
+    bEnabled : BOOL;
+    bMotionPermit : BOOL;
+    bStopRequested : BOOL;
+    bSafetyAllowed : BOOL;
+    SafetyFeature : I_Component;
+    MotionFeature : I_Component;
+END_VAR
+VAR
+    link : ST_CommunicationStatus;
+    controller : ST_ControllerStatus;
+    axisStatus : ST_UnitStatus;
+    motionStatus : ST_MotionStatus;
+    lease : ST_MotionLease;
+    stopStatus : ST_StopStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[_window(IN := bAutoPower, PT := T#30S);
+IF NOT bAutoPower THEN
+    bAutoPowerBlocked := FALSE;
+    _autoPowerIssued := FALSE;
+    _autoPowerHandled := FALSE;
+ELSIF NOT bPowerPermit OR _window.Q THEN
+    // Restoring an interlock cannot rearm an interrupted power sequence.
+    bAutoPowerBlocked := TRUE;
+END_IF
+AutoPowerOne := FALSE;
+IF NOT bAutoPower OR bAutoPowerBlocked OR _autoPowerHandled THEN RETURN; END_IF
+lease := Device.GetMotionLease();
+stopStatus := Comm.GetStopStatus();
+IF NOT bEnabled OR NOT bMotionPermit OR bStopRequested
+    OR lease.bInhibited OR lease.bLocked OR lease.bReleasePending
+    OR ((stopStatus.nStopSequence <> 0) AND ((stopStatus.eProgress <> E_Progress.FINALIZED)
+        OR NOT stopStatus.bFeedbackValid OR NOT stopStatus.bStandstillVerified))
+    OR DeviceStart.bHandled THEN
+    _autoPowerHandled := TRUE;
+    RETURN;
+END_IF
+link := Comm.GetCommunicationStatus();
+controller := Comm.GetControllerStatus();
+axisStatus := Device.GetUnitStatus();
+motionStatus := Device.GetMotionStatus();
+IF NOT link.bFeedbackFresh THEN
+    _autoPowerHandled := _autoPowerIssued;
+    RETURN;
+END_IF
+IF link.bNativeFaultActive OR link.bCommandOutcomeUnknown OR link.bErrorPlanOverflow
+    OR (link.nPendingErrorPlans <> 0) OR (link.eRecovery <> E_CommRecoveryState.eIdle)
+    OR axisStatus.bError OR axisStatus.bEmergencyStop OR axisStatus.bProtectiveStop OR axisStatus.bInCollision
+    OR (axisStatus.bPowered AND (NOT bRequireControllerReady OR controller.bControllerReady)) THEN
+    _autoPowerHandled := TRUE;
+    RETURN;
+END_IF
+// Wait for initial feedback. After issuing, loss of readiness cancels the attempt.
+IF NOT bSafetyAllowed OR (Device.GetState() <> E_ComponentState.NOT_READY) OR (Comm.GetState() <> E_ComponentState.EXECUTING)
+    OR (SafetyFeature.GetState() <> E_ComponentState.EXECUTING) OR (MotionFeature.GetState() <> E_ComponentState.EXECUTING)
+    OR (link.eConnection <> E_CommState.eConnected)
+    OR (link.eSynchronization <> E_SynchronizationState.Synchronized) OR (link.eAuthority <> E_ControlAuthority.Remote)
+    OR NOT controller.bOperational OR Comm.SafetyStopReported()
+    OR NOT motionStatus.bFeedbackValid OR NOT motionStatus.bMotionStopped OR motionStatus.bMoving THEN
+    _autoPowerHandled := _autoPowerIssued;
+    RETURN;
+END_IF
+_autoPowerIssued := TRUE;
+AutoPowerOne := TRUE;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="AutoStartDevice" Id="{3961d6ad-7f4a-5fe7-872d-7562ae27a114}">
+      <Declaration><![CDATA[METHOD PUBLIC AutoStartDevice
+VAR_INPUT
+    bDeviceEnabled : BOOL;
+    Comm : I_Communication;
+    Device : I_Component;
+    MotionFeature : I_Component := 0;
+    SafetyFeature : I_Component := 0;
+    PointFeature : I_Component := 0;
+    JogFeature : I_Component := 0;
+    bDevicePermit : BOOL := TRUE;
+END_VAR
+VAR
+    bEnabled : BOOL;
+    bLive : BOOL;
+    commStatus : ST_CommunicationStatus;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[AutoConnectOne(Comm, bDeviceEnabled);
+bEnabled := bDeviceEnabled AND bHardware;
+commStatus := Comm.GetCommunicationStatus();
+bLive := bEnabled AND (commStatus.eConnection = E_CommState.eConnected)
+    AND commStatus.bFeedbackFresh AND NOT commStatus.bNativeFaultActive
+    AND NOT commStatus.bCommandOutcomeUnknown AND (commStatus.nPendingErrorPlans = 0)
+    AND NOT commStatus.bErrorPlanOverflow AND (commStatus.eRecovery = E_CommRecoveryState.eIdle);
+CommStart(Component := Comm, nCaller := nCaller, bPermitted := bLive);
+IF MotionFeature <> 0 THEN
+    MotionStart(Component := MotionFeature, nCaller := nCaller, bPermitted := bEnabled);
+    SafetyStart(Component := SafetyFeature, nCaller := nCaller, bPermitted := bEnabled);
+    PointStart(Component := PointFeature, nCaller := nCaller, bPermitted := bEnabled);
+    JogStart(Component := JogFeature, nCaller := nCaller, bPermitted := bEnabled);
+END_IF
+DeviceStart(Component := Device, nCaller := nCaller, bPermitted := bLive AND bDevicePermit AND (Comm.GetState() = E_ComponentState.EXECUTING));
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

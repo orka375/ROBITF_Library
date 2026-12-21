@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_A3_Camera_Baumer" Id="{710134ce-e9ef-5385-911b-5304b490dddc}" SpecialFunc="None">
+    <Declaration><![CDATA[{attribute 'reflection'}
+FUNCTION_BLOCK FB_A3_Camera_Baumer EXTENDS FB_D2_Camera
+VAR
+    Channel : FB_A4_Comm_Baumer;
+    Transport : FB_A0_Transport_Baumer;
+    Lifecycle : FB_D1_DeviceLifecycle;
+    _managedId, _managedCycle : UDINT;
+    _managedEnabled : BOOL;
+    _managedPermissions : ST_DevicePermissions;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[SUPER^();]]></ST></Implementation>
+    <Method Name="SetupManaged" Id="{f0755668-989d-5c51-886a-938e7f219bfa}">
+      <Declaration><![CDATA[METHOD PUBLIC SetupManaged : BOOL
+VAR_IN_OUT
+    cfg : ST_Settings_Camera;
+    camComm : ST_Settings_Comm_Baumer;
+END_VAR
+VAR_INPUT
+    deviceId : UDINT;
+    deviceName : STRING(80);
+    caller : UDINT;
+END_VAR
+VAR request : ST_Request; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF Lifecycle.bAttempted THEN SetupManaged := Lifecycle.bInitialized; RETURN; END_IF
+IF (deviceId = 0) OR (deviceId > 16#FFFFFFFA) OR (caller = 0) THEN RETURN; END_IF
+Lifecycle.bAttempted := TRUE;
+Lifecycle.nCaller := caller;
+_managedId := deviceId;
+Channel.HMI_REGISTRY := HMI_REGISTRY;
+Channel.sHmiPath := CONCAT(sHmiPath, '.Channel');
+Channel.bHmiSimulation := bHmiSimulation;
+SET_CAM := ADR(cfg);
+Channel.SET_BAUMER := ADR(camComm);
+Transport.SET_BAUMER := ADR(camComm);
+Channel.bTransportBound := TRUE;
+COMM := Channel;
+
+IF NOT Lifecycle.SetupComponent(Channel, deviceId + 1, CONCAT(deviceName, '_COMM'), deviceId) THEN RETURN; END_IF
+IF NOT Lifecycle.SetupComponent(THIS^, deviceId, deviceName, caller) THEN RETURN; END_IF
+IF NOT Lifecycle.ConfigureComponent(THIS^, GetBaseSettings()) THEN RETURN; END_IF
+
+request.nCallerId := caller;
+request.nRequestId := Channel.NextRequestId();
+Lifecycle.stReceipt := Channel.ConfigConnection(request, camComm);
+IF Lifecycle.stReceipt.bAccepted THEN Lifecycle.nConnectionConfig := Lifecycle.stReceipt.nRequestId; END_IF
+Lifecycle.bInitialized := Lifecycle.stReceipt.bAccepted;
+
+SetupManaged := Lifecycle.bInitialized;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="ApplyManagedPermissions" Id="{bbce95ac-0585-5371-8cce-a2a2ca56237d}">
+      <Declaration><![CDATA[METHOD PUBLIC ApplyManagedPermissions
+VAR_IN_OUT
+    cfg : ST_Settings_Camera;
+    camComm : ST_Settings_Comm_Baumer;
+END_VAR
+VAR_INPUT
+    permissions : ST_DevicePermissions;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[cfg.bHmiControlEnabled := permissions.bHmiControlEnabled;
+cfg.nHmiCallerId := permissions.nHmiCallerId;
+camComm.bHmiControlEnabled := permissions.bHmiControlEnabled;
+camComm.nHmiCallerId := permissions.nHmiCallerId;
+Transport.bHardwareEnabled := permissions.bHardwareEnabled;
+Transport.bResetPermitted := permissions.bResetPermitted;
+Transport.bRemoteAuthority := permissions.bRemoteAuthority;
+Transport.bExclusiveTriggerControl := permissions.bExclusiveTriggerControl;
+_managedPermissions := permissions;
+Lifecycle.bHardware := permissions.bHardwareEnabled;
+_managedEnabled := cfg.bEnabled;
+Channel.bMaintainInitialConnection := _managedEnabled AND permissions.bHardwareEnabled;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="RunManaged" Id="{1a9e12d4-3eb3-5de7-bf62-09593178c601}">
+      <Declaration><![CDATA[METHOD PUBLIC RunManaged
+VAR_INPUT cycle : ST_CycleContext; END_VAR
+VAR ctx : ST_CycleContext; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT Lifecycle.bInitialized OR (cycle.nCycleId = 0) OR (cycle.tCycleTime <= T#0S)
+    OR (cycle.nCycleId = _managedCycle) THEN RETURN; END_IF
+_managedCycle := cycle.nCycleId;
+ctx := cycle;
+Transport(stRequest := Channel.stNativeOut);
+Channel.stNativeIn := Transport.stFeedback;
+ctx.nHostId := _managedId + 1;
+Channel.ServiceCycle(ctx);
+stNativeResponse := Channel.GetNativeCameraResponse();
+ctx.nHostId := _managedId;
+ServiceCycle(ctx);
+Lifecycle.AutoStartDevice(_managedEnabled, Channel, THIS^);
+]]></ST></Implementation>
+    </Method>
+  </POU>
+</TcPlcObject>

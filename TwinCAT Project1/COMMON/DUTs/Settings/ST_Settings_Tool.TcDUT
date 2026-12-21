@@ -12,6 +12,7 @@ STRUCT
     bHasGripFeedback    : BOOL := TRUE;
     bHasReleaseFeedback : BOOL := TRUE;
     bHasPartFeedback    : BOOL := TRUE; // Independent workpiece sensor, if installed.
+    bHasRawSensor       : BOOL := FALSE; // Application reads the raw signal separately from the tool FB.
 
 END_STRUCT
 END_TYPE

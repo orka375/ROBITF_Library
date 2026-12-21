@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <DUT Name="ST_DevicePermissions" Id="{d50c80eb-1b19-5f36-9039-80adb1b6695a}">
+    <Declaration><![CDATA[TYPE ST_DevicePermissions :
+STRUCT
+    bAutoPowerOn : BOOL;
+    bEnableJog : BOOL;
+    bExclusiveProgramControl : BOOL;
+    bExclusiveTriggerControl : BOOL;
+    bHardwareEnabled : BOOL;
+    bHmiControlEnabled : BOOL;
+    bHmiJogHoldEnabled : BOOL;
+    bPowerEnable : BOOL;
+    bRemoteAuthority : BOOL;
+    bResetPermitted : BOOL;
+    bSafetyRestartPermitted : BOOL;
+    bTCPConfigurationPermitted : BOOL;
+    bToolOutputConfigurationPermitted : BOOL;
+    bUnlockPermitted : BOOL;
+    bPowerPermit : BOOL;
+    nHmiCallerId : UDINT;
+    pGlobalSpeedOverride : POINTER TO LREAL;
+END_STRUCT
+END_TYPE
+]]></Declaration>
+  </DUT>
+</TcPlcObject>

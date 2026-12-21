@@ -14,7 +14,7 @@ VAR_INPUT
 END_VAR
 
 VAR
-    _points                       : ARRAY[1..10] OF ST_StoredPoint;
+    _points                       : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
     _edit                         : ST_StoredPoint;
     _editing                      : BOOL;
     _path                         : STRING(255);
@@ -29,7 +29,7 @@ VAR
     _buffer                       : ARRAY[0..65535] OF BYTE;
     _size, _cursor                : UDINT;
     _extra                        : BYTE;
-    _candidatePoints              : ARRAY[1..10] OF ST_StoredPoint;
+    _candidatePoints              : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
     _emptyPoint                   : ST_StoredPoint;
     _lastFileCycle                : UDINT;
     _dirty                        : BOOL;
@@ -47,7 +47,7 @@ VAR_OUTPUT
     bDatabaseReady, bUnsavedChanges, bEditActive, bPersistenceBlocked : BOOL;
     nSelectedPointId                                                  : DINT;
     stSelectedPoint, stEditedPoint                                    : ST_StoredPoint;
-    aPointList                                                        : ARRAY[1..10] OF ST_StoredPoint;
+    aPointList                                                        : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
     nPointCount                                                       : UINT;
     bFileBusy, bFileDone, bFileError                                  : BOOL;
     nFileError                                                        : UDINT;
@@ -91,12 +91,12 @@ END_VAR
 stDiagnostic.eCode := E_ExecutionError.NONE;
 stDiagnostic.nDeviceCode := 0;
 stDiagnostic.sMessage := '';
-IF bFileBusy OR _editing OR (nId < 1) OR (nId > 10) THEN
+IF bFileBusy OR _editing OR (nId < 1) OR (nId > GVL_Points.cMaxPoints) THEN
 // Rejection 16001: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16001;
-stDiagnostic.sMessage := 'Point edit requires idle file service, no active edit and point ID 1..10';
+stDiagnostic.sMessage := 'Point edit requires idle file service, no active edit and point ID 1..20';
 END_IF
 RETURN;
 END_IF
@@ -268,7 +268,7 @@ IF NOT PutField('j5', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
 IF NOT PutField('j6', FALSE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
 IF NOT PutField('joint_mode', TRUE, stDiagnostic => stDiagnostic) THEN RETURN; END_IF
 IF NOT bEmpty THEN
-    FOR idx := 1 TO 10 DO
+    FOR idx := 1 TO GVL_Points.cMaxPoints DO
         p := _points[idx];
         IF p.id <> 0 THEN
             IF NOT ValidName(p.name) THEN
@@ -476,7 +476,7 @@ stDiagnostic.sMessage := 'Point creation requires idle loaded database, valid un
 END_IF
 RETURN;
 END_IF
-FOR i := 1 TO 10 DO
+FOR i := 1 TO GVL_Points.cMaxPoints DO
     IF _points[i].id = 0 THEN
         _edit.id        := UINT_TO_DINT(i);
         _edit.name      := sName;
@@ -499,7 +499,7 @@ END_FOR
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.RESOURCE_CONFLICT;
 stDiagnostic.nDeviceCode := 16047;
-stDiagnostic.sMessage := 'All 10 point slots are occupied';
+stDiagnostic.sMessage := 'All 20 point slots are occupied';
 END_IF
 ]]></ST>
       </Implementation>
@@ -522,12 +522,12 @@ END_VAR
 stDiagnostic.eCode := E_ExecutionError.NONE;
 stDiagnostic.nDeviceCode := 0;
 stDiagnostic.sMessage := '';
-IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR _editing OR (nId < 1) OR (nId > 10) THEN
+IF bFileBusy OR ((_path <> '') AND NOT _databaseLoaded) OR _editing OR (nId < 1) OR (nId > GVL_Points.cMaxPoints) THEN
 // Rejection 16003: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16003;
-stDiagnostic.sMessage := 'Point deletion requires idle loaded database, no edit and ID 1..10';
+stDiagnostic.sMessage := 'Point deletion requires idle loaded database, no edit and ID 1..20';
 END_IF
 RETURN;
 END_IF
@@ -575,7 +575,7 @@ END_VAR
       <Declaration><![CDATA[METHOD PUBLIC ExportSnapshot : BOOL
 VAR_OUTPUT
     stDiagnostic : ST_ExecutionError; // Invocation-correlated first failure.
-    aPoints : ARRAY[1..10] OF ST_StoredPoint;
+    aPoints : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
 END_VAR
 
 VAR
@@ -596,7 +596,7 @@ stDiagnostic.sMessage := 'Snapshot export is unavailable while an edit is active
 END_IF
 RETURN;
 END_IF
-FOR idx := 1 TO 10 DO aPoints[idx] := _points[idx];
+FOR idx := 1 TO GVL_Points.cMaxPoints DO aPoints[idx] := _points[idx];
 END_FOR
 ExportSnapshot := TRUE;
 ]]></ST>
@@ -615,7 +615,7 @@ END_VAR
       <Implementation>
         <ST><![CDATA[// Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
 // Requesting mutations/load methods return the invocation-correlated failure.
-FOR i := 1 TO 10 DO
+FOR i := 1 TO GVL_Points.cMaxPoints DO
     IF (_points[i].id <> 0) AND (_points[i].name = sName) THEN FindIndex := i;
         RETURN;
     END_IF
@@ -651,7 +651,7 @@ END_VAR
         <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
 // Lookup/validation predicate: absence or malformed input returns FALSE/empty without logging.
 // Requesting mutations/load methods return the invocation-correlated failure.
-IF (nId >= 1) AND (nId <= 10) THEN GetPoint := _points[nId];
+IF (nId >= 1) AND (nId <= GVL_Points.cMaxPoints) THEN GetPoint := _points[nId];
 END_IF
 ]]></ST>
       </Implementation>
@@ -672,7 +672,7 @@ HasPoint := FindIndex(sName) <> 0;
     <Method Name="ImportSnapshot" Id="{e42dbeab-9125-4e98-b630-00000000000e}" FolderPath="04_Persistence\">
       <Declaration><![CDATA[METHOD PUBLIC ImportSnapshot : BOOL
 VAR_INPUT
-    aPoints : ARRAY[1..10] OF ST_StoredPoint;
+    aPoints : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
 END_VAR
 
 VAR
@@ -697,7 +697,7 @@ stDiagnostic.sMessage := 'Snapshot import is blocked by an edit or unrelated fil
 END_IF
 RETURN;
 END_IF
-FOR idx := 1 TO 10 DO
+FOR idx := 1 TO GVL_Points.cMaxPoints DO
     IF aPoints[idx].id <> 0 THEN
         IF (aPoints[idx].id <> UINT_TO_DINT(idx)) OR NOT ValidName(aPoints[idx].name)
             OR (aPoints[idx].pose_kind <> 'POSE_3D') OR (aPoints[idx].ref_frame = E_RefFrame.TRF) THEN
@@ -725,7 +725,7 @@ RETURN;
             stDiagnostic.nDeviceCode := 16149;
             stDiagnostic.sMessage := 'Invalid joint mode, missing joint reference or non-finite/out-of-range joint data'; RETURN;
         END_IF
-        FOR j := 1 TO 10 DO IF (j <> idx) AND (aPoints[j].id <> 0) AND (aPoints[j].name
+        FOR j := 1 TO GVL_Points.cMaxPoints DO IF (j <> idx) AND (aPoints[j].id <> 0) AND (aPoints[j].name
                     = aPoints[idx].name) THEN
 // Rejection 16009: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
@@ -987,12 +987,12 @@ stDiagnostic.nDeviceCode := 0;
 stDiagnostic.sMessage := '';
 LoadById     := E_Result.FAILURE;
 LoadedTarget := empty;
-IF (nId < 1) OR (nId > 10) THEN
+IF (nId < 1) OR (nId > GVL_Points.cMaxPoints) THEN
 // Rejection 16013: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16013;
-stDiagnostic.sMessage := 'Point load ID must be 1..10';
+stDiagnostic.sMessage := 'Point load ID must be 1..20';
 END_IF
 RETURN;
 END_IF
@@ -1039,7 +1039,7 @@ stDiagnostic.eCode := E_ExecutionError.NONE;
 stDiagnostic.nDeviceCode := 0;
 stDiagnostic.sMessage := '';
 _cursor := 0;
-FOR idx := 1 TO 10 DO _candidatePoints[idx] := _emptyPoint;
+FOR idx := 1 TO GVL_Points.cMaxPoints DO _candidatePoints[idx] := _emptyPoint;
 END_FOR
 IF NOT ReadField(sField => sField, bEnd => bEnd, stDiagnostic => stDiagnostic) THEN
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
@@ -1318,13 +1318,13 @@ END_IF
 RETURN;
         END_IF END_FOR
     p.id := STRING_TO_DINT(sField);
-    IF (p.id < 1) OR (p.id > 10) THEN
+    IF (p.id < 1) OR (p.id > GVL_Points.cMaxPoints) THEN
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 // Rejection 16123: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16123;
-stDiagnostic.sMessage := 'Point ID is outside 1..10';
+stDiagnostic.sMessage := 'Point ID is outside 1..20';
 END_IF
 END_IF
 RETURN;
@@ -1766,15 +1766,15 @@ END_VAR
 ]]></Declaration>
       <Implementation>
         <ST><![CDATA[n       := 0;
-FOR idx := 1 TO 10 DO aPointList[idx] := _emptyPoint;
+FOR idx := 1 TO GVL_Points.cMaxPoints DO aPointList[idx] := _emptyPoint;
 END_FOR
-FOR idx := 1 TO 10 DO
+FOR idx := 1 TO GVL_Points.cMaxPoints DO
     IF _points[idx].id <> 0 THEN n := n + 1;
         aPointList[n] := _points[idx];
     END_IF
 END_FOR
 stSelectedPoint := _emptyPoint;
-IF (_selectedId >= 1) AND (_selectedId <= 10) THEN
+IF (_selectedId >= 1) AND (_selectedId <= GVL_Points.cMaxPoints) THEN
     IF _points[_selectedId].id = _selectedId THEN stSelectedPoint := _points[_selectedId];
     ELSIF NOT _editing THEN _selectedId                           := 0;
     END_IF
@@ -1940,12 +1940,12 @@ END_VAR
 stDiagnostic.eCode := E_ExecutionError.NONE;
 stDiagnostic.nDeviceCode := 0;
 stDiagnostic.sMessage := '';
-IF bFileBusy OR NOT _editing OR (_edit.id < 1) OR (_edit.id > 10) OR NOT ValidName(_edit.name) THEN
+IF bFileBusy OR NOT _editing OR (_edit.id < 1) OR (_edit.id > GVL_Points.cMaxPoints) OR NOT ValidName(_edit.name) THEN
 // Rejection 16027: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16027;
-stDiagnostic.sMessage := 'Point save requires idle file service, an active edit with ID 1..10 and valid name';
+stDiagnostic.sMessage := 'Point save requires idle file service, an active edit with ID 1..20 and valid name';
 END_IF
 RETURN;
 END_IF
@@ -2066,12 +2066,12 @@ IF nId = 0 THEN _selectedId := 0;
     SelectPoint := TRUE;
     RETURN;
 END_IF
-IF (nId < 1) OR (nId > 10) THEN
+IF (nId < 1) OR (nId > GVL_Points.cMaxPoints) THEN
 // Rejection 16033: first violated prerequisite; returned through stDiagnostic.
 IF stDiagnostic.eCode = E_ExecutionError.NONE THEN
 stDiagnostic.eCode := E_ExecutionError.INVALID_PARAMETERS;
 stDiagnostic.nDeviceCode := 16033;
-stDiagnostic.sMessage := 'Point selection ID must be 0..10';
+stDiagnostic.sMessage := 'Point selection ID must be 0..20';
 END_IF
 RETURN;
 END_IF
@@ -2238,7 +2238,7 @@ CASE _state OF
         END_IF
     60:
         IF NOT _failed THEN
-            IF _createEmpty THEN FOR idx := 1 TO 10 DO _candidatePoints[idx] := _emptyPoint;
+            IF _createEmpty THEN FOR idx := 1 TO GVL_Points.cMaxPoints DO _candidatePoints[idx] := _emptyPoint;
                 END_FOR _failed := NOT ImportSnapshot(_candidatePoints, stDiagnostic => _fileDiagnostic);
             ELSIF NOT _write THEN _failed := NOT ParseLoadBuffer(stDiagnostic => _fileDiagnostic);
             END_IF

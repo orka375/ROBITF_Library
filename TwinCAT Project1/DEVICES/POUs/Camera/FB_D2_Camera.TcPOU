@@ -1252,5 +1252,27 @@ END_IF
       <Implementation><ST><![CDATA[GetHmiType := 'CAMERA';
 ]]></ST></Implementation>
     </Method>
+    <Method Name="GetAvailability" Id="{cf674d45-6365-574f-90e1-4b9def9e4288}">
+      <Declaration><![CDATA[METHOD PROTECTED GetAvailability : E_DeviceState
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAvailability := E_DeviceState.NotReady;
+IF NOT _bound OR (COMM <> _boundComm) THEN RETURN; END_IF
+IF _boundComm.GetConnectionState() <> E_CommState.eConnected THEN
+    GetAvailability := E_DeviceState.Connecting;
+    RETURN;
+END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT OnReadyCheck() OR (_stopRequestId <> 0) THEN RETURN; END_IF
+IF _pending OR _capturePending THEN GetAvailability := E_DeviceState.Busy;
+ELSE GetAvailability := E_DeviceState.Ready;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanReturnToReady" Id="{70d9d683-ee43-4484-8165-c692c5f75a2a}" FolderPath="04_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanReturnToReady := OnReadyCheck() AND ConfirmStopped() AND NOT ManagedResourceActive()
+    AND (_skillCameraOwner = 0) AND NOT _commandExecution.Active() AND NOT _commandRollback;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

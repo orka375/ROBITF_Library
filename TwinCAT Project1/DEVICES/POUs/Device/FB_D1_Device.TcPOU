@@ -76,6 +76,9 @@ OnReadyCheck := DeviceEnabled();
       <Declaration><![CDATA[METHOD PROTECTED HMI_UpdateStatus
 ]]></Declaration>
       <Implementation><ST><![CDATA[SUPER^.HMI_UpdateStatus();
+HMI_DEVICE_S.eDeviceState := GetDeviceState();
+HMI_DEVICE_S.bReady := HMI_DEVICE_S.eDeviceState = E_DeviceState.Ready;
+HMI_DEVICE_S.bBusy := HMI_DEVICE_S.eDeviceState = E_DeviceState.Busy;
 HMI_DEVICE_S.bEnabled := DeviceEnabled();
 HMI_DEVICE_S.bAvailable := GetState() <> E_ComponentState.UNAVAILABLE;
 ]]></ST></Implementation>
@@ -113,6 +116,30 @@ END_IF
 VAR_INPUT stContext : ST_CycleContext; END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[ServiceCycle(stContext);
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetDeviceState" Id="{ec7f2233-b162-5022-be90-4202a394a86c}">
+      <Declaration><![CDATA[METHOD PUBLIC GetDeviceState : E_DeviceState
+]]></Declaration>
+      <Implementation><ST><![CDATA[IF NOT DeviceEnabled() THEN GetDeviceState := E_DeviceState.Disabled; RETURN; END_IF
+CASE GetState() OF
+    E_ComponentState.FAULTED, E_ComponentState.RECOVERY_REQUIRED, E_ComponentState.RECOVERING:
+        GetDeviceState := E_DeviceState.Error;
+    E_ComponentState.STOPPING, E_ComponentState.PAUSING: GetDeviceState := E_DeviceState.Stopping;
+    E_ComponentState.STOPPED, E_ComponentState.PAUSED: GetDeviceState := E_DeviceState.Stopped;
+    E_ComponentState.UNAVAILABLE, E_ComponentState.INITIALIZING, E_ComponentState.STARTING:
+        GetDeviceState := E_DeviceState.Initializing;
+    ELSE GetDeviceState := GetAvailability();
+END_CASE
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetAvailability" Id="{31c0e0de-c90e-5012-8713-1e372f30966d}">
+      <Declaration><![CDATA[METHOD PROTECTED GetAvailability : E_DeviceState
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAvailability := E_DeviceState.NotReady;
+IF (GetState() = E_ComponentState.READY) OR (GetState() = E_ComponentState.EXECUTING) THEN
+    IF OnReadyCheck() THEN GetAvailability := E_DeviceState.Ready; END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

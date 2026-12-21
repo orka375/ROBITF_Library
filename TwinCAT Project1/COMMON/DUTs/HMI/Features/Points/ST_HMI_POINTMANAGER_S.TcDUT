@@ -11,7 +11,7 @@ STRUCT
     nSelectedPointId : DINT;
     stSelectedPoint : ST_StoredPoint;
     stEditedPoint : ST_StoredPoint;
-    aPointList : ARRAY[1..10] OF ST_StoredPoint;
+    aPointList : ARRAY[1..GVL_Points.cMaxPoints] OF ST_StoredPoint;
     nPointCount : UINT;
     bFileBusy : BOOL;
     bFileDone : BOOL;

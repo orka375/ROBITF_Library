@@ -1343,15 +1343,8 @@ END_VAR
 HMI_JOG_C.bStop := FALSE;
 HMI_JOG_C.bApplyParameters := FALSE;
 HMI_JOG_C.bSetCustomFrame := FALSE;
-// Capture the submitted mailbox first, then return the currently applied values
-// for direct HMI parameter inputs. No parameter write is triggered by this echo.
-HMI_JOG_C.fLinearStep := Read_fLinearStep();
-HMI_JOG_C.fAngularStep := Read_fAngularStep();
-HMI_JOG_C.fJointStep := Read_fJointStep();
-HMI_JOG_C.fLinearVelocity := Read_fLinearVelocity();
-HMI_JOG_C.fAngularVelocity := Read_fAngularVelocity();
-HMI_JOG_C.fJointVelocity := Read_fJointVelocity();
-HMI_JOG_C.eFrame := Read_eFrame();
+// Snapshot the request before echoing the applied parameters, including on rejection.
+EchoJogParameters();
 HMI_ReadControl := SUPER^.HMI_ReadControl();
 IF NOT HMI_ReadControl AND (c.bStop OR c.bApplyParameters OR c.bSetCustomFrame) THEN
     IF NOT HMI_ControlPermitted() THEN
@@ -1429,6 +1422,7 @@ END_IF
     HMI_JOG_S.bLastAccepted := FALSE;
     IF HMI_JOG_S.stControlDiagnostic.eCode = E_ExecutionError.NONE THEN HMI_JOG_S.stControlDiagnostic := candidateDiagnostic; END_IF
 END_IF
+    EchoJogParameters();
     HMI_ReadControl := TRUE;
 ELSIF c.bSetCustomFrame THEN HMI_JOG_S.bLastAccepted := SetCustomFrame(c.stCustomFrame, stDiagnostic => HMI_JOG_S.stControlDiagnostic);
 IF HMI_JOG_S.bLastAccepted THEN _customHmiRequestId := c.nRequestId; END_IF
@@ -1441,6 +1435,21 @@ END_IF
 ]]></Declaration>
       <Implementation><ST><![CDATA[IF SET <> 0 THEN SET_B := ADR(SET^); END_IF
 SUPER^.BindSettings();
+// Setup precedes the first service cycle and the first HMI subscription.
+EchoJogParameters();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="EchoJogParameters" Id="{eab4e506-d7c9-45f6-99a8-3996f99e1ef8}" FolderPath="HMI\">
+      <Declaration><![CDATA[METHOD PRIVATE EchoJogParameters
+]]></Declaration>
+      <Implementation><ST><![CDATA[// Only mirror settings. Never issue a command or alter hold/watchdog state.
+HMI_JOG_C.fLinearStep := Read_fLinearStep();
+HMI_JOG_C.fAngularStep := Read_fAngularStep();
+HMI_JOG_C.fJointStep := Read_fJointStep();
+HMI_JOG_C.fLinearVelocity := Read_fLinearVelocity();
+HMI_JOG_C.fAngularVelocity := Read_fAngularVelocity();
+HMI_JOG_C.fJointVelocity := Read_fJointVelocity();
+HMI_JOG_C.eFrame := Read_eFrame();
 ]]></ST></Implementation>
     </Method>
     <Method Name="Read_fJointStep" Id="{a9f682c0-74b5-4ba6-b31f-000000000038}">

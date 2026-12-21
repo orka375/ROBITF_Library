@@ -729,5 +729,11 @@ IF NOT SetToolTCPCommand.bAccepted THEN _tcpPending := FALSE; END_IF
       <Implementation><ST><![CDATA[GetHmiType := 'MANIPULATOR';
 ]]></ST></Implementation>
     </Method>
+    <Method Name="CanReturnToReady" Id="{65f8af49-f6aa-4fef-8759-3321c4391638}" FolderPath="05_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanReturnToReady := SUPER^.CanReturnToReady() AND NOT _tcpPending;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

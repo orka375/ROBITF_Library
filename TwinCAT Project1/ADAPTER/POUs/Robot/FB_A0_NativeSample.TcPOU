@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_A0_NativeSample" Id="{fcba4d03-116d-5502-a2f0-e1a5ede06fb7}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_NativeSample
+VAR_INPUT
+    bLinkValid : BOOL;
+    nTimestampHi, nTimestampLo : UDINT;
+END_VAR
+VAR_OUTPUT
+    bValid : BOOL;
+    nSequence : UDINT;
+END_VAR
+VAR
+    _TimestampSeen, _SampleSeen, bNewSample : BOOL;
+    _LastTimestampHi, _LastTimestampLo : UDINT;
+    _FeedbackWatch : TON;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[// A live link alone is not proof that a new native sample was received.
+IF NOT bLinkValid THEN
+    _TimestampSeen := FALSE;
+    _SampleSeen := FALSE;
+    bValid := FALSE;
+    _FeedbackWatch(IN := FALSE, PT := T#100MS);
+    RETURN;
+END_IF
+
+bNewSample := _TimestampSeen AND
+    ((nTimestampHi <> _LastTimestampHi) OR
+     (nTimestampLo <> _LastTimestampLo));
+_LastTimestampHi := nTimestampHi;
+_LastTimestampLo := nTimestampLo;
+_TimestampSeen := TRUE;
+
+IF bNewSample THEN
+    _SampleSeen := TRUE;
+    IF nSequence = 16#FFFFFFFF THEN
+        nSequence := 1;
+    ELSE
+        nSequence := nSequence + 1;
+    END_IF
+END_IF
+
+_FeedbackWatch(IN := NOT bNewSample, PT := T#100MS);
+bValid := _SampleSeen AND NOT _FeedbackWatch.Q;
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

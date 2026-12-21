@@ -162,8 +162,8 @@ END_VAR
         <ST><![CDATA[IF NOT BeginDeviceCycle(stContext) THEN RETURN;
 END_IF
 ProcessToolConfig();
-IF (GetState() = E_ComponentState.EXECUTING) AND (NOT TCPReady()
-    OR NOT bActuationPermitted) THEN ReportFault(321,
+IF (GetState() = E_ComponentState.EXECUTING) AND (NOT OnReadyCheck()
+    OR (bBusy AND NOT bToolFeedbackValid) OR NOT bActuationPermitted) THEN ReportFault(321,
                                                  'Gripper permission lost');
 END_IF
 SUPER^.Cyclic(stContext);
@@ -394,6 +394,14 @@ ReleaseSkillGripper := TRUE;
 HMI_GRIPPER_S.stGripper := GetSkillGripperStatus();
 HMI_GRIPPER_S.bBusy := bBusy;
 HMI_GRIPPER_S.stLastResult := GetRequestResult(HMI_GRIPPER_S.stLastReceipt.nRequestId);
+HMI_GRIPPER_S.bHasGripFeedback := HasGripFeedback();
+HMI_GRIPPER_S.bHasReleaseFeedback := HasReleaseFeedback();
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetToolCategory" Id="{47bc4e4f-841f-441a-8193-b01ad32d9d2a}">
+      <Declaration><![CDATA[METHOD PUBLIC GetToolCategory : E_ToolCategory
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetToolCategory := E_ToolCategory.Gripper;
 ]]></ST></Implementation>
     </Method>
     <Method Name="HMI_ReadControl" Id="{1a8d8bb8-3bb2-4aca-893f-6567c3b34cb1}" FolderPath="HMI\">
@@ -1021,6 +1029,38 @@ END_IF
       <Declaration><![CDATA[METHOD PROTECTED GetHmiType : STRING(32)
 ]]></Declaration>
       <Implementation><ST><![CDATA[GetHmiType := 'GRIPPER';
+]]></ST></Implementation>
+    </Method>
+    <Method Name="GetAvailability" Id="{b6529430-d4e6-51d7-bbe5-d60ac5df1a3d}">
+      <Declaration><![CDATA[METHOD PROTECTED GetAvailability : E_DeviceState
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAvailability := E_DeviceState.NotReady;
+IF GetState() <> E_ComponentState.EXECUTING THEN RETURN; END_IF
+IF bBusy OR bActuationRequest THEN GetAvailability := E_DeviceState.Busy;
+ELSIF OnReadyCheck() AND bActuationPermitted AND ConfirmStopped() THEN GetAvailability := E_DeviceState.Ready;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanReturnToReady" Id="{f8348e38-7f76-4fb3-be46-6fd895414540}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+]]></Declaration>
+      <Implementation><ST><![CDATA[CanReturnToReady := SUPER^.CanReturnToReady() AND NOT ManagedResourceActive()
+    AND (_skillOwner = 0) AND NOT _commandExecution.Active() AND NOT _commandRollback;
+]]></ST></Implementation>
+    </Method>
+    <Method Name="LifecycleTimeoutReason" Id="{f9ea1801-e597-4f47-bfc0-934b77eafdbd}" FolderPath="03_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED LifecycleTimeoutReason : STRING(255)
+]]></Declaration>
+      <Implementation><ST><![CDATA[LifecycleTimeoutReason := SUPER^.LifecycleTimeoutReason();
+IF (GetState() = E_ComponentState.STOPPING) OR (GetState() = E_ComponentState.RECOVERING) THEN
+    IF bBusy OR bActuationRequest OR NOT NativeActuationSettled() THEN
+        LifecycleTimeoutReason := 'Gripper timeout: actuation or native command still pending';
+    ELSIF NOT bToolFeedbackValid THEN
+        LifecycleTimeoutReason := 'Gripper timeout: no valid tool feedback to verify actuator standstill';
+    ELSIF NOT bActuatorStopped THEN
+        LifecycleTimeoutReason := 'Gripper timeout: actuator standstill not confirmed';
+    END_IF
+END_IF
 ]]></ST></Implementation>
     </Method>
   </POU>

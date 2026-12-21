@@ -33,7 +33,7 @@ END_VAR
 CASE eType OF
     E_RequestType.Configure, E_RequestType.Start, E_RequestType.Execute, E_RequestType.Pause,
     E_RequestType.Resume, E_RequestType.Stop, E_RequestType.Reset, E_RequestType.Recover,
-    E_RequestType.Connect, E_RequestType.Disconnect, E_RequestType.Reconnect:
+    E_RequestType.Connect, E_RequestType.Disconnect, E_RequestType.Reconnect, E_RequestType.ReturnToReady:
         // Known request kinds continue through identity and lifecycle admission.
         SubmitCore.nExecutionId := stRequest.nExecutionId;
 ELSE

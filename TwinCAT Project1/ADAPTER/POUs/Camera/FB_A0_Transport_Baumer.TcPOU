@@ -186,7 +186,9 @@ IF _configured AND (stRequest.nSequence > _lastRequest) THEN
             END_IF
     END_CASE
 END_IF
-IF _transactionActive AND (NOT bRemoteAuthority OR NOT bExclusiveTriggerControl OR NOT _configured) THEN
+// Only the read-only GS poll is independent of trigger ownership.
+IF _transactionActive AND (NOT _configured OR
+    ((NOT _healthProbe OR _resetPending) AND (NOT bRemoteAuthority OR NOT bExclusiveTriggerControl))) THEN
     Cancel();
     IF _healthProbe THEN
         _sessionVerified := FALSE;
@@ -262,7 +264,7 @@ _healthTimer(IN := _sessionVerified AND bConnected AND NOT _transactionActive AN
 IF _configured AND _tcpConnectionRequested AND bConnected AND (_netState = 20)
     AND _idleDrained AND NOT _receivePending AND NOT bError AND NOT bDone
     AND NOT _healthProbe AND NOT _transactionActive AND NOT _resetPending
-    AND (stRequest.nSequence <= _lastRequest) AND bRemoteAuthority AND bExclusiveTriggerControl
+    AND (stRequest.nSequence <= _lastRequest)
     AND (NOT _sessionVerified OR _healthTimer.Q) THEN
     _healthProbe := TRUE;
     _tx := CONCAT('GS', Read_sTxTerminator());
@@ -420,6 +422,9 @@ CASE _netState OF
             _receivePulse   := TRUE;
             _receivePending := TRUE;
         END_IF;
+    30:
+        // Wait for the pending FB_SocketSend below. Only its completion advances to receive.
+        _sendPulse := FALSE;
     40:
         IF _followUpPending AND NOT _receivePending THEN
             _tx              := _followUp;

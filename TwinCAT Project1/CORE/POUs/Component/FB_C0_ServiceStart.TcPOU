@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1">
+  <POU Name="FB_C0_ServiceStart" Id="{6e592272-cfa1-5fe1-9867-c0c3c584abf0}" SpecialFunc="None">
+    <Declaration><![CDATA[FUNCTION_BLOCK FB_C0_ServiceStart
+VAR_INPUT
+    Component : I_Component;
+    nCaller : UDINT;
+    bPermitted : BOOL;
+END_VAR
+VAR_OUTPUT
+    bHandled : BOOL;
+    receipt : ST_RequestReceipt;
+    outcome : ST_RequestResult;
+END_VAR
+VAR
+    request : ST_Request;
+    status : ST_ComponentStatus;
+END_VAR
+]]></Declaration>
+    <Implementation><ST><![CDATA[IF Component = 0 THEN RETURN; END_IF
+status := Component.GetStatus();
+IF receipt.bAccepted AND (NOT outcome.bValid OR (outcome.eState = E_RequestState.Pending)) THEN
+    outcome := Component.GetRequestResult(receipt.nRequestId);
+    IF NOT outcome.bValid OR (outcome.eState = E_RequestState.Pending) THEN RETURN; END_IF
+    IF (outcome.eState <> E_RequestState.Completed) OR (outcome.eResult <> E_Result.SUCCESS) THEN RETURN; END_IF
+END_IF
+CASE status.eState OF
+    E_ComponentState.EXECUTING:
+        bHandled := TRUE;
+    E_ComponentState.READY:
+        IF bHandled OR NOT bPermitted OR status.bRecoveryPending OR NOT status.bConfigValid
+            OR (status.nActiveRequestId <> 0) THEN RETURN; END_IF
+        request.nCallerId := nCaller;
+        request.nRequestId := Component.NextRequestId();
+        receipt := Component.Start(request);
+        bHandled := TRUE;
+    E_ComponentState.STOPPING, E_ComponentState.STOPPED, E_ComponentState.PAUSING,
+    E_ComponentState.PAUSED, E_ComponentState.RECOVERING, E_ComponentState.RECOVERY_REQUIRED,
+    E_ComponentState.FAULTED, E_ComponentState.STARTING:
+        bHandled := TRUE;
+END_CASE
+]]></ST></Implementation>
+  </POU>
+</TcPlcObject>

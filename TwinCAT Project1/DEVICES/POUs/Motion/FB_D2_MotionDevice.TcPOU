@@ -3327,5 +3327,37 @@ END_IF
 PrepareDirectDependencies := TRUE;
 ]]></ST></Implementation>
     </Method>
+    <Method Name="GetAvailability" Id="{ac205ccd-8fcd-5cd8-a84a-ed616ce7fd73}">
+      <Declaration><![CDATA[METHOD PROTECTED GetAvailability : E_DeviceState
+VAR lease : ST_MotionLease; END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[GetAvailability := E_DeviceState.NotReady;
+IF NOT _bound OR (COMM <> _boundComm) THEN RETURN; END_IF
+IF _boundComm.GetConnectionState() <> E_CommState.eConnected THEN
+    GetAvailability := E_DeviceState.Connecting;
+    RETURN;
+END_IF
+IF NOT bApplicationMotionPermit THEN GetAvailability := E_DeviceState.WaitingForPermission; RETURN; END_IF
+IF (GetState() <> E_ComponentState.EXECUTING) OR NOT Operational() OR _stopRequested THEN RETURN; END_IF
+lease := GetMotionLease();
+IF _commandPending OR lease.bLocked OR lease.bReleasePending OR stMotionStatus.bMoving THEN
+    GetAvailability := E_DeviceState.Busy;
+ELSIF NOT lease.bInhibited AND OnReadyCheck() THEN
+    GetAvailability := E_DeviceState.Ready;
+END_IF
+]]></ST></Implementation>
+    </Method>
+    <Method Name="CanReturnToReady" Id="{ec287c54-545b-4787-97d4-bde1c92c39ac}" FolderPath="02_Lifecycle\">
+      <Declaration><![CDATA[METHOD PROTECTED CanReturnToReady : BOOL
+VAR
+    lease : ST_MotionLease;
+END_VAR
+]]></Declaration>
+      <Implementation><ST><![CDATA[lease := GetMotionLease();
+CanReturnToReady := OnReadyCheck() AND NOT HMI_MOTIONDEVICE_C.bStopMotion AND NOT _stopRequested AND NOT _stopRejected AND NOT lease.bInhibited
+    AND NOT ManagedResourceActive() AND NOT CommandExecutionActive() AND (_hmiMotionToken = 0)
+    AND NOT JOG.bPending AND NOT JOG.bMotionOwned;
+]]></ST></Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

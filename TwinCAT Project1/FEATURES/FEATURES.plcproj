@@ -18,7 +18,7 @@
     <LibraryReferences>{759e2fd8-b26a-423c-b638-5feb93cbf15d}</LibraryReferences>
     <Company>Robitf</Company>
     <Title>FEATURES</Title>
-    <ProjectVersion>0.1.0.13</ProjectVersion>
+    <ProjectVersion>0.1.0.18</ProjectVersion>
     <Released>false</Released>
     <VirtualLibrary>true</VirtualLibrary>
   </PropertyGroup>

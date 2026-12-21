@@ -9,6 +9,7 @@ STRUCT
     bFeedbackValid : BOOL;
     stLastReceipt : ST_RequestReceipt;
     stLastResult : ST_RequestResult;
+    eToolCategory : E_ToolCategory;
 END_STRUCT
 END_TYPE
 ]]></Declaration>

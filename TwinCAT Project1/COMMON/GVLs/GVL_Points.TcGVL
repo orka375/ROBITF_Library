@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.24">
+  <GVL Name="GVL_Points" Id="{74eedb17-e820-47df-aee9-2b2a78885f1b}">
+    <Declaration><![CDATA[{attribute 'qualified_only'}
+VAR_GLOBAL CONSTANT
+    cMaxPoints : UINT := 20;
+END_VAR
+]]></Declaration>
+  </GVL>
+</TcPlcObject>

@@ -3,6 +3,9 @@
   <POU Name="FB_A0_Transport_Xenax" Id="{de8c83c2-ecfd-4f4e-b56d-000000000002}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Xenax
 VAR_INPUT
+    bDriveWcState AT %I* : BOOL;
+    nDriveStatusword AT %I* : UINT;
+    nExpectedAxisId : UDINT;
     SET_XENAX : POINTER TO ST_Settings_Comm_Xenax;
 END_VAR
 
@@ -10,10 +13,11 @@ VAR_INPUT
     stRequest                    : ST_NativeRequest;
     bHardwareEnabled             : BOOL;
     bPowerEnable                 : BOOL;
+    bAutoPowerRequest            : BOOL; // Held only during an authorized startup attempt.
     bMotionPermitted : BOOL := TRUE; // Independent zone dispatch gate
     bRemoteAuthority             : BOOL;
     bNativeFeedbackValid         : BOOL;
-    nNativeSampleSequence        : UDINT; // Actual NC/fieldbus sample generation, supplied by application.
+    nNativeSampleSequence        : UDINT; // Actual NC/fieldbus sample generation, derived from NC timestamp.
     bResetPermitted              : BOOL;
     bControllerDisabledConfirmed : BOOL; // Independent native disabled-state evidence.
     bHomedFeedback               : BOOL;
@@ -50,6 +54,7 @@ VAR
     _valid            : BOOL;
     _fresh            : BOOL;
     _powerInhibit     : BOOL := TRUE;
+    _autoEnable       : BOOL;
     _move             : BOOL;
     _resetExecute     : BOOL;
     _resetAwaitClear  : BOOL;
@@ -72,8 +77,28 @@ VAR
     _lastSample       : UDINT;
     _commandAccepted  : BOOL;
 END_VAR
+VAR
+    _sample : FB_A0_NativeSample;
+END_VAR
 ]]></Declaration>
-    <Implementation><ST><![CDATA[// A fresh unsupported action is a rejection, never a successful no-op.
+    <Implementation><ST><![CDATA[IF Init.Valid AND (Init.pstAxis <> 0) THEN
+    _sample(bLinkValid := (nExpectedAxisId <> 0) AND NOT bDriveWcState AND
+            (Init.pstAxis^.AxisRef.NcToPlc.AxisId = nExpectedAxisId) AND
+            NOT Init.pstAxis^.AxisRef.NcToPlc.StateDWord.30,
+        nTimestampHi := 0,
+        nTimestampLo := Init.pstAxis^.AxisRef.NcToPlc.DcTimeStamp);
+ELSE
+    _sample(bLinkValid := FALSE, nTimestampHi := 0, nTimestampLo := 0);
+END_IF
+
+bNativeFeedbackValid := _sample.bValid;
+nNativeSampleSequence := _sample.nSequence;
+// Verified drive status, independent of the requested power state (not a safety signal).
+bControllerDisabledConfirmed := _sample.bValid AND
+    (((UINT_TO_WORD(nDriveStatusword) AND WORD#16#004F) = WORD#16#0040) OR
+     ((UINT_TO_WORD(nDriveStatusword) AND WORD#16#006F) = WORD#16#0021));
+
+// A fresh unsupported action is a rejection, never a successful no-op.
 IF (stRequest.nSequence > _lastRequest) AND ((stRequest.eAction <> E_NativeAction.Connect) AND (stRequest.eAction <> E_NativeAction.Disconnect) AND (stRequest.eAction <> E_NativeAction.Command) AND (stRequest.eAction <> E_NativeAction.Stop) AND (stRequest.eAction <> E_NativeAction.Abort) AND (stRequest.eAction <> E_NativeAction.Reset)) THEN
     RejectNativeRequest(23140, CONCAT('Unsupported native action ', TO_STRING(stRequest.eAction)));
     _lastRequest := stRequest.nSequence;
@@ -275,11 +300,20 @@ IF _move AND (NOT bRemoteAuthority OR NOT bPowerEnable OR NOT bMotionPermitted O
     END_IF
     stFeedback.stCommand.eState := E_NativeCommandState.eError;
 END_IF
+// Keep the initial inhibit until the drive actually reports enabled.
+_autoEnable := bAutoPowerRequest AND _powerInhibit AND _stationary AND NOT _move
+    AND NOT _stopRequested AND NOT _stopExecute AND NOT _stopAwaitRelease
+    AND NOT _resetExecute AND NOT _resetAwaitClear AND NOT _faultLatched
+    AND NOT _axisFault AND bMotionPermitted AND (stRequest.nSequence = _lastRequest);
 _power(pstAxis         := Init.pstAxis,
-       Enable          := _connected AND _valid AND bPowerEnable AND bRemoteAuthority AND NOT _powerInhibit,
+       Enable          := _connected AND _valid AND bPowerEnable AND bRemoteAuthority AND (NOT _powerInhibit OR _autoEnable),
        Enable_Positive := TRUE,
        Enable_Negative := TRUE,
        OVERRIDE        := 100);
+IF _autoEnable AND _connected AND _valid AND bPowerEnable AND bRemoteAuthority
+    AND NOT _power.Error AND _power.Status AND _power.Valid THEN
+    _powerInhibit := FALSE;
+END_IF
 _reset(pstAxis := Init.pstAxis, Execute := _resetExecute);
 _absolute(Axis         := Init.pstAxis^.AxisRef,
           Execute      := _move AND (_active.nOpcode = 1),

@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 LIB = ROOT / 'ROBITF_Library/TwinCAT Project1'
-APP = ROOT / 'ROBITF_Application/Application Project1/RUNTIME'
+APP = ROOT / 'ROBITF_Application/ROBITF_APP/ROBITF_APP/RUNTIME'
 
 
 class DiscoveryContractTests(unittest.TestCase):
@@ -17,15 +17,19 @@ class DiscoveryContractTests(unittest.TestCase):
         self.assertIn('aComponents[i] := emptyComponent', method.findtext('Implementation/ST'))
 
     def test_all_application_setup_roots_bind_discovery_before_setup(self):
-        code = ET.parse(APP / 'POUs/MAIN.TcPOU').find(
-            "./POU/Method[@Name='InitializeApplication']/Implementation/ST").text
-        roots = list(re.finditer(r'check := (\w+)\.Setup\(ctx\);|IF NOT \((\w+)\.Initialize\(', code))
-        self.assertGreater(len(roots), 40)
-        for call in roots:
-            name = call[1] or call[2]
-            prefix = code[:call.start()]
-            self.assertIn(f'{name}.HMI_REGISTRY := GVL_HMI.Registry;', prefix, name)
-            self.assertIn(f"{name}.sHmiPath := 'MAIN.{name}';", prefix, name)
+        main = ET.parse(APP / 'POUs/MAIN.TcPOU')
+        methods = {m.get('Name'): m.findtext('Implementation/ST')
+                   for m in main.findall('./POU/Method')}
+        setup = methods['InitializeApplication']
+        self.assertLess(setup.index('BindHmi();'), setup.index('.SetupManaged('))
+        calls = re.sub(r'//.*', '', '\n'.join(methods.values()))
+        roots = set(re.findall(r'componentSetup\.SetupComponent\((GVL_\w+\.\w+),', calls))
+        managed = set(re.findall(r'(GVL_\w+\.\w+)\.SetupManaged\(', calls))
+        self.assertEqual(len(managed), 5)
+        self.assertGreaterEqual(len(roots), 27)
+        for name in roots | managed:
+            self.assertIn(f'{name}.HMI_REGISTRY := GVL_HMI.Registry;', methods['BindHmi'])
+            self.assertIn(f"{name}.sHmiPath := '{name}';", methods['BindHmi'])
 
     def test_automatically_contained_features_propagate_the_real_parent_path(self):
         code = ET.parse(LIB / 'DEVICES/POUs/Motion/FB_D2_MotionDevice.TcPOU').find(

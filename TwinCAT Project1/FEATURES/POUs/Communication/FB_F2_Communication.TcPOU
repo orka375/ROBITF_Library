@@ -77,6 +77,8 @@ END_VAR
 
 VAR_INPUT
     bEnableAutomaticErrorRecovery : BOOL;
+    // Managed services can wait for late hardware until the first successful link.
+    bMaintainInitialConnection : BOOL;
 END_VAR
 
 VAR_OUTPUT
@@ -475,6 +477,7 @@ END_VAR
 VAR
     reqres : ST_RequestResult;
     e      : E_Result;
+    bLinkLive : BOOL;
 END_VAR
 
 VAR
@@ -485,6 +488,8 @@ VAR
 END_VAR
 ]]></Declaration>
       <Implementation><ST><![CDATA[cfgLive := GetCommunicationSettings();
+// Fresh transport feedback establishes the link. Synchronization checks operational status.
+bLinkLive := _controller.bConnected AND _feedbackFresh;
 reqres := _linkRequests.Active();
 IF reqres.bValid AND (_linkPhase <> 0) AND (_feedback.stOperationError.eCode <> E_ExecutionError.NONE) THEN
     // Correlation was verified by the native adapter before exposing this request error.
@@ -503,20 +508,34 @@ IF _connection = E_CommState.eConnected AND NOT _controller.bConnected THEN
     END_IF
 END_IF
 IF NOT reqres.bValid THEN
-    // Bounded reconnect only while explicitly requested and device permits it.
-    IF _wantConnected AND (_connection = E_CommState.eDisconnected) AND LinkChangeAllowed() AND (_retryCount
-        < cfgLive.nMaxAutoReconnectAttempts) THEN
+    // A pending PDO connect or socket handshake can finish after the initial timeout.
+    IF _wantConnected AND _startupConnectWarned AND bLinkLive AND NOT _everConnected
+        AND NOT _errorPending AND NOT _unresolved AND (GetState() = E_ComponentState.READY) THEN
+        _connection := E_CommState.eConnected;
+        _retryCount := 0;
+        _retryDelay := T#0S;
+        RETURN;
+    END_IF
+    // Disconnect clears _wantConnected. Running-device faults keep the configured retry limit.
+    IF _wantConnected AND (_connection = E_CommState.eDisconnected) AND LinkChangeAllowed()
+        AND ((_retryCount < cfgLive.nMaxAutoReconnectAttempts)
+            OR (bMaintainInitialConnection AND _startupConnectWarned AND NOT _everConnected
+                AND (cfgLive.nMaxAutoReconnectAttempts > 0) AND (cfgLive.tReconnectDelay > T#0S)
+                AND NOT _errorPending AND NOT _unresolved AND NOT _commandActive
+                AND (GetState() = E_ComponentState.READY))) THEN
         _retryDelay := _retryDelay + dtt;
         IF _retryDelay >= cfgLive.tReconnectDelay THEN
             _retryDelay                                         := T#0S;
-            _retryCount                                         := _retryCount + 1;
+            IF _retryCount < cfgLive.nMaxAutoReconnectAttempts THEN
+                _retryCount := _retryCount + 1;
+            END_IF
             IF HW_Connect(stDiagnostic => nativeDiagnostic) = E_Result.SUCCESS THEN _connection := E_CommState.eConnecting;
                 _linkElapsed := T#0S;
             END_IF
         END_IF
     ELSIF _connection = E_CommState.eConnecting THEN
         _linkElapsed                                                            := _linkElapsed + dtt;
-        IF _controller.bConnected AND _controller.bOperational THEN _connection := E_CommState.eConnected;
+        IF bLinkLive THEN _connection := E_CommState.eConnected;
             _retryCount := 0;
         ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN _connection := E_CommState.eDisconnected;
         END_IF
@@ -528,7 +547,7 @@ IF _linkPhase = 0 THEN
     CASE reqres.eType OF
         E_RequestType.Connect:
             _wantConnected := TRUE;
-            IF _controller.bConnected AND _controller.bOperational THEN
+            IF bLinkLive THEN
                 _connection := E_CommState.eConnected;
                 _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
                 RETURN;
@@ -567,12 +586,12 @@ CASE _linkPhase OF
     3:
         ProcessRecovery(dtt);
     1:
-        IF _controller.bConnected AND _controller.bOperational THEN
+        IF bLinkLive THEN
             _connection := E_CommState.eConnected;
             _retryCount := 0;
             _linkPhase  := 0;
             _linkRequests.Complete(E_RequestState.Completed, E_Result.SUCCESS);
-        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN FailLink(CONCAT('Connect timeout: operational feedback missing after ', TIME_TO_STRING(cfgLive.tConnectTimeout)), 21501);
+        ELSIF _linkElapsed >= cfgLive.tConnectTimeout THEN FailLink(CONCAT('Connect timeout: fresh transport feedback missing after ', TIME_TO_STRING(cfgLive.tConnectTimeout)), 21501);
         END_IF
     2:
         IF NOT _controller.bConnected THEN
@@ -605,7 +624,8 @@ IF LEN(sReason) = 0 THEN sReason := 'Native link operation failed; adapter suppl
 // Preserve the failed request and all runtime/recovery/command failures.
 IF (nCode = 21501) AND (_linkPhase = 1) AND NOT _everConnected AND NOT _commandActive
     AND NOT _unresolved AND NOT _errorPending AND (GetState() = E_ComponentState.READY) THEN
-    _wantConnected := FALSE;
+    // Keep the requested link alive. Disconnect still cancels automatic retries.
+    _retryDelay := T#0S;
     _linkPhase := 0;
     _connection := E_CommState.eDisconnected;
     _linkRequests.Complete(E_RequestState.Failed, E_Result.ERROR, nCode, sReason);
@@ -1195,7 +1215,8 @@ ELSE
     END_IF
     IF _syncElapsed >= cfgLive.tSynchronizationTimeout THEN
         IF NOT _everSynchronized AND NOT _commandActive AND NOT _unresolved
-            AND NOT _errorPending AND (GetState() = E_ComponentState.READY) THEN
+            AND NOT _errorPending AND ((GetState() = E_ComponentState.READY)
+                OR (GetState() = E_ComponentState.STARTING) OR (GetState() = E_ComponentState.EXECUTING)) THEN
             // Stay connected, waiting for verified queue state; dispatch remains blocked.
             IF NOT _startupSyncWarned THEN
                 _startupSyncWarned := TRUE;

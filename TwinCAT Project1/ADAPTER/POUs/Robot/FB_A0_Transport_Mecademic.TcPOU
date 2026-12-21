@@ -1,9 +1,18 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <TcPlcObject Version="1.1.0.1" ProductVersion="3.1.4026.18">
   <POU Name="FB_A0_Transport_Mecademic" Id="{de8c83c2-ecfd-4f4e-b56d-000000000003}" SpecialFunc="None">
     <Declaration><![CDATA[FUNCTION_BLOCK FB_A0_Transport_Mecademic
 VAR_INPUT
-    bJointFeedbackValid : BOOL; // host confirms fresh joint PDO data; default unavailable
+    bMecaWcState AT %I* : BOOL;
+    nTimestampSeconds AT %I* : UDINT;
+    nTimestampMicroseconds AT %I* : UDINT;
+    rInJointVelocity1 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    rInJointVelocity2 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    rInJointVelocity3 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    rInJointVelocity4 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    rInJointVelocity5 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    rInJointVelocity6 AT %I* : REAL; // Dynamic Data 0, type 42, deg/s.
+    bJointFeedbackValid : BOOL; // derived from fresh joint PDO data; default unavailable
     SET_MECADEMIC : POINTER TO ST_Settings_Comm_Mecademic;
 END_VAR
 
@@ -13,18 +22,19 @@ VAR_INPUT
     bRemoteAuthority : BOOL;
     bMotionPermitted : BOOL;
     bResetPermitted : BOOL;
+    bAutoPowerRequest : BOOL;
     bActivateRequest : BOOL; // Explicit operator/application request, rising edge.
     bDeactivateRequest : BOOL;
     bResumeEmptyQueueRequest : BOOL;
     bInProcessDataValid : BOOL;
     nNativeSampleSequence : UDINT; // Real EtherCAT receive generation; never a PLC scan counter.
-    bInBusy, bInActivated, bInHomed, bInCollision, bInWorkZone, bInMonitoringMode : BOOL;
-    nInErrorCode, nInCheckpointReached, nInCheckpointDiscarded, nInMoveId, nInFifoSpace : UINT;
-    bInPaused, bInEob, bInEom, bInCleared, bInExcessiveTorque : BOOL;
-    bInEStop, bInPStop2, bInConnectionDropped, bInResetReady, bInVMotorOn : BOOL;
-    rInJoint1, rInJoint2, rInJoint3, rInJoint4, rInJoint5, rInJoint6 : REAL;
-    rInTcpX, rInTcpY, rInTcpZ, rInTcpRx, rInTcpRy, rInTcpRz : REAL;
-    nInDynamicType0, nInDynamicType1, nInDynamicType2, nInDynamicType3 : UDINT;
+    bInBusy, bInActivated, bInHomed, bInCollision, bInWorkZone, bInMonitoringMode 		AT %I* : BOOL;
+    nInErrorCode, nInCheckpointReached, nInCheckpointDiscarded, nInMoveId, nInFifoSpace AT %I* : UINT;
+    bInPaused, bInEob, bInEom, bInCleared, bInExcessiveTorque 							AT %I* : BOOL;
+    bInEStop, bInPStop2, bInConnectionDropped, bInResetReady, bInVMotorOn 				AT %I* : BOOL;
+    rInJoint1, rInJoint2, rInJoint3, rInJoint4, rInJoint5, rInJoint6 					AT %I* : REAL;
+    rInTcpX, rInTcpY, rInTcpZ, rInTcpRx, rInTcpRy, rInTcpRz 							AT %I* : REAL;
+    nInDynamicType0, nInDynamicType1, nInDynamicType2, nInDynamicType3 					AT %I* : UDINT;
     // Independent, synchronized native velocity sample. No fabricated zero velocities.
     bVelocityFeedbackValid     : BOOL;
     nVelocitySampleSequence    : UDINT;
@@ -45,22 +55,22 @@ END_VAR
 VAR_OUTPUT
     stFeedback : ST_NativeFeedback;
     // Link these outputs to the V1-equivalent EtherCAT PDOs in the application.
-    bOutDeactivate, bOutActivate, bOutHome, bOutResetError, bOutReservedControlBit           : BOOL;
-    bOutRecoveryMode, bOutDisableEtherCAT                                                    : BOOL;
-    nOutMoveId                                                                               : UINT;
-    bOutSetPoint, bOutPause, bOutClearMove, bOutResume, bOutUseVariables                     : BOOL;
-    nOutMotionCommand                                                                        : UDINT;
-    rOutArgument1, rOutArgument2, rOutArgument3, rOutArgument4, rOutArgument5, rOutArgument6 : REAL;
-    nOutHostTime                                                                             : UDINT;
-    bOutBrakesControlAllowed, bOutBrakesEngaged                                              : BOOL;
-    nOutDynamicType0                                                                         : UDINT := 42;
-    nOutDynamicType1                                                                         : UDINT := 44;
-    nOutDynamicType2                                                                         : UDINT := 40;
-    nOutDynamicType3                                                                         : UDINT := 41;
+    bOutDeactivate, bOutActivate, bOutHome, bOutResetError, bOutReservedControlBit           AT %Q* : BOOL;
+    bOutRecoveryMode, bOutDisableEtherCAT                                                    AT %Q* : BOOL;
+    nOutMoveId                                                                               AT %Q* : UINT;
+    bOutSetPoint, bOutPause, bOutClearMove, bOutResume, bOutUseVariables                     AT %Q* : BOOL;
+    nOutMotionCommand                                                                        AT %Q* : UDINT;
+    rOutArgument1, rOutArgument2, rOutArgument3, rOutArgument4, rOutArgument5, rOutArgument6 AT %Q* : REAL;
+    nOutHostTime                                                                             AT %Q* : UDINT;
+    bOutBrakesControlAllowed, bOutBrakesEngaged                                              AT %Q* : BOOL;
+    nOutDynamicType0                                                                         AT %Q* : UDINT := 42;
+    nOutDynamicType1                                                                         AT %Q* : UDINT := 44;
+    nOutDynamicType2                                                                         AT %Q* : UDINT := 40;
+    nOutDynamicType3                                                                         AT %Q* : UDINT := 41;
 END_VAR
 
 VAR
-    _connected, _valid, _fresh, _fault, _stationary, _queueEmpty, _nativeIdle, _motionAllowed : BOOL;
+    _connected, _pdoValid, _valid, _fresh, _fault, _stationary, _queueEmpty, _nativeIdle, _motionAllowed : BOOL;
     _faultLatched : BOOL;
     _faultCode : UDINT;
     _lastSample, _lastRequest : UDINT;
@@ -82,9 +92,39 @@ VAR
     _idx, _errorCount : UINT;
     _blankError : ST_NativeError;
 END_VAR
+VAR
+    _sample : FB_A0_NativeSample;
+END_VAR
 ]]></Declaration>
     <Implementation>
-      <ST><![CDATA[// A fresh unsupported action is a rejection, never a successful no-op.
+      <ST><![CDATA[_sample(bLinkValid := NOT bMecaWcState AND NOT bInConnectionDropped AND
+        (nTimestampMicroseconds < 1000000),
+    nTimestampHi := nTimestampSeconds,
+    nTimestampLo := nTimestampMicroseconds);
+bInProcessDataValid := _sample.bValid;
+nNativeSampleSequence := _sample.nSequence;
+bJointFeedbackValid := _sample.bValid;
+// Type 42 is actual joint velocity in deg/s; transport expects rad/s.
+bVelocityFeedbackValid := _sample.bValid AND (nInDynamicType0 = 42) AND
+    (ABS(rInJointVelocity1) <= 1.0E6) AND
+    (ABS(rInJointVelocity2) <= 1.0E6) AND
+    (ABS(rInJointVelocity3) <= 1.0E6) AND
+    (ABS(rInJointVelocity4) <= 1.0E6) AND
+    (ABS(rInJointVelocity5) <= 1.0E6) AND
+    (ABS(rInJointVelocity6) <= 1.0E6);
+IF bVelocityFeedbackValid THEN
+    nVelocitySampleSequence := _sample.nSequence;
+    stJointVelocity.joint1 := REAL_TO_LREAL(rInJointVelocity1) * 0.0174532925199433;
+    stJointVelocity.joint2 := REAL_TO_LREAL(rInJointVelocity2) * 0.0174532925199433;
+    stJointVelocity.joint3 := REAL_TO_LREAL(rInJointVelocity3) * 0.0174532925199433;
+    stJointVelocity.joint4 := REAL_TO_LREAL(rInJointVelocity4) * 0.0174532925199433;
+    stJointVelocity.joint5 := REAL_TO_LREAL(rInJointVelocity5) * 0.0174532925199433;
+    stJointVelocity.joint6 := REAL_TO_LREAL(rInJointVelocity6) * 0.0174532925199433;
+ELSE
+    nVelocitySampleSequence := 0;
+END_IF
+
+// A fresh unsupported action is a rejection, never a successful no-op.
 IF (stRequest.nSequence > _lastRequest) AND ((stRequest.eAction <> E_NativeAction.Connect) AND (stRequest.eAction <> E_NativeAction.Disconnect) AND (stRequest.eAction <> E_NativeAction.Command) AND (stRequest.eAction <> E_NativeAction.Stop) AND (stRequest.eAction <> E_NativeAction.Abort) AND (stRequest.eAction <> E_NativeAction.Reset)) THEN
     RejectNativeRequest(23240, CONCAT('Unsupported native action ', TO_STRING(stRequest.eAction)));
     _lastRequest := stRequest.nSequence;
@@ -97,20 +137,22 @@ _resumeEdge := bResumeEmptyQueueRequest AND NOT _resumeLast;
 _activateLast := bActivateRequest;
 _deactivateLast := bDeactivateRequest;
 _resumeLast := bResumeEmptyQueueRequest;
-_valid := bHardwareEnabled AND bInProcessDataValid AND NOT bInConnectionDropped AND (nNativeSampleSequence
-    <> 0)
+// The cyclic link can be live before motion channels have been configured.
+_pdoValid := bHardwareEnabled AND bInProcessDataValid AND NOT bInConnectionDropped
+             AND (nNativeSampleSequence <> 0);
+_fresh := _pdoValid AND (nNativeSampleSequence <> _lastSample);
+IF _fresh THEN _lastSample := nNativeSampleSequence;
+END_IF
+_pdoWatch(IN := _pdoValid AND NOT _fresh, PT := Read_tPDOWatchdog());
+_pdoValid := _pdoValid AND NOT _pdoWatch.Q AND (Read_tPDOWatchdog() > T#0S);
+_fresh := _fresh AND _pdoValid;
+_valid := _pdoValid
           AND (nInDynamicType0 = nOutDynamicType0) AND (nInDynamicType1 = nOutDynamicType1)
           AND (nInDynamicType2 = nOutDynamicType2) AND (nInDynamicType3 = nOutDynamicType3)
           AND (ABS(rInJoint1) <= 1.0E6) AND (ABS(rInJoint2) <= 1.0E6) AND (ABS(rInJoint3) <= 1.0E6)
           AND (ABS(rInJoint4) <= 1.0E6) AND (ABS(rInJoint5) <= 1.0E6) AND (ABS(rInJoint6) <= 1.0E6)
           AND (ABS(rInTcpX) <= 1.0E6) AND (ABS(rInTcpY) <= 1.0E6) AND (ABS(rInTcpZ) <= 1.0E6)
           AND (ABS(rInTcpRx) <= 1.0E6) AND (ABS(rInTcpRy) <= 1.0E6) AND (ABS(rInTcpRz) <= 1.0E6);
-_fresh                     := _valid AND (nNativeSampleSequence <> _lastSample);
-IF _fresh THEN _lastSample := nNativeSampleSequence;
-END_IF
-_pdoWatch(IN := _valid AND NOT _fresh, PT := Read_tPDOWatchdog());
-_valid      := _valid AND NOT _pdoWatch.Q AND (Read_tPDOWatchdog() > T#0S);
-_fresh      := _fresh AND _valid;
 _fault      := (nInErrorCode <> 0) OR bInEStop OR bInPStop2 OR bInCollision OR bInExcessiveTorque OR _faultLatched;
 _nativeIdle := _valid AND bInEom AND NOT bInBusy;
 _queueEmpty := _nativeIdle AND (Read_nFifoCapacity() > 0) AND (nInFifoSpace = Read_nFifoCapacity());
@@ -124,7 +166,7 @@ _stationary := _nativeIdle AND bVelocityFeedbackValid AND (nVelocitySampleSequen
                <= Read_fStopVelocityTolerance());
 _motionAllowed := _connected AND _valid AND bRemoteAuthority AND bMotionPermitted AND NOT bInMonitoringMode
                   AND NOT _fault;
-IF NOT _valid THEN
+IF NOT _pdoValid THEN
     _connected                                    := FALSE;
     _phase                                        := 0;
     _stopPending                                  := FALSE;
@@ -402,6 +444,7 @@ IF _deactivationEdge AND _connected AND _queueEmpty AND _stationary AND (_phase 
     _activatePending   := FALSE;
     _resumePending     := FALSE;
 END_IF
+// Keep the automatic request cancellable until activation is reported.
 IF _activationEdge AND _motionAllowed AND _queueEmpty AND _stationary AND NOT bInActivated
     AND NOT _deactivatePending AND NOT _stopPending THEN
     _activatePending := TRUE;
@@ -417,7 +460,10 @@ IF NOT _connected OR (NOT bInActivated AND _stationary) THEN _deactivatePending 
 END_IF
 IF NOT _motionAllowed OR NOT bInPaused THEN _resumePending := FALSE;
 END_IF
-bOutActivate             := _activatePending AND _valid;
+bOutActivate             := _valid AND (_activatePending OR (bAutoPowerRequest AND _motionAllowed
+    AND _connected AND _queueEmpty AND _stationary AND NOT bInActivated AND NOT bDeactivateRequest
+    AND NOT _deactivatePending AND NOT _stopPending AND NOT _resetPending AND (_phase = 0)
+    AND (stRequest.nSequence = _lastRequest)));
 bOutDeactivate           := _deactivatePending AND _valid;
 bOutResetError           := _resetPending AND _valid AND bInResetReady AND (nInErrorCode <> 0);
 bOutClearMove            := _stopPending AND _valid;
@@ -440,8 +486,8 @@ IF NOT bOutSetPoint THEN
     rOutArgument6     := 0;
 END_IF
 // Map feedback without asserting safety-rated status or velocity from EOM alone.
-stFeedback.stController.bConnected       := _connected AND _valid;
-stFeedback.stController.bOperational     := stFeedback.stController.bConnected AND NOT bInMonitoringMode;
+stFeedback.stController.bConnected       := _connected AND _pdoValid;
+stFeedback.stController.bOperational     := stFeedback.stController.bConnected AND _valid AND NOT bInMonitoringMode;
 stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _fault;
 stFeedback.stFeedback.bValid             := stFeedback.stController.bConnected;
 stFeedback.stFeedback.nSequence          := _lastSample;
@@ -466,14 +512,14 @@ END_IF
 IF bInExcessiveTorque THEN AddError(E_ErrorSource.Controller, 0, 4);
 END_IF
 stFeedback.stFeedback.nNativeErrors  := _errorCount;
-stFeedback.stCommand.bValid          := stFeedback.stController.bConnected;
-stFeedback.stUnit.bPowered           := _valid AND bInActivated;
-stFeedback.stUnit.bHomed             := _valid AND bInHomed;
+stFeedback.stCommand.bValid          := stFeedback.stController.bConnected AND _valid;
+stFeedback.stUnit.bPowered           := stFeedback.stController.bConnected AND bInActivated;
+stFeedback.stUnit.bHomed             := stFeedback.stController.bConnected AND bInHomed;
 stFeedback.stUnit.bError             := _fault;
 stFeedback.stUnit.bEmergencyStop     := bInEStop;
 stFeedback.stUnit.bProtectiveStop    := bInPStop2;
 stFeedback.stUnit.bInCollision       := bInCollision;
-stFeedback.stEvidence.bFeedbackValid := stFeedback.stController.bConnected;
+stFeedback.stEvidence.bFeedbackValid := stFeedback.stController.bConnected AND _valid;
 stFeedback.stEvidence.bVelocityValid := stFeedback.stEvidence.bFeedbackValid AND bVelocityFeedbackValid
                                         AND (nVelocitySampleSequence = nNativeSampleSequence);
 stFeedback.stEvidence.bNativeMotionActive  := bInBusy OR NOT bInEom OR (_phase <> 0);
@@ -596,88 +642,113 @@ bOutSetPoint := TRUE;
 ]]></ST>
       </Implementation>
     </Method>
-    <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000075}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_fStopVelocityTolerance := SET_MECADEMIC^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
-]]></ST></Implementation>
-    </Method>
-    <Method Name="Read_nFifoCapacity" Id="{a9f682c0-74b5-4ba6-b31f-000000000076}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_nFifoCapacity : UINT
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_nFifoCapacity := SET_MECADEMIC^.nFifoCapacity; ELSE Read_nFifoCapacity := nFifoCapacity; END_IF
-]]></ST></Implementation>
-    </Method>
-    <Method Name="Read_fJointVelocityLimitPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000077}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_fJointVelocityLimitPct : REAL
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_fJointVelocityLimitPct := SET_MECADEMIC^.fJointVelocityLimitPct; ELSE Read_fJointVelocityLimitPct := fJointVelocityLimitPct; END_IF
-]]></ST></Implementation>
-    </Method>
-    <Method Name="Read_fJointAccelerationPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000078}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_fJointAccelerationPct : REAL
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_fJointAccelerationPct := SET_MECADEMIC^.fJointAccelerationPct; ELSE Read_fJointAccelerationPct := fJointAccelerationPct; END_IF
-]]></ST></Implementation>
-    </Method>
     <Method Name="Read_bUseExplicitVelocityMode" Id="{a9f682c0-74b5-4ba6-b31f-000000000079}">
       <Declaration><![CDATA[METHOD PRIVATE Read_bUseExplicitVelocityMode : BOOL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
 IF SET_MECADEMIC <> 0 THEN Read_bUseExplicitVelocityMode := SET_MECADEMIC^.bUseExplicitVelocityMode; ELSE Read_bUseExplicitVelocityMode := bUseExplicitVelocityMode; END_IF
-]]></ST></Implementation>
-    </Method>
-    <Method Name="Read_fCartesianLinearLimit" Id="{a9f682c0-74b5-4ba6-b31f-000000000080}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianLinearLimit : REAL
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_fCartesianLinearLimit := SET_MECADEMIC^.fCartesianLinearLimit; ELSE Read_fCartesianLinearLimit := fCartesianLinearLimit; END_IF
-]]></ST></Implementation>
-    </Method>
-    <Method Name="Read_fCartesianAngularLimitDegS" Id="{a9f682c0-74b5-4ba6-b31f-000000000081}">
-      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianAngularLimitDegS : REAL
-]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
-IF SET_MECADEMIC <> 0 THEN Read_fCartesianAngularLimitDegS := SET_MECADEMIC^.fCartesianAngularLimitDegS; ELSE Read_fCartesianAngularLimitDegS := fCartesianAngularLimitDegS; END_IF
-]]></ST></Implementation>
+]]></ST>
+      </Implementation>
     </Method>
     <Method Name="Read_fCartesianAccelerationPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000082}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianAccelerationPct : REAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
 IF SET_MECADEMIC <> 0 THEN Read_fCartesianAccelerationPct := SET_MECADEMIC^.fCartesianAccelerationPct; ELSE Read_fCartesianAccelerationPct := fCartesianAccelerationPct; END_IF
-]]></ST></Implementation>
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_fCartesianAngularLimitDegS" Id="{a9f682c0-74b5-4ba6-b31f-000000000081}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianAngularLimitDegS : REAL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_fCartesianAngularLimitDegS := SET_MECADEMIC^.fCartesianAngularLimitDegS; ELSE Read_fCartesianAngularLimitDegS := fCartesianAngularLimitDegS; END_IF
+]]></ST>
+      </Implementation>
     </Method>
     <Method Name="Read_fCartesianCoordinateLimit" Id="{a9f682c0-74b5-4ba6-b31f-000000000083}">
       <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianCoordinateLimit : LREAL
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
 IF SET_MECADEMIC <> 0 THEN Read_fCartesianCoordinateLimit := SET_MECADEMIC^.fCartesianCoordinateLimit; ELSE Read_fCartesianCoordinateLimit := fCartesianCoordinateLimit; END_IF
-]]></ST></Implementation>
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_fCartesianLinearLimit" Id="{a9f682c0-74b5-4ba6-b31f-000000000080}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fCartesianLinearLimit : REAL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_fCartesianLinearLimit := SET_MECADEMIC^.fCartesianLinearLimit; ELSE Read_fCartesianLinearLimit := fCartesianLinearLimit; END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_fJointAccelerationPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000078}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointAccelerationPct : REAL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_fJointAccelerationPct := SET_MECADEMIC^.fJointAccelerationPct; ELSE Read_fJointAccelerationPct := fJointAccelerationPct; END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_fJointVelocityLimitPct" Id="{a9f682c0-74b5-4ba6-b31f-000000000077}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fJointVelocityLimitPct : REAL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_fJointVelocityLimitPct := SET_MECADEMIC^.fJointVelocityLimitPct; ELSE Read_fJointVelocityLimitPct := fJointVelocityLimitPct; END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_fStopVelocityTolerance" Id="{a9f682c0-74b5-4ba6-b31f-000000000075}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_fStopVelocityTolerance : LREAL
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_fStopVelocityTolerance := SET_MECADEMIC^.fStopVelocityTolerance; ELSE Read_fStopVelocityTolerance := fStopVelocityTolerance; END_IF
+]]></ST>
+      </Implementation>
+    </Method>
+    <Method Name="Read_nFifoCapacity" Id="{a9f682c0-74b5-4ba6-b31f-000000000076}">
+      <Declaration><![CDATA[METHOD PRIVATE Read_nFifoCapacity : UINT
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+IF SET_MECADEMIC <> 0 THEN Read_nFifoCapacity := SET_MECADEMIC^.nFifoCapacity; ELSE Read_nFifoCapacity := nFifoCapacity; END_IF
+]]></ST>
+      </Implementation>
     </Method>
     <Method Name="Read_tPDOWatchdog" Id="{a9f682c0-74b5-4ba6-b31f-000000000084}">
       <Declaration><![CDATA[METHOD PRIVATE Read_tPDOWatchdog : TIME
 ]]></Declaration>
-      <Implementation><ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
+      <Implementation>
+        <ST><![CDATA[// Normal query: FALSE/invalid/empty means condition absent or evidence not confirmed; no request is executed.
 IF SET_MECADEMIC <> 0 THEN Read_tPDOWatchdog := SET_MECADEMIC^.tPDOWatchdog; ELSE Read_tPDOWatchdog := tPDOWatchdog; END_IF
-]]></ST></Implementation>
+]]></ST>
+      </Implementation>
     </Method>
-    <Method Name="RejectNativeRequest" Id="{abd99326-83f6-47d0-8e1b-d0e4b55450a3}"><Declaration><![CDATA[METHOD PRIVATE RejectNativeRequest
+    <Method Name="RejectNativeRequest" Id="{abd99326-83f6-47d0-8e1b-d0e4b55450a3}">
+      <Declaration><![CDATA[METHOD PRIVATE RejectNativeRequest
 VAR_INPUT
     nCode : UDINT;
     sReason : STRING(255);
 END_VAR
-]]></Declaration><Implementation><ST><![CDATA[// Diagnostic-only result; never changes command, stop, power or recovery state.
+]]></Declaration>
+      <Implementation>
+        <ST><![CDATA[// Diagnostic-only result; never changes command, stop, power or recovery state.
 // A duplicate publication retains its first cause and causes no additional log.
 IF (stFeedback.nRejectedSequence = stRequest.nSequence) AND (stFeedback.stRejection.eCode <> E_ExecutionError.NONE) THEN RETURN; END_IF
 stFeedback.nRejectedSequence := stRequest.nSequence;
 stFeedback.stRejection.eCode := E_ExecutionError.NOT_READY;
 stFeedback.stRejection.nDeviceCode := nCode;
 stFeedback.stRejection.sMessage := sReason;
-]]></ST></Implementation></Method>
+]]></ST>
+      </Implementation>
+    </Method>
   </POU>
 </TcPlcObject>

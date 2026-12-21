@@ -17,7 +17,8 @@ TYPE E_RequestType:
     Recover    := 8,
     Connect    := 9,
     Disconnect := 10,
-    Reconnect  := 11
+    Reconnect  := 11,
+    ReturnToReady := 12
 );
 END_TYPE
 ]]></Declaration>
