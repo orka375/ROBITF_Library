@@ -1,13 +1,15 @@
 <#
 .SYNOPSIS
-Exports and installs every PLC project in this repository, dependencies first.
+Exports and installs the selected PLC projects in dependency order, or all projects if none are specified.
 .EXAMPLE
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ./Update-ROBLIB-v3.ps1
 .EXAMPLE
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File ./Update-ROBLIB-v3.ps1 -BumpVersion
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
+    [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
+    [string[]]$Libraries = @(),
     [string]$RepoRoot,
     [switch]$InstallOnly,
     [switch]$BumpVersion,
@@ -58,10 +60,6 @@ foreach ($entry in $plcEntries) {
     $version = [version]$xml.SelectSingleNode('/p:Project/p:PropertyGroup/p:ProjectVersion', $ns).InnerText
     if ($version.Revision -lt 0) { throw "Expected four-part ProjectVersion: $($file.FullName)" }
     $next = $version.ToString()
-    if ($BumpVersion) {
-        if ($version.Revision -ge 65535) { throw "Revision limit reached: $name" }
-        $next = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, $version.Build, ($version.Revision + 1)
-    }
     $deps = @($xml.SelectNodes('//p:PlaceholderReference | //p:LibraryReference | //p:ProjectReference', $ns) | ForEach-Object {
         if ($_.LocalName -eq 'ProjectReference') {
             $refPath = Join-Path $file.DirectoryName $_.GetAttribute('Include')
@@ -79,6 +77,15 @@ foreach ($entry in $plcEntries) {
 }
 if ($projects.Count -eq 0) { throw "No PLC projects found in $root" }
 
+# Reject unknown names before starting XAE or changing any versions.
+$selected = @{}
+foreach ($libraryName in $Libraries) {
+    if ([string]::IsNullOrWhiteSpace($libraryName) -or -not $projects.ContainsKey($libraryName)) {
+        throw "Unknown PLC library: '$libraryName'. Available libraries: $((@($projects.Keys | Sort-Object)) -join ', ')"
+    }
+    $selected[$libraryName] = $true
+}
+
 $ordered = New-Object 'Collections.Generic.List[object]'
 $remaining = @{} + $projects
 while ($remaining.Count -gt 0) {
@@ -88,6 +95,17 @@ while ($remaining.Count -gt 0) {
     })
     if ($ready.Count -eq 0) { throw "Cyclic PLC dependencies: $($remaining.Keys -join ', ')" }
     foreach ($name in $ready) { $ordered.Add($remaining[$name]); $remaining.Remove($name) }
+}
+if ($selected.Count -gt 0) {
+    # Keep the original dependency order, without exporting unrequested dependencies.
+    $ordered = @($ordered | Where-Object { $selected.ContainsKey($_.Name) })
+}
+if ($BumpVersion) {
+    foreach ($project in $ordered) {
+        $version = [version]$project.Old
+        if ($version.Revision -ge 65535) { throw "Revision limit reached: $($project.Name)" }
+        $project.New = '{0}.{1}.{2}.{3}' -f $version.Major, $version.Minor, $version.Build, ($version.Revision + 1)
+    }
 }
 Write-Host "Solution: $sln"
 Write-Host "TwinCAT project: $tsproj"
