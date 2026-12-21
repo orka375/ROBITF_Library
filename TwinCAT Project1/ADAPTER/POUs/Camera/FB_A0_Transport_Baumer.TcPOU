@@ -56,7 +56,8 @@ VAR
     _rxCount : UDINT;
     _frame : STRING(4095);
     _frameError : BOOL;
-    _commandTimer, _reconnectTimer : TON;
+    _commandTimer, _reconnectTimer, _healthTimer : TON;
+    _sessionVerified : BOOL; // A parsed GS/RS exchange on this socket.
     _requestedJobHex : STRING(4);
     _nativeCmdID : UINT;
     _nativeCommandState : E_NativeCommandState;
@@ -111,6 +112,7 @@ IF NOT _configured THEN
     _resetPending           := FALSE;
     _resetReopen            := FALSE;
     _healthProbe            := FALSE;
+    _sessionVerified        := FALSE;
 END_IF
 IF _configured AND (stRequest.nSequence > _lastRequest) THEN
     CASE stRequest.eAction OF
@@ -144,7 +146,7 @@ IF _configured AND (stRequest.nSequence > _lastRequest) THEN
             END_IF
         E_NativeAction.Command:
             // Wait for an idle-drained session, never reuse bytes received before the request.
-            IF NOT _transactionActive AND NOT _resetPending AND bConnected AND (_netState = 20)
+            IF NOT _transactionActive AND NOT _resetPending AND _sessionVerified AND bConnected AND (_netState = 20)
                 AND _idleDrained AND NOT _receivePending THEN
                 _lastRequest                               := stRequest.nSequence;
                 _nativeCmdID := stRequest.nCommandId;
@@ -186,6 +188,12 @@ IF _configured AND (stRequest.nSequence > _lastRequest) THEN
 END_IF
 IF _transactionActive AND (NOT bRemoteAuthority OR NOT bExclusiveTriggerControl OR NOT _configured) THEN
     Cancel();
+    IF _healthProbe THEN
+        _sessionVerified := FALSE;
+        _healthProbe := FALSE;
+        _resetPending := FALSE;
+        _resetReopen := FALSE;
+    END_IF
 END_IF
 CyclicTransport();
 IF _resetPending AND (NOT bResetPermitted OR NOT bRemoteAuthority) THEN
@@ -219,15 +227,18 @@ IF _transactionActive AND NOT _healthProbe AND (_netState
     = 40) THEN _nativeCommandState := E_NativeCommandState.eRunning;
 END_IF
 IF bDone AND _healthProbe THEN
-    _healthProbe  := FALSE;
-    _resetPending := FALSE;
-    _resetReopen  := FALSE;
-    _faultCode    := 0;
-    IF bResetPermitted AND bRemoteAuthority THEN
+    _sessionVerified := TRUE;
+    _healthProbe := FALSE;
+    _faultCode := 0;
+    // Only the explicitly requested recovery probe may complete a reset.
+    IF _resetPending AND _resetReopen AND bResetPermitted AND bRemoteAuthority THEN
         stFeedback.stFeedback.bRecoveryActionComplete  := TRUE;
         stFeedback.stFeedback.eCompletedRecoveryAction := E_ErrorRecovery.ResetError;
         stFeedback.stFeedback.nRecoveryActionSequence  := _resetSequence;
     END_IF
+    _resetPending := FALSE;
+    _resetReopen := FALSE;
+    bDone := FALSE; // Never publish a status query as a measurement completion.
 ELSIF bDone THEN
     _nativeCommandState                        := E_NativeCommandState.eCompleted;
     stFeedback.stFeedback.bCommandOutcomeValid := TRUE;
@@ -244,14 +255,34 @@ IF bError AND ((_nativeCommandState = E_NativeCommandState.eRunning) OR (_native
     _nativeCommandState                        := E_NativeCommandState.eError;
     stFeedback.stFeedback.bCommandOutcomeValid := FALSE;
 END_IF
-IF _rxCompleted AND (_sample < 16#FFFFFFFF) THEN _sample := _sample + 1;
+// Verify each new socket before reporting operational feedback; poll only when idle.
+// The existing command/response parser validates RS without taking an image.
+IF NOT bConnected OR NOT _configured THEN _sessionVerified := FALSE; END_IF
+_healthTimer(IN := _sessionVerified AND bConnected AND NOT _transactionActive AND NOT _resetPending, PT := T#100MS);
+IF _configured AND _tcpConnectionRequested AND bConnected AND (_netState = 20)
+    AND _idleDrained AND NOT _receivePending AND NOT bError AND NOT bDone
+    AND NOT _healthProbe AND NOT _transactionActive AND NOT _resetPending
+    AND (stRequest.nSequence <= _lastRequest) AND bRemoteAuthority AND bExclusiveTriggerControl
+    AND (NOT _sessionVerified OR _healthTimer.Q) THEN
+    _healthProbe := TRUE;
+    _tx := CONCAT('GS', Read_sTxTerminator());
+    _transactionDiagnostic.eCode := E_ExecutionError.NONE;
+    _transactionDiagnostic.nDeviceCode := 0;
+    _transactionDiagnostic.sMessage := '';
+    _transactionActive := TRUE;
+    _requestPending := TRUE;
+    _followUpPending := FALSE;
+    _idleDrained := FALSE;
+    bBusy := TRUE;
+END_IF
+IF _rxCompleted THEN
+    IF _sample = 16#FFFFFFFF THEN _sample := 1; ELSE _sample := _sample + 1; END_IF
 END_IF
 stFeedback.nAcceptedSequence             := _lastRequest;
 stFeedback.stController.bConnected       := bConnected AND _configured;
-stFeedback.stController.bOperational     := stFeedback.stController.bConnected;
-stFeedback.stController.bControllerReady := stFeedback.stController.bConnected AND NOT bError
-                                            AND NOT _resetPending;
-stFeedback.stFeedback.bValid    := stFeedback.stController.bConnected AND (_sample <> 0);
+stFeedback.stController.bOperational     := stFeedback.stController.bConnected AND _sessionVerified AND NOT bError;
+stFeedback.stController.bControllerReady := stFeedback.stController.bOperational AND NOT _resetPending;
+stFeedback.stFeedback.bValid    := stFeedback.stController.bOperational AND (_sample <> 0);
 stFeedback.stFeedback.nSequence := _sample;
 IF bRemoteAuthority
     AND bExclusiveTriggerControl THEN stFeedback.stFeedback.eAuthority := E_ControlAuthority.Remote;
@@ -340,6 +371,7 @@ END_VAR
 
 _tcpConnectionRequested := FALSE;
 bConnected              := FALSE;
+_sessionVerified        := FALSE;
 _netState               := 90;
 ]]></ST>
       </Implementation>
@@ -449,6 +481,7 @@ IF _connectPending AND NOT _fbConnect.bBusy AND NOT _connectPulse THEN
         _faultCode := _fbConnect.nErrId;
         _netState  := 100;
     ELSE
+        _sessionVerified                          := FALSE;
         _socket                                   := _fbConnect.hSocket;
         _hasSocket                                := TRUE;
         _socketMayBeOpen                          := TRUE;
@@ -475,7 +508,7 @@ IF _receivePending AND NOT _fbReceive.bBusy AND NOT _receivePulse THEN
         _faultCode := _fbReceive.nErrId;
         FailTransaction(TransportFault := TRUE);
     ELSIF _netState <> 90 THEN
-        _rxCompleted := TRUE;
+        // An empty socket read is not a fresh native feedback sample.
         IF _fbReceive.nRecBytes > 0 THEN
             _idleDrained := FALSE;
             IF _rxCount + _fbReceive.nRecBytes > SIZEOF(_rx) THEN
@@ -595,8 +628,11 @@ FailTransaction();
     _rxCount := _rxCount - FrameLength;
     IF _transactionActive AND (_netState = 40) THEN
         Parsed := ProcessTelegram(stDiagnostic => _transactionDiagnostic);
+        IF (Parsed = E_Result.SUCCESS) OR ((Parsed = E_Result.NONE) AND _followUpPending) THEN
+            _rxCompleted := TRUE; // Valid, correlated reply, not an empty read or unsolicited frame.
+        END_IF;
         IF Parsed = E_Result.SUCCESS THEN
-            sResult            := _frame;
+            IF NOT _healthProbe THEN sResult := _frame; END_IF;
             _transactionActive := FALSE;
             _requestPending    := FALSE;
             _followUpPending   := FALSE;
